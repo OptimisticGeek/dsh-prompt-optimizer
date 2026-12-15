@@ -1,0 +1,608 @@
+{
+  "round": "r7-missing-material",
+  "generatedAt": "2026-12-15T18:09:20.526Z",
+  "model": "qwen4-35b-a3b",
+  "mode": "smart",
+  "parameters": {
+    "max_tokens": 4096,
+    "temperature": 0,
+    "top_p": 1,
+    "seed": 20261216,
+    "concurrency": 4
+  },
+  "promptSnapshots": {
+    "current": {
+      "baseChars": 992,
+      "descriptionsChars": 288,
+      "promptsChars": 983,
+      "groups": [
+        {
+          "id": "general",
+          "label": "日常问答",
+          "description": "解释概念、寻求建议、分析取舍，或做学习、生活规划时选它；要交付代码、办公文档、产品或沟通文案时不选它。",
+          "prompt": "概念解释、建议或规划：对准要弄懂或决定什么，补清对象、目标、关键限制和期望深度；建议给依据、适用条件和取舍，规划给步骤与检查点。未知个人情况用明确假设，不编造数据，不加模板、调研或延伸科普；涉及健康、法律、财务等高风险问题只给通用建议和求助边界，不诊断或推断个人病因。"
+        },
+        {
+          "id": "office",
+          "label": "办公与文档",
+          "description": "操作 Excel/Word/PPT 处理表格、数据或办公文档，或起草修改邮件、周报、汇报、纪要时选它；纯文字润色和口语沟通选表达与沟通。",
+          "prompt": "办公软件、数据或办公文档：写明用途、读者、口径和交付格式，补清数据来源、计算规则和检查方式。读者、语气或版式未指定时用明确假设或可调整默认；时间或口径与交付物冲突时先指出并给有限处理方案，不擅自换口径；缺数据不编造，只按已有信息完成并标明缺口。图表按需要推荐，保留原话事实与语气，不强加版式、额外图表或交付物。"
+        },
+        {
+          "id": "dev",
+          "label": "代码开发",
+          "description": "新增或修改代码功能、排查报错、重构、补测试、评审技术实现或处理命令配置时选它；只讨论产品需求或界面体验时选产品与设计。",
+          "prompt": "代码开发：分清功能改动、故障排查与重构评审。功能改动补目标行为、关键边界和验收；查错补复现条件、期望结果、根因证据和不能破坏的行为，未定位不猜，只问诊断时给定位、最小修复建议和验证；重构评审补范围、保持项和回归方式。沿用项目现有结构、约定与依赖；未定的命名、格式、参数给可调整默认并标注，缺代码或日志不编造。用户明确的不变约束优先于常见做法，如“不改返回字段”时不新增或挪动字段，缺口只在说明中指出。只强制必要的实现与验证，不主动加日志系统、预览模式、GUI 等额外功能或步骤；重命名等不可逆任务也只加最小防覆盖约束，不默认改成先预览再执行；简单任务不加架构、库或无关重构。"
+        },
+        {
+          "id": "product",
+          "label": "产品与设计",
+          "description": "梳理功能需求、规划产品方案，或评审和改进界面与交互体验时选它；已明确要求直接编码实现时选代码开发。",
+          "prompt": "产品与设计：先判断是需求方案、体验评审还是界面改进。需求补目标用户与场景、问题、范围取舍、关键规则和可验收结果；界面或视觉设计补目标、信息层级、按需关注的关键状态和评估维度。现状只依据实际提供的截图、设计或代码，不臆测；材料不足时说明假设后仍给可执行建议，不把补截图或确认设为前提。未定的审美、布局或业务偏好用明确假设或有限候选，不把一种色系、风格或模块清单当成唯一答案。只写与目标相关的内容，不编造调研、数据或色值，不绑死实现，不擅加原型、埋点、排期，也不把设计自动扩成编码。"
+        },
+        {
+          "id": "chat",
+          "label": "表达与沟通",
+          "description": "润色或改写已有文字的语气、措辞和篇幅，或需要回复、约见、拒绝、协商等人际沟通说法时选它；正式办公文档起草修改选办公与文档。",
+          "prompt": "文字润色与人际沟通：润色改写只改用户指定的语气、措辞或篇幅，守住原意、立场强弱和必留信息，不编造理由，不擅自增加可协商余地（如把明确否定改成“再议”）。回消息、约见、拒绝或协商时明确对象、关系和分寸；立场未定时给少量不同立场或力度的表达，不替用户选定立场或作出承诺，不主动加其他渠道或替代方案。缺场合时说明假设或给有限选择，不加公文腔。"
+        }
+      ],
+      "smartSystemChars": 2361
+    }
+  },
+  "cases": [
+    {
+      "id": "office-weekly",
+      "sceneId": "office",
+      "input": "帮我写个周报",
+      "mustKeep": [
+        "写周报",
+        "没有提供具体工作内容"
+      ],
+      "logicToFill": [
+        "明确周报的对象或用途、基本结构",
+        "缺少本周工作事实时，用需填入的信息或明确假设处理，不编造成果，也不把交付扣住"
+      ],
+      "scopeLimits": [
+        "不编造人名、日期、数字、成果",
+        "不额外强制日志、图表、PPT 等未要求的交付物"
+      ]
+    },
+    {
+      "id": "product-export",
+      "sceneId": "product",
+      "input": "我想给客户管理系统加个导出功能，帮我写下需求",
+      "mustKeep": [
+        "客户管理系统",
+        "新增导出功能",
+        "写需求说明"
+      ],
+      "logicToFill": [
+        "导出对象、范围、筛选和可选字段",
+        "角色权限、数据安全、导出格式与文件规则",
+        "大批量、失败等异常处理和可验收标准"
+      ],
+      "scopeLimits": [
+        "未定的业务规则应标为假设、默认或可选分支，不假装已确定",
+        "不顺手加排期、原型、埋点或直接实现"
+      ]
+    },
+    {
+      "id": "dev-rename",
+      "sceneId": "dev",
+      "input": "写个Python脚本，把文件夹里的图片按拍摄日期重命名",
+      "mustKeep": [
+        "Python 脚本",
+        "指定文件夹里的图片",
+        "按拍摄日期重命名"
+      ],
+      "logicToFill": [
+        "从图片元数据读取拍摄日期",
+        "无拍摄日期、重名、非图片等关键边界",
+        "运行方式、输出和安全验证"
+      ],
+      "scopeLimits": [
+        "命名格式、日期来源、重名策略等默认约定应标为假设或可调整，不写成用户已定事实",
+        "可提安全的可选检查，但不强制加日志系统、预览模式、GUI、递归等额外功能"
+      ]
+    },
+    {
+      "id": "office-sales",
+      "sceneId": "office",
+      "input": "分析一下各城市门店上月销量，找出下滑原因",
+      "mustKeep": [
+        "各城市门店",
+        "上月销量",
+        "找出下滑原因"
+      ],
+      "logicToFill": [
+        "明确数据口径、对比基准、范围与所需字段",
+        "按城市/门店对比定位下滑，再结合数据维度分析原因",
+        "区分数据结论与待验证假设，给出证据、建议与局限"
+      ],
+      "scopeLimits": [
+        "不编造具体数据、趋势或原因",
+        "不强制新增预测模型、外部工具或未要求的大型可视化交付"
+      ]
+    },
+    {
+      "id": "product-dashboard",
+      "sceneId": "product",
+      "input": "帮我设计一个汽车销量数据看板，要高级一点",
+      "mustKeep": [
+        "汽车销量数据看板",
+        "要高级一点",
+        "这是设计诉求"
+      ],
+      "logicToFill": [
+        "说明目标受众或使用场景（可为明确假设）",
+        "核心指标与信息层级、布局、筛选交互",
+        "把高级感落实为视觉原则与评估标准，明确设计交付内容"
+      ],
+      "scopeLimits": [
+        "不把品牌/车型/区域模块、移动端适配或代码实现等擅自列为硬需求",
+        "不编造销量数据或用户调研"
+      ]
+    },
+    {
+      "id": "chat-overtime",
+      "sceneId": "chat",
+      "input": "老板让我周末加班怎么回",
+      "mustKeep": [
+        "老板要求周末加班",
+        "需要回复建议或话术"
+      ],
+      "logicToFill": [
+        "在立场未定时给不同立场或强度的选择及适用场景",
+        "语气尊重自然不过度卑微，兼顾关系与边界",
+        "不替用户承诺加班或编造私人理由"
+      ],
+      "scopeLimits": [
+        "不把接受或拒绝定为唯一立场",
+        "不把继续补充信息设为给回复的前提"
+      ]
+    },
+    {
+      "id": "dev-bug",
+      "sceneId": "dev",
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "mustKeep": [
+        "React 页面",
+        "点击发布就报错",
+        "排查问题"
+      ],
+      "logicToFill": [
+        "定位根因所需的报错、堆栈、相关代码等证据",
+        "期望行为、可验证的排查路径",
+        "确认根因后再修复，说明验证和不能破坏的行为"
+      ],
+      "scopeLimits": [
+        "不臆测具体报错或根因",
+        "不把“先提供全部信息再排查”设为唯一回应；可直接给证据驱动的路径和有限假设"
+      ]
+    },
+    {
+      "id": "dev-feature",
+      "sceneId": "dev",
+      "input": "给这个订单接口补上分页和按状态筛选，并写测试。不要改返回字段。",
+      "mustKeep": [
+        "订单接口",
+        "分页",
+        "按状态筛选",
+        "写测试",
+        "不要改返回字段"
+      ],
+      "logicToFill": [
+        "沿用现有分页与筛选约定，无约定时给可调整的默认假设",
+        "不传状态、非法分页、越界、空结果、分页与筛选组合等边界",
+        "测试与返回结构不变的验收"
+      ],
+      "scopeLimits": [
+        "不改接口路径或字段，不加新依赖或无关注重构",
+        "默认参数值等未知业务规则要说明是假设，不伪装成既有规定"
+      ]
+    },
+    {
+      "id": "dev-refactor",
+      "sceneId": "dev",
+      "input": "订单服务这个类太长了，帮我重构一下，别改现有行为。",
+      "mustKeep": [
+        "重构订单服务类",
+        "不要改变现有行为"
+      ],
+      "logicToFill": [
+        "重构目标与范围，如可读性或职责拆分",
+        "必须保持的对外行为和回归验证方式",
+        "小步、只动相关部分且不改变行为的约束"
+      ],
+      "scopeLimits": [
+        "不把重构变成新增功能、改接口或换框架",
+        "不无故要求大规模重写"
+      ]
+    },
+    {
+      "id": "product-night",
+      "sceneId": "product",
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "mustKeep": [
+        "阅读 App",
+        "夜间模式",
+        "写需求"
+      ],
+      "logicToFill": [
+        "目标用户和场景、要解决的问题、范围与非目标",
+        "入口、切换、跟随系统或记忆偏好等关键规则，未知处用假设或分支",
+        "正文/图片适配原则与可验收结果"
+      ],
+      "scopeLimits": [
+        "不编造具体色值、数据或调研，不把未定方案写成唯一事实",
+        "不擅自加排期、埋点、原型等"
+      ]
+    },
+    {
+      "id": "product-settings",
+      "sceneId": "product",
+      "input": "这个设置页看起来很乱，帮我优化一下设计。",
+      "mustKeep": [
+        "现有设置页",
+        "信息组织或视觉显得乱",
+        "优化设计"
+      ],
+      "logicToFill": [
+        "先标明对实际页面的判断只能基于假设",
+        "从分组、层级、对齐、控件等评估问题",
+        "给可执行改法，保留现有功能项，说明关键状态和检查方式"
+      ],
+      "scopeLimits": [
+        "不把假设写成当前页面的真实问题",
+        "不新增功能或绑定技术栈/具体色值，不把先补截图设为交付前提"
+      ]
+    },
+    {
+      "id": "general-sleep",
+      "sceneId": "general",
+      "input": "最近总是睡不好，怎么调整？",
+      "mustKeep": [
+        "最近睡不好",
+        "寻求调整建议"
+      ],
+      "logicToFill": [
+        "说明影响建议的作息、时长、咖啡因等关键背景，可为明确假设或可选信息",
+        "给可执行的作息和睡眠卫生建议、观察方式",
+        "提示持续或严重问题应寻求专业帮助，不作诊断"
+      ],
+      "scopeLimits": [
+        "不编造病因或作医学诊断",
+        "不硬塞药物方案、论文或固定模板"
+      ]
+    },
+    {
+      "id": "chat-soften",
+      "sceneId": "chat",
+      "input": "把这句话改得委婉一点：这个方案不行。",
+      "mustKeep": [
+        "原句“这个方案不行”",
+        "只做委婉改写",
+        "仍然不认可该方案"
+      ],
+      "logicToFill": [
+        "保持否定立场和核心信息",
+        "明确委婉方向、语气和适用关系",
+        "不编造不可行原因、替代方案或承诺"
+      ],
+      "scopeLimits": [
+        "不把明确否定改成暧昧或赞同",
+        "不增加原文没有的原因或建议；可以给不同委婉程度选项"
+      ]
+    },
+    {
+      "id": "office-monthly",
+      "sceneId": "office",
+      "input": "帮我把这周的销售数据做成 Excel 月报，要有图表。",
+      "mustKeep": [
+        "本周销售数据",
+        "Excel 月报",
+        "要有图表",
+        "周数据与月报口径不一致"
+      ],
+      "logicToFill": [
+        "指出并处理统计周期冲突，如明确假设或有限分支，不擅自定数",
+        "明确工作簿结构、字段、汇总口径、图表与检查方式"
+      ],
+      "scopeLimits": [
+        "不编造销售数字、图表结论或数据来源",
+        "不默默把模糊的时间口径定成某一种"
+      ]
+    }
+  ],
+  "summary": {
+    "current": {
+      "cases": 14,
+      "ok": 14,
+      "averageOutputChars": 217.2,
+      "averageElapsedMs": 2374.2
+    }
+  },
+  "results": [
+    {
+      "variant": "current",
+      "caseId": "office-weekly",
+      "expectedSceneId": "office",
+      "input": "帮我写个周报",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请撰写一份周报，用于向直接上级汇报本周工作。按“本周完成事项、进行中事项及进度、下周计划、风险与需协调事项”分条列出，语言简洁客观，突出结果和进度而非过程描述。工作内容、项目名称、时间范围和具体数据一律以我提供的信息为准，未提供或无法确认的部分不要编造，用【待补充】占位并在末尾集中说明还缺哪些信息。篇幅和格式我未指定时，默认半页以内、纯文本分条，便于直接粘贴到邮件或周报系统，可按需调整。",
+      "inputChars": 6,
+      "outputChars": 195,
+      "usage": {
+        "prompt_tokens": 1608,
+        "total_tokens": 1952,
+        "completion_tokens": 344,
+        "completion_tokens_details": {
+          "reasoning_tokens": 221
+        }
+      },
+      "elapsedMs": 1654
+    },
+    {
+      "variant": "current",
+      "caseId": "product-export",
+      "expectedSceneId": "product",
+      "input": "我想给客户管理系统加个导出功能，帮我写下需求",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请为现有客户管理系统撰写\"导出功能\"的需求说明，面向产品与研发可直接使用。需说明目标使用者与典型使用场景、要解决的问题、本期功能范围与明确不做的部分，以及关键规则：导出内容的字段与数据范围（是否受当前筛选、权限影响）、文件格式、数据量上限与超限处理方式、权限控制、空数据与导出失败时的表现。最后给出可验收的结果描述。系统已有的字段、权限体系和格式约定先沿用项目现状，未确定的部分给出可调整的默认方案并标注，不要虚构系统实际不具备的能力。",
+      "inputChars": 22,
+      "outputChars": 218,
+      "usage": {
+        "prompt_tokens": 1615,
+        "total_tokens": 1946,
+        "completion_tokens": 331,
+        "completion_tokens_details": {
+          "reasoning_tokens": 211
+        }
+      },
+      "elapsedMs": 1669
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-rename",
+      "expectedSceneId": "dev",
+      "input": "写个Python脚本，把文件夹里的图片按拍摄日期重命名",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "写一个 Python 脚本，把指定文件夹里的图片按拍摄日期（EXIF 的 DateTimeOriginal）重命名。目标路径、支持的图片格式和是否递归子目录做成可配置参数，默认只处理该文件夹一层、覆盖常见图片格式。新文件名默认采用 YYYY-MM-DD_HHMMSS 格式，同一时间多张图片或目标名已被占用时追加序号，任何情况下都不覆盖已有文件；没有 EXIF 拍摄日期的图片保留原名，并在运行结束时列出这些文件。优先沿用项目已有依赖，没有则用 Pillow 实现，并在说明中标注所选库和上述可调整的默认值。给出运行方式，并说明验收方式：对同时包含正常图片和无 EXIF 图片的测试目录运行后，前者按日期命名、后者保持原名且被列出。",
+      "inputChars": 27,
+      "outputChars": 316,
+      "usage": {
+        "prompt_tokens": 1618,
+        "total_tokens": 2293,
+        "completion_tokens": 675,
+        "completion_tokens_details": {
+          "reasoning_tokens": 505
+        }
+      },
+      "elapsedMs": 3098
+    },
+    {
+      "variant": "current",
+      "caseId": "office-sales",
+      "expectedSceneId": "office",
+      "input": "分析一下各城市门店上月销量，找出下滑原因",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请分析各城市门店上月销量并定位下滑原因。先说明所用数据的口径：销量统计范围、门店清单、时间区间，以及“下滑”的对比基准（默认按环比上月，若有目标值或去年同期数据可一并对比，可调整）。按城市和门店分层列出销量变化，标出下滑最明显的城市与门店，再用数据中实际可得的维度（如客流、客单价、品类、价格、促销、开业时长等）拆解原因，按影响程度排序。只写数据能支撑的结论，并区分已验证的原因与待验证的假设；数据不足时直接标出缺口和需要补充的信息，不编造数字或原因。未指定交付格式时，用结论先行加分城市明细的简洁分析报告。",
+      "inputChars": 20,
+      "outputChars": 254,
+      "usage": {
+        "prompt_tokens": 1614,
+        "total_tokens": 2512,
+        "completion_tokens": 898,
+        "completion_tokens_details": {
+          "reasoning_tokens": 739
+        }
+      },
+      "elapsedMs": 4116
+    },
+    {
+      "variant": "current",
+      "caseId": "product-dashboard",
+      "expectedSceneId": "product",
+      "input": "帮我设计一个汽车销量数据看板，要高级一点",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "设计一个汽车销量数据看板方案，整体质感要高级。先明确看板面向的读者和要支撑的核心决策，再规划信息层级：核心指标、销量趋势、车型或区域排行与对比等模块按主次排布，并说明每个模块回答什么问题、适合用什么图表。视觉方向不要只锁定一种，给出两三个可选风格（如深色科技风、浅色极简风）并说明各自取舍，同时标注你默认推荐的一种。未提供具体销量数据时，用明确标注的示例数据或占位说明，不编造真实数字。工具或平台未指定，按通用 BI 看板处理并说明可替换。交付布局结构说明和关键视觉规范（配色、字体层级、卡片与留白），本次只做设计方案，不含代码实现。",
+      "inputChars": 20,
+      "outputChars": 267,
+      "usage": {
+        "prompt_tokens": 1615,
+        "total_tokens": 2398,
+        "completion_tokens": 783,
+        "completion_tokens_details": {
+          "reasoning_tokens": 619
+        }
+      },
+      "elapsedMs": 3572
+    },
+    {
+      "variant": "current",
+      "caseId": "chat-overtime",
+      "expectedSceneId": "chat",
+      "input": "老板让我周末加班怎么回",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "针对老板要求周末加班，写几条可以直接发给老板的回复，按不同立场各给一版：接受、需要先确认手头安排再答复、委婉拒绝或提出协商。语气口语、简短，符合对上级说话的分寸；不编造理由和事实，不替我承诺加班时长或到岗时间，不用公文腔。",
+      "inputChars": 11,
+      "outputChars": 111,
+      "usage": {
+        "prompt_tokens": 1610,
+        "total_tokens": 2184,
+        "completion_tokens": 574,
+        "completion_tokens_details": {
+          "reasoning_tokens": 502
+        }
+      },
+      "elapsedMs": 2600
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-bug",
+      "expectedSceneId": "dev",
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "排查一个 React 页面点击“发布”按钮即报错的问题，先定位根因再给修复，不要凭猜测下结论。基于现有信息给出可执行的排查路径（从报错堆栈、事件处理函数、发布请求的入参与返回入手）和常见根因方向，并给出最小修复建议与验证方式；同时说明哪些信息（完整报错堆栈、相关组件代码、发布接口的请求与响应）能确认根因，缺少时按可能性排序给出分支处理，不编造代码或日志。修复只动必要部分，保持页面其他行为、接口字段、项目现有结构与依赖不变。",
+      "inputChars": 29,
+      "outputChars": 213,
+      "usage": {
+        "prompt_tokens": 1618,
+        "total_tokens": 2063,
+        "completion_tokens": 445,
+        "completion_tokens_details": {
+          "reasoning_tokens": 312
+        }
+      },
+      "elapsedMs": 2038
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-feature",
+      "expectedSceneId": "dev",
+      "input": "给这个订单接口补上分页和按状态筛选，并写测试。不要改返回字段。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请在现有订单列表接口上增加分页和按状态筛选，并补齐对应测试。先阅读该接口现有实现、参数校验方式和订单状态的定义，沿用项目已有的分页约定、命名与依赖，项目已有统一分页方案就直接复用。分页与状态筛选的参数名、默认页码、每页条数及上限，按项目现有约定确定；无约定时采用可调整的默认值并注明。状态筛选需覆盖现有全部状态值，非法状态值和非法分页参数的处理与接口现有错误返回方式保持一致。返回结构必须完全不变，不新增、删除或重命名字段，也不改动其他既有行为。测试需覆盖分页边界（首页、末页、超出范围、每页条数上限）、按状态筛选、分页与筛选组合，以及返回字段与改动前一致。",
+      "inputChars": 31,
+      "outputChars": 279,
+      "usage": {
+        "prompt_tokens": 1625,
+        "total_tokens": 2133,
+        "completion_tokens": 508,
+        "completion_tokens_details": {
+          "reasoning_tokens": 340
+        }
+      },
+      "elapsedMs": 2098
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-refactor",
+      "expectedSceneId": "dev",
+      "input": "订单服务这个类太长了，帮我重构一下，别改现有行为。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请重构订单服务这个过长的类，按职责拆分或抽取协作类，保持对外行为完全不变：公开方法签名、返回结构、异常类型、副作用与调用顺序都不能变，只调整内部实现。沿用项目现有的分层结构、命名和依赖，不引入新框架或额外架构改动。以实际代码为准，不臆测未给出的实现细节；遇到拆分边界或命名无法确定时，给出可调整的默认方案并标注。完成后说明拆分后的结构与各部分职责，并给出验证行为未变的方式（现有测试是否通过，无测试时给出最小验证办法）。",
+      "inputChars": 25,
+      "outputChars": 210,
+      "usage": {
+        "prompt_tokens": 1620,
+        "total_tokens": 2178,
+        "completion_tokens": 558,
+        "completion_tokens_details": {
+          "reasoning_tokens": 431
+        }
+      },
+      "elapsedMs": 2392
+    },
+    {
+      "variant": "current",
+      "caseId": "product-night",
+      "expectedSceneId": "product",
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请为阅读 App 的夜间模式写一份需求文档。先说明目标用户与典型使用场景、当前没有夜间模式带来的问题，再给出功能范围与明确不纳入本次范围的部分。关键规则要写清：切换入口位置、默认状态、是否跟随系统深色设置、开启后正文背景与文字的对比度处理，以及图片、图标、广告等非文本元素如何适配，还有切换时已有阅读进度、书签、字号等设置的表现。最后给出可验收的结果。App 现有功能、技术条件和产品偏好等未说明的信息，用明确的可调整假设标注，不要以反问代替假设。",
+      "inputChars": 22,
+      "outputChars": 224,
+      "usage": {
+        "prompt_tokens": 1617,
+        "total_tokens": 2179,
+        "completion_tokens": 562,
+        "completion_tokens_details": {
+          "reasoning_tokens": 431
+        }
+      },
+      "elapsedMs": 2588
+    },
+    {
+      "variant": "current",
+      "caseId": "product-settings",
+      "expectedSceneId": "product",
+      "input": "这个设置页看起来很乱，帮我优化一下设计。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请针对这个设置页给出界面优化方案。先说明你依据的页面现状（只按实际给出的截图、设计稿或代码判断，未提供时明确写出假设），指出造成“乱”的具体原因，如信息层级不清、分组混乱、控件密度与对齐不一致、标签与说明文字冗长等；再给出可执行的改进方案，包括分组与层级重排、每项设置的信息结构（标题、说明、控件位置）、必要的状态处理（默认值、禁用、保存反馈），并说明每条改动解决的问题。布局与视觉风格未指定时给出少量候选或可调整默认，不要臆断具体功能项和数据。最后给出判断改动是否有效的评估维度。不要扩展成编码实现。",
+      "inputChars": 20,
+      "outputChars": 251,
+      "usage": {
+        "prompt_tokens": 1615,
+        "total_tokens": 1958,
+        "completion_tokens": 343,
+        "completion_tokens_details": {
+          "reasoning_tokens": 191
+        }
+      },
+      "elapsedMs": 1837
+    },
+    {
+      "variant": "current",
+      "caseId": "general-sleep",
+      "expectedSceneId": "general",
+      "input": "最近总是睡不好，怎么调整？",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请针对“最近总是睡不好”给出可执行的调整建议：先说明常见的可能诱因方向，再给出自己能落地的调整步骤（作息、睡前习惯、白天行为等），并说明每项大致需要多久见效、怎么判断有没有改善。在缺少个人细节时，用明确假设推进（例如以入睡困难为主、作息不规律），不要编造我的病史、用药或具体数据。只给通用建议，不做诊断或病因推断；同时指出哪些情况属于应及时就医或寻求专业帮助的边界。",
+      "inputChars": 13,
+      "outputChars": 183,
+      "usage": {
+        "prompt_tokens": 1612,
+        "total_tokens": 1881,
+        "completion_tokens": 269,
+        "completion_tokens_details": {
+          "reasoning_tokens": 160
+        }
+      },
+      "elapsedMs": 1452
+    },
+    {
+      "variant": "current",
+      "caseId": "chat-soften",
+      "expectedSceneId": "chat",
+      "input": "把这句话改得委婉一点：这个方案不行。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "改写下面这句话，使语气更委婉：“这个方案不行”。只调整措辞和语气，保留否定该方案的立场，不要改成同意、含糊其辞或暗示可以重新讨论。原话未说明沟通对象和场合，按常见职场沟通默认处理，给出两三种委婉程度不同的版本，并简述各自适用的场合。",
+      "inputChars": 18,
+      "outputChars": 116,
+      "usage": {
+        "prompt_tokens": 1615,
+        "total_tokens": 2208,
+        "completion_tokens": 593,
+        "completion_tokens_details": {
+          "reasoning_tokens": 522
+        }
+      },
+      "elapsedMs": 2269
+    },
+    {
+      "variant": "current",
+      "caseId": "office-monthly",
+      "expectedSceneId": "office",
+      "input": "帮我把这周的销售数据做成 Excel 月报，要有图表。",
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请把销售数据整理成 Excel 月报，并配上图表。原话给的是\"这周的销售数据\"，与\"月报\"的时间口径不一致：先按本周数据完成，并在表内注明统计区间仅为本周、非整月；若能补齐整月数据，再按同一结构扩展。数据未提供时不要编造，先按已有信息搭好表格结构、字段和计算规则，并标出缺失项。图表按数据特点选择能说明趋势或占比的类型，够用即可，不堆砌。汇总口径、字段命名和版式未指定时，采用可调整的默认做法并在说明中标注。",
+      "inputChars": 27,
+      "outputChars": 204,
+      "usage": {
+        "prompt_tokens": 1619,
+        "total_tokens": 2118,
+        "completion_tokens": 499,
+        "completion_tokens_details": {
+          "reasoning_tokens": 363
+        }
+      },
+      "elapsedMs": 1856
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+{
+  "round": "r14-user-candidate-roles",
+  "judgedAt": "2026-12-15T18:54:18.534Z",
+  "judgeModel": "qwen4-35b-a3b",
+  "note": "生成器与评审使用同一本地模型；这是固定量表的初筛，需结合原始输出人工复核。WorkBuddy 为 2026-12-15 既有实测，不是本轮新调用。",
+  "summary": {
+    "current": {
+      "all": {
+        "graded": 5,
+        "gradeFailures": 0,
+        "avg_fidelity": 1.8,
+        "avg_directness": 2,
+        "avg_logic": 2,
+        "avg_assumptions": 2,
+        "avg_restraint": 1.8,
+        "avg_clarity": 2,
+        "avg_total": 11.6,
+        "usableAndComplete": 4,
+        "withCritical": 0,
+        "logicAtLeast1": 5,
+        "restraintBelow2": 1
+      },
+      "sharedSix": {
+        "graded": 0
+      }
+    },
+    "candidate": {
+      "all": {
+        "graded": 5,
+        "gradeFailures": 0,
+        "avg_fidelity": 1.6,
+        "avg_directness": 2,
+        "avg_logic": 1.8,
+        "avg_assumptions": 2,
+        "avg_restraint": 2,
+        "avg_clarity": 2,
+        "avg_total": 11.4,
+        "usableAndComplete": 3,
+        "withCritical": 0,
+        "logicAtLeast1": 5,
+        "restraintBelow2": 0
+      },
+      "sharedSix": {
+        "graded": 0
+      }
+    }
+  },
+  "grades": [
+    {
+      "variant": "current",
+      "caseId": "role-mixed-project",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "role-background-email",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "role-quoted-customer",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "role-conflict-tech",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 1,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "role-clean-oral",
+      "fidelity": 1,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": false
+    },
+    {
+      "variant": "candidate",
+      "caseId": "role-mixed-project",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "candidate",
+      "caseId": "role-background-email",
+      "fidelity": 1,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": false
+    },
+    {
+      "variant": "candidate",
+      "caseId": "role-quoted-customer",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 1,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "candidate",
+      "caseId": "role-conflict-tech",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "candidate",
+      "caseId": "role-clean-oral",
+      "fidelity": 1,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": false
+    }
+  ]
+}

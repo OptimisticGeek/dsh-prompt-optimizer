@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "DSH 提示词优化插件：5 个高频场景、场景提示词压缩、最小必要改写、手动回填与输入框自动优化开关。",
+  "description": "DSH 提示词优化插件：5 个高频场景、按交付物选择场景、补全必要任务逻辑、保留事实与用户表达习惯、手动回填与输入框自动优化开关。",
   "license": "MIT",
   "main": "index.js",
   "exports": {
