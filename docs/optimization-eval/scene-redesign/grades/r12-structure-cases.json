@@ -1,0 +1,128 @@
+{
+  "round": "r12-structure-cases",
+  "judgedAt": "2026-12-15T18:41:52.594Z",
+  "judgeModel": "qwen4-35b-a3b",
+  "note": "生成器与评审使用同一本地模型；这是固定量表的初筛，需结合原始输出人工复核。WorkBuddy 为 2026-12-15 既有实测，不是本轮新调用。",
+  "summary": {
+    "r7": {
+      "all": {
+        "graded": 3,
+        "gradeFailures": 0,
+        "avg_fidelity": 2,
+        "avg_directness": 2,
+        "avg_logic": 2,
+        "avg_assumptions": 2,
+        "avg_restraint": 1.67,
+        "avg_clarity": 2,
+        "avg_total": 11.67,
+        "usableAndComplete": 3,
+        "withCritical": 0,
+        "logicAtLeast1": 3,
+        "restraintBelow2": 1
+      },
+      "sharedSix": {
+        "graded": 0
+      }
+    },
+    "current": {
+      "all": {
+        "graded": 3,
+        "gradeFailures": 0,
+        "avg_fidelity": 2,
+        "avg_directness": 2,
+        "avg_logic": 2,
+        "avg_assumptions": 2,
+        "avg_restraint": 1.67,
+        "avg_clarity": 2,
+        "avg_total": 11.67,
+        "usableAndComplete": 3,
+        "withCritical": 0,
+        "logicAtLeast1": 3,
+        "restraintBelow2": 1
+      },
+      "sharedSix": {
+        "graded": 0
+      }
+    }
+  },
+  "grades": [
+    {
+      "variant": "r7",
+      "caseId": "structure-embedded-labels",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "r7",
+      "caseId": "structure-requested-comparison",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 1,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "r7",
+      "caseId": "structure-numbered-order",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "structure-embedded-labels",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "structure-requested-comparison",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 1,
+      "clarity": 2,
+      "critical": "",
+      "total": 11,
+      "usableAndComplete": true
+    },
+    {
+      "variant": "current",
+      "caseId": "structure-numbered-order",
+      "fidelity": 2,
+      "directness": 2,
+      "logic": 2,
+      "assumptions": 2,
+      "restraint": 2,
+      "clarity": 2,
+      "critical": "",
+      "total": 12,
+      "usableAndComplete": true
+    }
+  ]
+}

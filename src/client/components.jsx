@@ -173,7 +173,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
         ? '自动优化已开启：发送时先优化，再发送优化后的内容'
         : '自动优化已关闭：发送时直接发送原话；手动优化仍只回填、不发送'
   const sceneTitle = smartSelected
-    ? '场景：智能场景。不用先选，优化器会按内容判断。'
+    ? '场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'
     : `场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || '未填写说明'}`
   return (
     <div className="dsh-po-toolbar" data-dsh-prompt-optimizer="toolbar">
@@ -506,7 +506,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       <div className="dsh-po-settings-row">
         <div className="dsh-po-settings-row-text">
           <div className="dsh-po-settings-row-title">场景 <span className="dsh-po-settings-count">{groups.length} / {MAX_PROMPT_GROUPS}</span></div>
-        <p>每个场景对应一类常见任务，有自己的判断依据和简短提示词。输入框默认「智能场景」：不用先选，优化模型会按内容自行判断；主动指定一个场景后，只带该场景的侧重提示词。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
+        <p>每个场景有一句适用说明和侧重提示词。输入框默认「智能场景」：不用先选，优化器会按主要交付物从场景说明中选最匹配的一个；主动指定一个场景后，只带该场景的提示词，不再判断适用时机。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
         </div>
         <button type="button" className="dsh-po-settings-btn" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建场景</button>
       </div>
@@ -655,7 +655,7 @@ export function PromptOptimizerSettings({ controller, form }) {
     <div className="dsh-po-settings" data-dsh-prompt-optimizer="settings">
       <div>
         <h3>提示词优化</h3>
-        <p>目标是让 AI 更准确地理解需求，而不是把提示词写得更长。优化默认只补必要信息，不编造事实、不过度扩写；场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
+        <p>目标是让 AI 补全必要逻辑后仍准确执行，而不是把提示词写得更长。优化先保留清楚的意图与事实，只补完成原目标所需的逻辑，不编造未知信息、不新增范围；场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
       </div>
       <div className="dsh-po-settings-card" data-dsh-po-section="behavior">
         <div className="dsh-po-settings-row">
@@ -675,7 +675,7 @@ export function PromptOptimizerSettings({ controller, form }) {
           <span>通用提示词标准（所有场景共用）</span>
           <span className="dsh-po-settings-count">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
         </label>
-        <p>这是所有场景共用的基础提示词：原文清楚就原样返回，只补必要信息，不编造，不擅自加要求，只输出纯文本。智能场景时会把全部场景说明交给模型；指定场景时只附带该场景，仍只调用一次模型。</p>
+        <p>这是所有场景共用的基础提示词：先保留清楚的意图，再补齐必要逻辑，分清事实与假设，不扣留交付，只输出纯文本。智能场景时会把每个场景的适用说明和提示词交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的提示词，仍只调用一次模型。</p>
         <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={invalid || tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
         <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只输出可直接使用的纯文本正文”等输出约束，除非你确实想改变输出行为。</p>
         {invalid ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。</p> : null}

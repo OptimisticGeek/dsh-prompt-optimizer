@@ -162,7 +162,7 @@ test('built bundle exposes five scenes, the composer auto-optimize switch and si
   assert.equal(source.includes('autoSendOptimized'), false)
   // One-shot guard and composer-scoped Ctrl+Z handler are present in the shipped client.
   assert.ok(source.includes('已按当前场景优化，修改内容或切换场景后可再次优化'))
-  assert.ok(source.includes('场景：智能场景。不用先选，优化器会按内容判断。'))
+  assert.ok(source.includes('场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'))
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
   // 智能场景 is the renamed UI label for the optimizer's content-based instruction, not a second routing request.

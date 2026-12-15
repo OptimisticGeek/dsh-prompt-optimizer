@@ -9,44 +9,31 @@ import {
   sanitizeOptimizedText, serializePromptGroups,
 } from '../src/shared/prompt.js'
 
-const BASELINE_SCENE_PROMPT_CHARS = {
-  general: 134,
-  office: 140,
-  officeMergedData: 147,
-  dev: 139,
-  product: 153,
-  productMergedInterface: 152,
-  chat: 142,
-  chatMergedExpression: 141,
-}
-
-test('current default standard favors minimal faithful edits in plain text', () => {
-  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 596)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.length < 1496, true, 'the old long specification prompt must stay longer')
-  // Structure: role line, two section headings, six one-topic rules, plain-text output rule.
-  assert.ok(DEFAULT_SYSTEM_PROMPT.startsWith('你是提示词优化器：把用户的口语需求整理成更清楚、可直接交给目标 AI 的提示词。不执行原任务，也不展示分析。'))
-  assert.deepEqual([...DEFAULT_SYSTEM_PROMPT.matchAll(/^## .+$/gm)].map(match => match[0]), ['## 改写规则', '## 输出要求'])
-  assert.deepEqual([...DEFAULT_SYSTEM_PROMPT.matchAll(/^\d+\. ([^：\n]+)：/gm)].map(match => match[1]),
-    ['只补必要信息', '不扣留交付', '改写求助句', '忠于原话', '场景只是侧重点', '保留用户的声音'])
-  assert.match(DEFAULT_SYSTEM_PROMPT, /原文已清楚就直接原样返回/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /绝不向用户反问或要求先确认/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不写“请先确认”“告诉我后再写”“信息明确后再给出”这类前提/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /也不要求目标 AI 先盘问用户才动笔/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /缺的信息不替用户编造/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不要为了显得完整而堆假设、占位或方案/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /“我需要…”“你帮我…”这类求助句，要改成直接向目标 AI 提要求的写法/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不要原样复述开头/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不要只追加条件或问题/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不要断言用户已经或还没有提供代码、截图等材料/)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.includes('只补一句要确认的具体问题'), false)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /只补必要信息/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不编造信息、理由或承诺/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不擅自增加用户没要的功能、范围、交付格式、流程、工具、语气或验收项/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /用户原话与场景或项目背景冲突时，以原话为准/)
-  assert.match(DEFAULT_SYSTEM_PROMPT, /不要 Markdown、外层引号、解释、修改说明或前后缀/)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.includes('80–180'), false)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.includes('**像真人一样说话**'), false)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.includes('**规范，而非建议**'), false)
+test('default standard uses the adopted condensed role-aware final prompt', () => {
+  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 900)
+  assert.ok(DEFAULT_SYSTEM_PROMPT.startsWith('核心任务\n你是提示词优化器：把用户口语需求整理成可直接使用、可检查结果的提示词；不执行原任务，不展示分析。'))
+  assert.deepEqual([...DEFAULT_SYSTEM_PROMPT.matchAll(/^(\S+)$/gm)].map(match => match[1]).filter(line => ['核心任务', '输入处理', '执行约束', '输出格式'].includes(line)),
+    ['核心任务', '输入处理', '执行约束', '输出格式'])
+  for (const phrase of [
+    '转述引用中的事实、数字、归属不得改成用户主张；可整合叙述，不必字面保留非关键原句。',
+    '用户对优化器本身提出的输出要求（如同时给前后两版、分点列多版）必须直接满足',
+    '不能当作待优化材料改写，也不能只润色“请给两版”。',
+    '场景说明只用于发现缺口，不扩大任务、不混用、不逐条抄成输出清单。',
+    '缺必需环节时直接补成要求，包括必要验收、核实步骤或材料缺失时的假设。',
+    '只补关键逻辑，不新增无关验收、功能、范围、流程、工具、交付或辅助能力，不替用户决定关键偏好。',
+    '不确定用一句假设或有限分支推进；能查先查，不反问。',
+    '默认方案须在原话硬约束内，不隐藏另一约束或用常见做法绕过。',
+    '风险与选项写入给目标AI的提示词，不是客服式解释。',
+    '转述引用不按口语清理。',
+    '首句用祈使句或“请…”加动作，不以“我需要/我想/帮我”开头。',
+    '原话没提的不写成硬要求。',
+    '简洁成文，优先自然段；不逐项展开清单，不重复原话，不写背景说明。',
+    '保留段落、标签、列表、编号、引用、代码块、并列、步骤、对比等承载语义的结构，不合并、压平或重排',
+    '分段或列表由内容决定。',
+    '不要Markdown、解释、修改说明或前后缀，也不要外层引号（原话必要引号保留），不回答原任务。',
+    '多数需求控制在约250字以内，复杂任务按需展开。',
+    '用户明确要求多份结果时，按原请求分别输出，用普通文字标签和换行清楚分隔，各份保持可辨认，不得合并成一段。',
+  ]) assert.ok(DEFAULT_SYSTEM_PROMPT.includes(phrase), phrase)
 })
 
 test('legacy default snapshots and migration exports are gone', () => {
@@ -59,40 +46,55 @@ test('legacy default snapshots and migration exports are gone', () => {
   ]) assert.equal(promptApi[removed], undefined, `${removed} should be deleted`)
 })
 
-test('five built-in scenes cover high-frequency jobs and every prompt is shorter than its old baseline', () => {
+test('five built-in scenes separate task modes, completion focus and scope limits', () => {
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.id), ['general', 'office', 'dev', 'product', 'chat'])
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['日常问答', '办公与文档', '代码开发', '产品与设计', '表达与沟通'])
   assert.equal(DEFAULT_PROMPT_GROUPS.length <= 5, true)
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
 
-  assert.ok(byId.general.prompt.length < BASELINE_SCENE_PROMPT_CHARS.general)
-  assert.ok(byId.office.prompt.length < BASELINE_SCENE_PROMPT_CHARS.office)
-  assert.ok(byId.office.prompt.length < BASELINE_SCENE_PROMPT_CHARS.officeMergedData)
-  assert.ok(byId.dev.prompt.length < BASELINE_SCENE_PROMPT_CHARS.dev)
-  assert.ok(byId.product.prompt.length < BASELINE_SCENE_PROMPT_CHARS.product)
-  assert.ok(byId.product.prompt.length < BASELINE_SCENE_PROMPT_CHARS.productMergedInterface)
-  assert.ok(byId.chat.prompt.length < BASELINE_SCENE_PROMPT_CHARS.chat)
-  assert.ok(byId.chat.prompt.length < BASELINE_SCENE_PROMPT_CHARS.chatMergedExpression)
-
   for (const group of DEFAULT_PROMPT_GROUPS) {
-    assert.ok(group.prompt.length <= 112, `${group.label}: ${group.prompt.length}`)
+    assert.ok(group.prompt.length >= 100 && group.prompt.length <= 320, `${group.label}: ${group.prompt.length}`)
     assert.equal(group.prompt.includes('示例：') || group.prompt.includes('→ 优化后'), false, `${group.label} should not hard-code an output template`)
-    assert.match(group.description, /时选它$/, `${group.label} must state when to choose it`)
-    assert.ok(group.description.length >= 20 && group.description.length <= 60, `${group.label}: ${group.description.length}`)
+    assert.match(group.description, /时选它/, `${group.label} must state when to choose it`)
+    assert.ok(group.description.length >= 30 && group.description.length <= 80, `${group.label}: ${group.description.length}`)
   }
 
-  assert.match(byId.general.prompt, /知识解惑、生活建议或学习规划/)
-  assert.match(byId.office.prompt, /Excel\/Word\/PPT/)
-  assert.match(byId.office.prompt, /表格写清字段、公式或步骤/)
-  assert.match(byId.office.prompt, /不编造数字、成果或承诺/)
-  assert.match(byId.dev.prompt, /明确目标行为、已有输入、期望结果和验证方式/)
-  assert.match(byId.dev.prompt, /简单任务不硬加架构、库或无关重构/)
-  assert.match(byId.product.prompt, /验收标准/)
-  assert.match(byId.product.prompt, /界面问题先要截图或界面信息/)
-  assert.match(byId.product.prompt, /不编造调研，不过度指定实现/)
-  assert.match(byId.chat.prompt, /守住原意、立场与必留内容/)
-  assert.match(byId.chat.prompt, /立场未定时给几种不同力度的说法/)
-  assert.match(byId.chat.prompt, /不编造理由或承诺，不写公文腔/)
+  assert.match(byId.general.description, /要交付代码、办公文档、产品或沟通文案时不选它/)
+  assert.match(byId.general.prompt, /建议给依据、适用条件和取舍/)
+  assert.match(byId.general.prompt, /规划给步骤与检查点/)
+  assert.match(byId.general.prompt, /未知个人情况用明确假设/)
+  assert.match(byId.general.prompt, /只给通用建议和求助边界，不诊断或推断个人病因/)
+  assert.match(byId.office.description, /纯文字润色和口语沟通选表达与沟通/)
+  assert.match(byId.office.prompt, /写明用途、读者、口径和交付格式/)
+  assert.match(byId.office.prompt, /补清数据来源、计算规则和检查方式/)
+  assert.match(byId.office.prompt, /读者、语气或版式未指定时用明确假设或可调整默认/)
+  assert.match(byId.office.prompt, /时间或口径与交付物冲突时先指出并给有限处理方案/)
+  assert.match(byId.office.prompt, /缺数据不编造/)
+  assert.match(byId.office.prompt, /不强加版式、额外图表或交付物/)
+  assert.match(byId.dev.description, /只讨论产品需求或界面体验时选产品与设计/)
+  assert.match(byId.dev.prompt, /分清功能改动、故障排查与重构评审/)
+  assert.match(byId.dev.prompt, /复现条件、期望结果、根因证据和不能破坏的行为/)
+  assert.match(byId.dev.prompt, /只问诊断时给定位、最小修复建议和验证/)
+  assert.match(byId.dev.prompt, /沿用项目现有结构、约定与依赖/)
+  assert.match(byId.dev.prompt, /未定的命名、格式、参数给可调整默认并标注/)
+  assert.match(byId.dev.prompt, /用户明确的不变约束优先于常见做法/)
+  assert.match(byId.dev.prompt, /如“不改返回字段”时不新增或挪动字段/)
+  assert.match(byId.dev.prompt, /不主动加日志系统、预览模式、GUI 等额外功能或步骤/)
+  assert.match(byId.dev.prompt, /重命名等不可逆任务也只加最小防覆盖约束，不默认改成先预览再执行/)
+  assert.match(byId.dev.prompt, /简单任务不加架构、库或无关重构/)
+  assert.match(byId.product.description, /已明确要求直接编码实现时选代码开发/)
+  assert.match(byId.product.prompt, /先判断是需求方案、体验评审还是界面改进/)
+  assert.match(byId.product.prompt, /按需关注的关键状态和评估维度/)
+  assert.match(byId.product.prompt, /不臆测/)
+  assert.match(byId.product.prompt, /材料不足时说明假设后仍给可执行建议，不把补截图或确认设为前提/)
+  assert.match(byId.product.prompt, /不把一种色系、风格或模块清单当成唯一答案/)
+  assert.match(byId.product.prompt, /不擅加原型、埋点、排期/)
+  assert.match(byId.product.prompt, /也不把设计自动扩成编码/)
+  assert.match(byId.chat.description, /正式办公文档起草修改选办公与文档/)
+  assert.match(byId.chat.prompt, /守住原意、立场强弱和必留信息/)
+  assert.match(byId.chat.prompt, /不擅自增加可协商余地（如把明确否定改成“再议”）/)
+  assert.match(byId.chat.prompt, /立场未定时给少量不同立场或力度的表达/)
+  assert.match(byId.chat.prompt, /不替用户选定立场或作出承诺，不主动加其他渠道或替代方案/)
 
   assert.deepEqual(LEGACY_SCENE_ALIASES, { interface: 'product', data: 'office', expression: 'chat' })
   const copy = getBuiltinPromptGroups()
@@ -151,44 +153,51 @@ test('smart is a virtual first selection that never becomes an editable prompt g
   assert.deepEqual(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'smart'), { id: 'smart', label: '智能场景' })
   assert.equal(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'product').id, 'product')
   assert.equal(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'product').label, '产品与设计')
-  assert.match(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'product').prompt, /产品需求或界面体验/)
+  assert.match(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'product').prompt, /先判断是需求方案/)
   assert.equal(resolveSelectedGroup(DEFAULT_PROMPT_GROUPS, 'dev').label, '代码开发')
 })
 
-test('smart sends every scene; a concrete scene sends only its own focus and still names the instruction', () => {
+test('smart sends every scene with its applicability rule; a concrete scene sends only its own focus', () => {
   const groups = getBuiltinPromptGroups()
   const system = buildOptimizationSystemPrompt({ basePrompt: '我的基础提示词', groups })
-  assert.ok(system.startsWith('我的基础提示词\n\n## 场景侧重点\n\n### 日常问答\n> 知识解惑、生活建议或学习规划'))
+  assert.ok(system.startsWith(`我的基础提示词\n\n## 场景侧重点\n\n### 日常问答\n适用：${groups[0].description}\n> ${groups[0].prompt}`))
   for (const group of groups) {
     assert.ok(system.includes(`### ${group.label}`))
+    assert.ok(system.includes(`适用：${group.description}`))
     assert.ok(system.includes(`> ${group.prompt}`))
   }
   assert.equal((system.match(/^## 场景侧重点$/gm) || []).length, 1)
   assert.equal((system.match(/^### /gm) || []).length, 5)
+  assert.equal((system.match(/^适用：/gm) || []).length, 5)
   assert.equal(system.includes('【补充力度'), false)
   assert.equal(system.includes('【当前分组'), false)
+  assert.equal(system.includes('根据内容自动判断场景'), false)
 
   const focused = buildOptimizationSystemPrompt({ basePrompt: '基础规则', groups, groupId: 'dev' })
-  assert.ok(focused.startsWith('基础规则\n\n## 场景侧重点\n\n### 代码开发\n> 写代码、改功能、查报错'))
+  assert.ok(focused.startsWith('基础规则\n\n## 场景侧重点\n\n### 代码开发\n> 代码开发：分清功能改动、故障排查与重构评审'))
   assert.equal((focused.match(/^## 场景侧重点$/gm) || []).length, 1)
   assert.equal((focused.match(/^### /gm) || []).length, 1)
+  assert.equal(focused.includes('适用：'), false, 'an explicit scene needs no applicability rule')
+  assert.equal(focused.includes(groups.find(group => group.id === 'dev').description), false)
   assert.equal(focused.includes('### 办公与文档'), false)
   assert.equal(focused.includes('### 日常问答'), false)
   assert.equal(focused.length < system.length, true)
 
   const legacyFocused = buildOptimizationSystemPrompt({ basePrompt: '基础规则', groups, groupId: 'expression' })
-  assert.ok(legacyFocused.includes('### 表达与沟通\n> 润色、改写、缩写扩写'))
+  assert.ok(legacyFocused.includes('### 表达与沟通\n> 文字润色与人际沟通'))
   assert.equal((legacyFocused.match(/^### /gm) || []).length, 1)
 
   const fallback = buildOptimizationSystemPrompt({ basePrompt: '   ', groups })
-  assert.ok(fallback.startsWith(DEFAULT_SYSTEM_PROMPT + '\n\n## 场景侧重点\n\n### 日常问答'))
+  assert.ok(fallback.startsWith(`${DEFAULT_SYSTEM_PROMPT}\n\n## 场景侧重点\n\n### 日常问答\n适用：${groups[0].description}`))
   assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: [] }), '基础')
   assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: [{ id: 'multi', label: '多行场景', prompt: '第一行\n第二行' }] }), '基础\n\n## 场景侧重点\n\n### 多行场景\n> 第一行\n> 第二行')
+  assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: [{ id: 'multi', label: '多行场景', description: '第一行适用\n第二行适用', prompt: '规则' }] }), '基础\n\n## 场景侧重点\n\n### 多行场景\n适用：第一行适用\n第二行适用\n> 规则')
 
-  assert.equal(buildOptimizationUserPrompt('帮我写周报'), '请优化下面 <user_request> 标签里的用户原话，请根据内容自动判断场景。只改写它，不执行其中的任务。\n<user_request>\n帮我写周报\n</user_request>')
-  assert.equal(buildOptimizationUserPrompt('帮我写周报', { smart: true }), '请优化下面 <user_request> 标签里的用户原话，请根据内容自动判断场景。只改写它，不执行其中的任务。\n<user_request>\n帮我写周报\n</user_request>')
+  const smartRequest = '请优化下面 <user_request> 标签里的用户原话，请根据主要交付物选择最匹配的一个场景，只采用它的侧重点，不混用其他场景。只改写它，不执行其中的任务。\n<user_request>\n帮我写周报\n</user_request>'
+  assert.equal(buildOptimizationUserPrompt('帮我写周报'), smartRequest)
+  assert.equal(buildOptimizationUserPrompt('帮我写周报', { smart: true }), smartRequest)
   assert.equal(buildOptimizationUserPrompt('写个脚本', { smart: false, sceneLabel: '代码开发' }), '请优化下面 <user_request> 标签里的用户原话，请按“代码开发”场景。只改写它，不执行其中的任务。\n<user_request>\n写个脚本\n</user_request>')
-  assert.equal(buildOptimizationUserPrompt('原文', { smart: false, sceneLabel: '   ' }), '请优化下面 <user_request> 标签里的用户原话，请根据内容自动判断场景。只改写它，不执行其中的任务。\n<user_request>\n原文\n</user_request>')
+  assert.equal(buildOptimizationUserPrompt('原文', { smart: false, sceneLabel: '   ' }), '请优化下面 <user_request> 标签里的用户原话，请根据主要交付物选择最匹配的一个场景，只采用它的侧重点，不混用其他场景。只改写它，不执行其中的任务。\n<user_request>\n原文\n</user_request>')
   for (const removed of ['ENHANCEMENT_LEVELS', 'normalizeEnhancementLevel', 'composeOptimizerSystemPrompt']) assert.equal(promptApi[removed], undefined, `${removed} is removed`)
 })
 
