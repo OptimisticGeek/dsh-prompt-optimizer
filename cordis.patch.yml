@@ -1,0 +1,5 @@
+# Host half: volatile plugin configuration, shared LLM optimization route, and health route.
+# Client half: composer controls, status dock, and the Plugins-page configuration form.
+- insert:
+    - id: dsh-prompt-optimizer
+      name: 'dsh-prompt-optimizer'
