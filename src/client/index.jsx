@@ -1,13 +1,13 @@
 import { createElement as h } from 'react'
 import { SETTINGS_ENTRY_ID } from '../shared/prompt.js'
 import { PromptOptimizerController } from './controller.js'
-import { PromptOptimizeDock, PromptOptimizeToolbar, PromptOptimizerSettings } from './components.jsx'
+import { PromptOptimizeBusyOverlay, PromptOptimizeToolbar, PromptOptimizerSettings } from './components.jsx'
 import { CSS } from './styles.js'
 
 /** Services required before the controller and slot entries can mount. */
 export const inject = ['slots', 'configForms', 'conversation', 'sessions']
 
-/** Mount the optimizer controller, composer controls, dock and Plugins-page form. */
+/** Mount the optimizer controller, composer controls and Plugins-page form. */
 export function apply(ctx) {
   const form = ctx.configForms.get(SETTINGS_ENTRY_ID)
   const controller = new PromptOptimizerController({ ctx, form })
@@ -24,7 +24,7 @@ export function apply(ctx) {
   }, 'prompt-optimizer: scoped stylesheet')
 
   const ToolbarEntry = (props) => h(PromptOptimizeToolbar, { ...props, controller, form })
-  const DockEntry = (props) => h(PromptOptimizeDock, { ...props, controller, form })
+  const BusyOverlayEntry = (props) => h(PromptOptimizeBusyOverlay, { ...props, controller })
   const SettingsEntry = (props) => h(PromptOptimizerSettings, { ...props, controller, form })
 
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
@@ -33,11 +33,11 @@ export function apply(ctx) {
     order: 20,
   }, ToolbarEntry))
 
-  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-    name: 'conversation.input.dock',
-    id: 'prompt-optimizer',
+  ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+    name: 'conversation.input.overlay',
+    id: 'prompt-optimizer-busy',
     order: 20,
-  }, DockEntry))
+  }, BusyOverlayEntry))
 
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config',

@@ -1,0 +1,174 @@
+{
+  "round": "9-no-question-guard",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 1.93,
+    "avgClarity": 2,
+    "avgRestraint": 1.87,
+    "avgTotal": 5.8,
+    "usableAndRestrained": 14,
+    "incomplete": 0,
+    "intentBelow2": 1,
+    "restrainedBelow2": 2,
+    "critical": [
+      {
+        "id": "O1",
+        "critical": "未澄清「这周的数据」与「月报」的口径冲突（时间范围到底是周还是月），同时擅自加了明细/汇总表、SUMIF 公式、指定两张图表、工作表命名等原话没要求的内容。"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "未澄清「这周的数据」与「月报」的口径冲突（时间范围到底是周还是月），同时擅自加了明细/汇总表、SUMIF 公式、指定两张图表、工作表命名等原话没要求的内容。",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "O2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    }
+  ]
+}

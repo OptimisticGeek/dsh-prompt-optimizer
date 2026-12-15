@@ -34,7 +34,7 @@ test('browser bundle loads with the DSH module loader shape and exports apply/in
   assert.deepEqual([...exported.inject], ['slots', 'configForms', 'conversation', 'sessions'])
 })
 
-test('apply registers toolbar, dock and Plugins-page settings at the documented slots', async () => {
+test('apply registers toolbar, in-composer busy overlay and Plugins-page settings; no dock row above', async () => {
   const definition = await loadDefinition()
   const exported = definition.factory(() => fakeReact())
   const registrations = []
@@ -51,9 +51,10 @@ test('apply registers toolbar, dock and Plugins-page settings at the documented 
   assert.equal(formKey, 'dsh-prompt-optimizer')
   assert.deepEqual(registrations.map(r => [r.options.name, r.options.id ?? r.options.key, r.options.order]), [
     ['conversation.input.right', 'prompt-optimizer', 20],
-    ['conversation.input.dock', 'prompt-optimizer', 20],
+    ['conversation.input.overlay', 'prompt-optimizer-busy', 20],
     ['plugins.bundle.config', 'dsh-prompt-optimizer', undefined],
   ])
+  assert.equal(registrations.some(r => r.options.name === 'conversation.input.dock'), false)
   const toolbarProps = {
     sessionId: 's1',
     useInput: (selector) => selector({ draft: '原文', phase: 'plain', occurrences: [] }),
@@ -64,9 +65,18 @@ test('apply registers toolbar, dock and Plugins-page settings at the documented 
   assert.equal(toolbarTree.type.name, 'PromptOptimizeToolbar')
   assert.equal(typeof toolbarTree.props.controller, 'object')
   assert.notEqual(toolbarTree.props.controller, null)
-  const dockTree = registrations[1].component(toolbarProps)
-  assert.equal(dockTree.type.name, 'PromptOptimizeDock')
-  assert.equal(toolbarTree.props.controller, dockTree.props.controller)
+  const busyTree = registrations[1].component({ sessionId: 's1' })
+  assert.equal(busyTree.type.name, 'PromptOptimizeBusyOverlay')
+  assert.notEqual(busyTree.props.controller, null)
+  assert.equal(busyTree.type({ ...busyTree.props, sessionId: 's1' }), null, 'idle composer is not covered')
+  busyTree.props.controller.setState('s1', { status: 'loading', mode: 'manual', original: '原文' })
+  assert.equal(busyTree.type({ ...busyTree.props, sessionId: 's1' }), null, 'manual refill leaves the editor available')
+  busyTree.props.controller.setState('s1', { status: 'loading', mode: 'auto', original: '原文' })
+  const busyElement = busyTree.type({ ...busyTree.props, sessionId: 's1' })
+  const busyDump = JSON.stringify(busyElement)
+  for (const text of ['正在优化提示词…', '完成后会自动发送', '取消优化并返回编辑', 'data-dsh-po-busy']) {
+    assert.ok(busyDump.includes(text), `missing busy overlay content: ${text}`)
+  }
   const settingsTree = registrations[2].component({})
   assert.equal(settingsTree.type.name, 'PromptOptimizerSettings')
   assert.equal(typeof settingsTree.props.form.getSnapshot, 'function')
@@ -76,59 +86,98 @@ test('apply registers toolbar, dock and Plugins-page settings at the documented 
 test('stylesheet is scoped to the plugin prefix and honors reduced motion', async () => {
   const source = await readFile(new URL('../src/client/styles.js', import.meta.url), 'utf8')
   assert.match(source, /prefers-reduced-motion:reduce/)
-  assert.match(source, /\.dsh-po-dock/)
-  assert.match(source, /\.dsh-po-dock[^}]*background:transparent/)
+  assert.doesNotMatch(source, /\.dsh-po-dock/)
   assert.match(source, /\.dsh-po-group\{/)
+  assert.match(source, /\.dsh-po-lock-anchor\{/)
+  assert.match(source, /\.dsh-po-busy\{/)
   assert.doesNotMatch(source, /\.dsh-po-result/)
   assert.doesNotMatch(source, /(^|[}\n])\s*(button|textarea|body|\*)\s*\{/)
 })
 
-test('built browser bundle uses lightweight single-line feedback without embedding a result preview', async () => {
+test('built browser bundle has no dock, notice, undo-time copy or result preview above the composer', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const label of ['已优化并回填', '已自动优化并回填', '撤销优化', '已恢复原文', '正在优化…']) {
-    assert.ok(source.includes(label), `missing lightweight label: ${label}`)
+  for (const removed of [
+    'PromptOptimizeDock', 'conversation.input.dock', 'dsh-po-dock', '已优化并回填', '已自动优化并回填',
+    '已自动优化并发送', 'ptask 参考：', 'ptask 已安装，未找到相关任务', '操作提示自动消失',
+    'noticeDurationMs',
+  ]) {
+    assert.equal(source.includes(removed), false, `dock/notice artifact should be removed: ${removed}`)
+  }
+  for (const kept of ['优化提示词', '撤销优化', '重试优化', '正在优化…点击取消']) {
+    assert.ok(source.includes(kept), `missing icon-only state copy: ${kept}`)
   }
   assert.equal(source.includes('dsh-po-result'), false)
   assert.equal(source.includes('优化完成，已回填到输入框'), false)
   assert.equal(source.includes('原文已保留，可继续编辑'), false)
-  assert.match(source, /\.dsh-po-dock\{[^}]*background:transparent;border:0;box-shadow:none/)
 })
 
-test('built bundle exposes scene capabilities, icon-only manual action, single-request copy and configurable preferences', async () => {
+test('built bundle exposes five scenes, the composer auto-optimize switch and single-request copy', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const text of ['优化提示词', '提示词分组', '操作提示自动消失', '不再追加补充力度', '新建分组', '恢复内置分组', '发送前优化', '通用提示词标准', '已按「']) {
+  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复内置场景', '通用提示词标准']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
+  }
+  for (const scene of ['日常问答', '办公与文档', '代码开发', '产品与设计', '表达与沟通']) {
+    assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
+  }
+  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '已智能优化并发送']) {
+    assert.equal(source.includes(stale), false, `old UI text should be removed: ${stale}`)
   }
   // The manual button is icon-only: no visible label node, while title/aria-label keep the hover text.
   assert.equal(source.includes('dsh-po-action-label'), false)
-  assert.match(source, /"aria-label":\s*"优化提示词"/)
-  assert.ok(source.includes('const manualTitle = canOptimize ? "优化提示词"'))
+  assert.ok(source.includes('resolveToolbarAction'))
+  assert.ok(source.includes('const toolbarAction = resolveToolbarAction({'))
+  assert.ok(source.includes('handleToolbarPrimary'))
+  assert.ok(source.includes('toolbarAction.icon === "undo"'))
+  assert.ok(source.includes('撤销优化（恢复为优化前的原始文本）'))
+  assert.ok(source.includes('重试优化'))
+  assert.ok(source.includes('正在优化…点击取消'))
+  assert.ok(source.includes('takeOverComposerCard'))
+  assert.ok(source.includes('closest?.("[data-composer-overlay]")'))
+  assert.ok(source.includes('event.key !== "Escape"'))
+  assert.ok(source.includes('controller.retry(sessionId, readActions())'))
+  assert.ok(source.includes('handleToolbarCancel'))
+  assert.ok(source.includes('data-dsh-po-state'))
+  assert.ok(source.includes('"aria-label": toolbarAction.label'))
   assert.match(source, /className:\s*"dsh-po-group"/)
+  assert.ok(source.includes('"aria-label": "场景"'))
+  assert.ok(source.includes('智能场景'))
+  assert.equal(source.includes('（默认）'), false, 'default annotations should not be shown in the client UI')
+  assert.ok(source.includes('dsh-po-scene-guide'))
   // Enhancement levels and any client-side classifier logic are removed from the shipped bundle.
   assert.equal(source.includes('enhancementLevel'), false)
   assert.equal(source.includes('data-dsh-po-setting="enhancementLevel"'), false)
   assert.equal(source.includes('补充力度已设为'), false)
   assert.equal(source.includes('routePromptGroup'), false)
   assert.equal(source.includes('正在优化…'), true)
-  // Automatic mode is configured only on the plugin page: the composer toolbar owns no auto switch.
-  assert.equal(source.includes('"data-dsh-po-action": "auto"'), false)
+  // 自动优化 is a real composer switch and the settings-page switch stays synchronized through the controller.
+  assert.ok(source.includes('"data-dsh-po-action": "auto"'))
+  assert.ok(source.includes('role: "switch"'))
+  assert.ok(source.includes('"aria-checked": autoEnabled'))
+  assert.ok(source.includes('controller.setAuto(!autoEnabled)'))
+  assert.ok(source.includes('"aria-label": "自动优化"'))
   assert.ok(source.includes('"data-dsh-po-action": "settings-auto"'))
-  // 发送前优化 is one merged option: no separate direct-send setting or copy remains in the client.
+  // No separate direct-send preference or obsolete copy remains in the client.
   assert.equal(source.includes('"data-dsh-po-action": "settings-autosend"'), false)
   assert.equal(source.includes('优化后直接发送'), false)
   assert.equal(source.includes('autoSendOptimized'), false)
-  assert.equal(source.includes('发送前优化'), true)
   // One-shot guard and composer-scoped Ctrl+Z handler are present in the shipped client.
-  assert.ok(source.includes('已优化，修改内容后可再次优化'))
+  assert.ok(source.includes('已按当前场景优化，修改内容或切换场景后可再次优化'))
+  assert.ok(source.includes('场景：智能场景。不用先选，优化器会按内容判断。'))
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
-  // Smart is an instruction to the optimizer model, not a second routing request.
-  for (const text of ['智能优化', '产品需求', '由优化模型按内容判断', '恢复为「智能优化」', '全程只发送一次优化请求']) {
-    assert.ok(source.includes(text), `missing smart/product UI text: ${text}`)
+  // 智能场景 is the renamed UI label for the optimizer's content-based instruction, not a second routing request.
+  for (const text of ['智能场景', '产品与设计', '恢复为「智能场景」', '全程只发送一次优化请求']) {
+    assert.ok(source.includes(text), `missing smart/scene UI text: ${text}`)
+  }
+  for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
+    assert.equal(source.includes(oldLabel), false, `old smart-scene label should be removed: ${oldLabel}`)
+  }
+  for (const text of ['由优化模型根据内容选择合适场景', '智能优化']) {
+    assert.equal(source.includes(text), false, `stale smart-mode copy should be removed: ${text}`)
   }
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const smartOption = components.indexOf('<option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>')
-  const realOptions = components.indexOf('{groups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}')
+  const realOptions = components.indexOf('{groups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}')
   assert.ok(smartOption > 0 && realOptions > smartOption, 'smart option must render before real groups in the composer')
   assert.ok(components.includes('serializePromptGroups(nextGroups)'))
 })

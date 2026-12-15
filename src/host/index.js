@@ -1,14 +1,15 @@
 /** Host half: volatile plugin config, optimization route, and health route. */
 import z from '@deepseek-ai/schemastery'
 import {
-  API_PREFIX, DEFAULT_NOTICE_DURATION_MS, DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SYSTEM_PROMPT,
-  MAX_INPUT_CHARS, MAX_NOTICE_DURATION_MS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
-  SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId, normalizeNoticeDurationMs,
-  parsePromptGroups, resolveStoredSystemPrompt,
+  API_PREFIX, DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SYSTEM_PROMPT,
+  MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
+  SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId,
+  normalizeSystemPrompt, parsePromptGroups,
 } from '../shared/prompt.js'
 import {
   OptimizerError, publicMessageForCode, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'
+import { collectPtaskContext } from './ptask.js'
 
 export const name = PLUGIN_ID
 export const inject = ['llm']
@@ -17,10 +18,8 @@ export const inject = ['llm']
 export const Config = z.object({
   /** Shared quality standard (system prompt) prepended to every group. */
   systemPrompt: z.string().default(DEFAULT_SYSTEM_PROMPT).volatile(),
-  /** Single merged option 发送前优化: optimize before sending and send the optimized message. */
+  /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: z.boolean().default(false).volatile(),
-  /** How long transient operation notices stay visible; 0 keeps them until dismissed. */
-  noticeDurationMs: z.number().step(1).min(0).max(MAX_NOTICE_DURATION_MS).default(DEFAULT_NOTICE_DURATION_MS).volatile(),
   /** Composer scene selection: 'smart' appends the intelligent-optimization instruction; any other id names that concrete scene. */
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable groups as a JSON array string: [{ id, label, description, prompt }]. */
@@ -50,7 +49,7 @@ function statusForPublicError(code) {
 /** Read the accepted system prompt at request time so unsaved drafts never leak into calls. */
 export function currentSystemPrompt(config) {
   const raw = readConfigValue(config?.systemPrompt, DEFAULT_SYSTEM_PROMPT)
-  const prompt = resolveStoredSystemPrompt(raw)
+  const prompt = normalizeSystemPrompt(raw)
   if (prompt === '' || prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw new OptimizerError('EMPTY_SYSTEM_PROMPT', publicMessageForCode('EMPTY_SYSTEM_PROMPT'), 400)
   return prompt
 }
@@ -63,7 +62,12 @@ export function currentOptimizationProfile(config, requestedGroupId) {
   const preferredId = typeof requestedGroupId === 'string' && requestedGroupId !== '' ? requestedGroupId : selectedGroupId
   const smart = isSmartGroupId(preferredId)
   const group = smart ? { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL } : findPromptGroup(groups, preferredId)
-  return { group, groups, smart, systemPrompt: buildOptimizationSystemPrompt({ basePrompt, groups }) }
+  return {
+    group, groups, smart,
+    systemPrompt: buildOptimizationSystemPrompt({
+      basePrompt, groups, groupId: smart ? undefined : group.id,
+    }),
+  }
 }
 
 /**
@@ -99,12 +103,16 @@ export async function handleOptimizeRequest(ctx, config, request) {
     if (route === undefined) throw new OptimizerError('NO_MODEL', publicMessageForCode('NO_MODEL'), 503)
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     const startedAt = Date.now()
-    const { group, smart, systemPrompt } = currentOptimizationProfile(config, body?.groupId)
+    const { group, smart, systemPrompt: baseSystemPrompt } = currentOptimizationProfile(config, body?.groupId)
+    // Optional project context: undefined when ptask is not installed, otherwise a
+    // bounded result that also feeds the brief attribution shown in the dock.
+    const ptaskContext = await collectPtaskContext(ctx, sessionId, text)
+    const systemPrompt = ptaskContext?.block ? `${baseSystemPrompt}\n\n${ptaskContext.block}` : baseSystemPrompt
     const result = await runOptimization({
       llm, route, systemPrompt, text, signal: controller.signal,
       smart, sceneLabel: smart ? undefined : group.label,
     })
-    return json({
+    const payload = {
       ok: true,
       optimizedText: result.optimizedText,
       model: { provider: route.provider, model: route.model },
@@ -112,7 +120,19 @@ export async function handleOptimizeRequest(ctx, config, request) {
       usage: result.usage,
       reasoning: { optimization: result.reasoningEffort ?? null },
       durationMs: Date.now() - startedAt,
-    })
+    }
+    if (ptaskContext !== undefined) {
+      payload.ptask = {
+        installed: true,
+        used: ptaskContext.used === true && ptaskContext.tasks.length > 0,
+        tasks: ptaskContext.tasks.map(task => ({
+          id: task.id,
+          title: task.title,
+          status: typeof task.status === 'string' ? task.status : '',
+        })),
+      }
+    }
+    return json(payload)
   } catch (error) {
     if (clientSignal?.aborted) {
       return json({ ok: false, error: { code: 'CLIENT_ABORTED', message: '请求已取消。' } }, 499)

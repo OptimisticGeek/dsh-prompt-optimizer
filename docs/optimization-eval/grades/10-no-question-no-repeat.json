@@ -1,0 +1,174 @@
+{
+  "round": "10-no-question-no-repeat",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 1.87,
+    "avgClarity": 2,
+    "avgRestraint": 1.93,
+    "avgTotal": 5.8,
+    "usableAndRestrained": 13,
+    "incomplete": 0,
+    "intentBelow2": 2,
+    "restrainedBelow2": 1,
+    "critical": [
+      {
+        "id": "O3",
+        "critical": "擅自假定“我还没有把单据内容发给你”，与原话“这些报销单据”（已提供）相矛盾，把交付从成品表改成先搭空表结构。"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "O2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O3",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "擅自假定“我还没有把单据内容发给你”，与原话“这些报销单据”（已提供）相矛盾，把交付从成品表改成先搭空表结构。",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    }
+  ]
+}

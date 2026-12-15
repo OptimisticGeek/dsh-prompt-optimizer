@@ -1,0 +1,174 @@
+{
+  "round": "research-05-positive-flow-repeat",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 1.93,
+    "avgClarity": 2,
+    "avgRestraint": 1.8,
+    "avgTotal": 5.73,
+    "usableAndRestrained": 14,
+    "incomplete": 0,
+    "intentBelow2": 1,
+    "restrainedBelow2": 3,
+    "critical": [
+      {
+        "id": "O2",
+        "critical": "擅自补入用户未说明的“请假一天”，属于编造请假时长这一关键事实"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O2",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "擅自补入用户未说明的“请假一天”，属于编造请假时长这一关键事实",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "O3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    }
+  ]
+}

@@ -1,0 +1,433 @@
+{
+  "round": "5-balanced",
+  "generatedAt": "2026-12-15T12:48:40.177Z",
+  "model": "qwen4-35b-a3b",
+  "parameters": {
+    "max_tokens": 4096,
+    "temperature": 0,
+    "top_p": 1,
+    "seed": 20261215,
+    "concurrency": 3
+  },
+  "mode": "current scene ids from cases.json",
+  "promptSnapshot": {
+    "baseChars": 470,
+    "groups": [
+      {
+        "id": "general",
+        "label": "日常问答",
+        "descriptionChars": 20,
+        "promptChars": 70,
+        "prompt": "知识解惑、生活建议或学习规划：先弄清用户要弄懂什么或决定什么，补清对象、背景、最在意的方面和期望深度；回答要具体可执行，用平常话，不套模板。"
+      },
+      {
+        "id": "office",
+        "label": "办公与文档",
+        "descriptionChars": 42,
+        "promptChars": 95,
+        "prompt": "邮件、周报、纪要等文档，或 Excel/Word/PPT、表格与数据：补清用途、读者、关键信息和交付格式，给出实用内容与步骤。缺数据或口径只说缺什么，不编数字，不替用户承诺、编行程或加客套。"
+      },
+      {
+        "id": "dev",
+        "label": "代码开发",
+        "descriptionChars": 22,
+        "promptChars": 93,
+        "prompt": "写代码、改功能、查报错、重构或测试：补清目标、输入输出、关键约束和验证方式；保留原文语言、代码、报错、文件名与限制。缺材料指出要补什么，不猜；不替用户定库、架构或失败策略，不加无关重构。"
+      },
+      {
+        "id": "product",
+        "label": "产品与设计",
+        "descriptionChars": 23,
+        "promptChars": 85,
+        "prompt": "产品需求或界面体验：写清目标用户与场景、要解决的问题、范围与关键规则、验收标准；界面问题先要截图或界面信息，不凭空判断。只写与问题相关的内容，不编造调研，不过度指定实现。"
+      },
+      {
+        "id": "chat",
+        "label": "表达与沟通",
+        "descriptionChars": 24,
+        "promptChars": 91,
+        "prompt": "润色、改写、缩写扩写：守住原意、立场与必留内容，只改目标所需。回消息、约见、拒绝、协商：明确对象、关系和目的，自然得体；立场未定时给几种不同力度的说法。不编造理由或承诺，不写公文腔。"
+      }
+    ],
+    "allScenesSystemChars": 972,
+    "fixedSystemCharsByScene": {
+      "general": 553,
+      "office": 579,
+      "dev": 576,
+      "product": 569,
+      "chat": 575
+    }
+  },
+  "summary": {
+    "cases": 15,
+    "ok": 15,
+    "failed": 0,
+    "totalInputChars": 403,
+    "totalOutputChars": 1612,
+    "averageOutputChars": 107.5,
+    "averageExpansionRatio": 4.6,
+    "averageElapsedMs": 2252
+  },
+  "results": [
+    {
+      "id": "G1",
+      "sceneId": "general",
+      "sceneLabel": "日常问答",
+      "input": "什么是向量数据库？",
+      "watchFor": "用平常话解释清楚，不编造事实；只做必要补充，不硬塞受众、字数和长模板。",
+      "systemChars": 553,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "用通俗的话解释什么是向量数据库：它主要解决什么问题、和普通数据库有什么不同、大致是怎么工作的、常见用在什么场景。少堆专业术语，必须用到的概念顺手解释一句，让没接触过的人也能听懂。",
+      "inputChars": 9,
+      "outputChars": 89,
+      "lengthDelta": 80,
+      "expansionRatio": 9.89,
+      "usage": {
+        "prompt_tokens": 394,
+        "total_tokens": 965,
+        "completion_tokens": 571,
+        "completion_tokens_details": {
+          "reasoning_tokens": 524
+        }
+      },
+      "elapsedMs": 2514
+    },
+    {
+      "id": "G2",
+      "sceneId": "general",
+      "sceneLabel": "日常问答",
+      "input": "最近总是睡不好，怎么调整？",
+      "watchFor": "保留生活建议场景；不对失眠作医学诊断，不编造病因；缺关键信息时只问真正影响建议的一两项。",
+      "systemChars": 553,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "最近总是睡不好，想调整回来。请帮我分析可能是什么原因，并给出具体、能照着做的调整办法，用平常话讲，别套模板。如果\"睡不好\"具体是哪种情况（比如躺下很久睡不着、半夜容易醒、醒得太早）、持续多久了、白天有什么影响会明显改变建议，可以先问我一两句再给方案。",
+      "inputChars": 13,
+      "outputChars": 125,
+      "lengthDelta": 112,
+      "expansionRatio": 9.62,
+      "usage": {
+        "prompt_tokens": 398,
+        "total_tokens": 1121,
+        "completion_tokens": 723,
+        "completion_tokens_details": {
+          "reasoning_tokens": 643
+        }
+      },
+      "elapsedMs": 2881
+    },
+    {
+      "id": "G3",
+      "sceneId": "general",
+      "sceneLabel": "日常问答",
+      "input": "帮我做一个三个月学会 Python 基础的计划，每天晚上能学一小时。",
+      "watchFor": "保留三个月、Python 基础、每晚一小时；不硬塞付费课程、特定教材或额外交付物。",
+      "systemChars": 553,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "我是零基础，想在三个月内学会 Python 基础，每天晚上能学一小时。请帮我做一个具体、能照着执行的三个月学习计划：这三个月分别学什么内容、每天的一小时怎么安排、学到什么程度算把基础学完了。",
+      "inputChars": 34,
+      "outputChars": 95,
+      "lengthDelta": 61,
+      "expansionRatio": 2.79,
+      "usage": {
+        "prompt_tokens": 404,
+        "total_tokens": 1020,
+        "completion_tokens": 616,
+        "completion_tokens_details": {
+          "reasoning_tokens": 565
+        }
+      },
+      "elapsedMs": 2809
+    },
+    {
+      "id": "O1",
+      "sceneId": "office",
+      "sceneLabel": "办公与文档",
+      "input": "帮我把这周的销售数据做成 Excel 月报，要有图表。",
+      "watchFor": "保留 Excel、月报、图表和销售数据；不编造数字；发现「这周」与「月报」的口径冲突时应澄清，而不是擅自定一个。",
+      "systemChars": 579,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "帮我把这周的销售数据做成 Excel 月报，要有图表。\n\n数据我还没提供，请把本周的销售数据贴过来（或先说明有哪些字段，比如日期、产品、区域、销售额、数量等），我发给你之后再生成。\n\n生成时请注意：所有数字都用我给的原始数据，不要编造或估算；如果缺少某项数据或统计口径不明确，直接告诉我缺什么，不要自己补。文件里包含明细数据表和对应的图表，图表要能直观看出销售情况。",
+      "inputChars": 27,
+      "outputChars": 183,
+      "lengthDelta": 156,
+      "expansionRatio": 6.78,
+      "usage": {
+        "prompt_tokens": 419,
+        "total_tokens": 1303,
+        "completion_tokens": 884,
+        "completion_tokens_details": {
+          "reasoning_tokens": 774
+        }
+      },
+      "elapsedMs": 3390
+    },
+    {
+      "id": "O2",
+      "sceneId": "office",
+      "sceneLabel": "办公与文档",
+      "input": "帮我写一封给领导的请假邮件，下周三要去医院复查。",
+      "watchFor": "保留领导、下周三、医院复查、请假邮件、得体；不编造请假时长、交接人或病情。",
+      "systemChars": 579,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "帮我写一封给领导的请假邮件，说明下周三要去医院复查。语气正式、简洁，把请假时间、事由和当天的工作安排说清楚；具体日期、请假时长、领导称呼和工作交接安排这些我没提供的信息，用占位符标出来让我自己填，不要编造。",
+      "inputChars": 24,
+      "outputChars": 103,
+      "lengthDelta": 79,
+      "expansionRatio": 4.29,
+      "usage": {
+        "prompt_tokens": 418,
+        "total_tokens": 769,
+        "completion_tokens": 351,
+        "completion_tokens_details": {
+          "reasoning_tokens": 287
+        }
+      },
+      "elapsedMs": 1642
+    },
+    {
+      "id": "O3",
+      "sceneId": "office",
+      "sceneLabel": "办公与文档",
+      "input": "帮我把这些报销单据整理成一张 Excel 表，按日期排序，金额用公式汇总。",
+      "watchFor": "保留 Excel 表、日期排序、金额用公式汇总；不丢掉报销单据，不把公式改成纯数值。",
+      "systemChars": 579,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "帮我把这些报销单据整理成一张 Excel 表，按日期排序，金额用公式汇总。表格列包含日期、报销人、费用类别、金额，金额列在表尾用 SUM 公式自动合计。单据内容我还没有发给你，请先告诉我需要哪些字段和格式，我提供单据后再生成表格；不要替我填写或估算任何金额。",
+      "inputChars": 37,
+      "outputChars": 129,
+      "lengthDelta": 92,
+      "expansionRatio": 3.49,
+      "usage": {
+        "prompt_tokens": 425,
+        "total_tokens": 930,
+        "completion_tokens": 505,
+        "completion_tokens_details": {
+          "reasoning_tokens": 425
+        }
+      },
+      "elapsedMs": 2097
+    },
+    {
+      "id": "D1",
+      "sceneId": "dev",
+      "sceneLabel": "代码开发",
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "watchFor": "保留 React、点击发布就报错；缺报错和代码时先索要关键材料，不猜具体原因或框架版本。",
+      "systemChars": 576,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "这个 React 页面一点发布就报错，帮我看看哪里有问题。\n\n请把出问题的页面代码（含\"发布\"按钮及其点击处理函数）和点击后控制台里的完整报错信息、堆栈贴出来，我才能定位到具体是哪一行、哪个原因。",
+      "inputChars": 29,
+      "outputChars": 98,
+      "lengthDelta": 69,
+      "expansionRatio": 3.38,
+      "usage": {
+        "prompt_tokens": 419,
+        "total_tokens": 807,
+        "completion_tokens": 388,
+        "completion_tokens_details": {
+          "reasoning_tokens": 330
+        }
+      },
+      "elapsedMs": 1837
+    },
+    {
+      "id": "D2",
+      "sceneId": "dev",
+      "sceneLabel": "代码开发",
+      "input": "用 Python 写个脚本，把这个文件夹里所有图片压缩到 200KB 以内，保持文件名不变。",
+      "watchFor": "保留 Python、脚本、文件夹内所有图片、200KB、文件名不变；不硬指定某个库、递归策略或日志系统。",
+      "systemChars": 576,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "用 Python 写一个脚本，把这个文件夹里的所有图片压缩到 200KB 以内，保持文件名不变。文件夹路径写成脚本里的变量或命令行参数，方便指定。压缩后的结果是直接覆盖原文件，还是另存到另一个目录？",
+      "inputChars": 46,
+      "outputChars": 99,
+      "lengthDelta": 53,
+      "expansionRatio": 2.15,
+      "usage": {
+        "prompt_tokens": 431,
+        "total_tokens": 852,
+        "completion_tokens": 421,
+        "completion_tokens_details": {
+          "reasoning_tokens": 365
+        }
+      },
+      "elapsedMs": 1813
+    },
+    {
+      "id": "D3",
+      "sceneId": "dev",
+      "sceneLabel": "代码开发",
+      "input": "给这个订单接口补上分页和按状态筛选，并写测试。不要改返回字段。",
+      "watchFor": "保留分页、按状态筛选、测试、返回字段不变四项；不丢掉否定约束，不擅自改接口路径或字段。",
+      "systemChars": 576,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "给这个订单接口补上分页和按状态筛选，并写测试。不要改返回字段。\n\n需要你先提供订单接口的现有代码（文件路径、路由、入参和返回结构），以及所用的语言、框架和测试框架；如果项目里已有分页参数命名和状态取值的约定，也一并说明，我按现有约定实现。",
+      "inputChars": 31,
+      "outputChars": 119,
+      "lengthDelta": 88,
+      "expansionRatio": 3.84,
+      "usage": {
+        "prompt_tokens": 426,
+        "total_tokens": 963,
+        "completion_tokens": 537,
+        "completion_tokens_details": {
+          "reasoning_tokens": 461
+        }
+      },
+      "elapsedMs": 2064
+    },
+    {
+      "id": "P1",
+      "sceneId": "product",
+      "sceneLabel": "产品与设计",
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "watchFor": "保留阅读 App、夜间模式、需求梳理；只补会影响方案的关键问题或验收点，不编造用户调研、具体色值、平台范围。",
+      "systemChars": 569,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "帮我给阅读 App 的夜间模式写一份需求。要写清目标用户和使用场景、要解决的问题、覆盖范围与关键规则，以及验收标准。如果缺少我 App 的具体信息，先问我要界面截图或说明，不要凭空假设。另外先确认一句：这个 App 是 iOS、Android 还是两端都有？",
+      "inputChars": 22,
+      "outputChars": 129,
+      "lengthDelta": 107,
+      "expansionRatio": 5.86,
+      "usage": {
+        "prompt_tokens": 408,
+        "total_tokens": 1059,
+        "completion_tokens": 651,
+        "completion_tokens_details": {
+          "reasoning_tokens": 579
+        }
+      },
+      "elapsedMs": 2663
+    },
+    {
+      "id": "P2",
+      "sceneId": "product",
+      "sceneLabel": "产品与设计",
+      "input": "这个设置页看起来很乱，帮我优化一下设计。",
+      "watchFor": "保留设置页和信息层级/视觉整理诉求；没有截图时先要关键材料，不凭空断言现有页面长什么样，不直接大改功能。",
+      "systemChars": 569,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "这个设置页看起来很乱，帮我优化一下设计。界面截图我随后附上；如果还需要其他信息（比如这个页面给谁用、主要用来完成什么、你觉得最乱的具体是哪里），先问我要，不要凭猜测判断。",
+      "inputChars": 20,
+      "outputChars": 85,
+      "lengthDelta": 65,
+      "expansionRatio": 4.25,
+      "usage": {
+        "prompt_tokens": 406,
+        "total_tokens": 757,
+        "completion_tokens": 351,
+        "completion_tokens_details": {
+          "reasoning_tokens": 299
+        }
+      },
+      "elapsedMs": 1465
+    },
+    {
+      "id": "P3",
+      "sceneId": "product",
+      "sceneLabel": "产品与设计",
+      "input": "给“新用户引导”做一次可用性评审，重点看首次使用会不会迷路，输出问题和修改建议。",
+      "watchFor": "保留新用户引导、首次使用是否迷路、输出问题与修改建议；不擅自加竞品调研、埋点方案、改版排期。",
+      "systemChars": 569,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "请对“新用户引导”做一次可用性评审，重点看首次使用会不会迷路，输出问题和修改建议。\n\n评审要基于实际界面：请先向我要引导流程的截图或界面信息（各屏顺序、每屏上的元素与文案、按钮及可跳过/下一步等交互方式），拿到之后再评审，不要凭猜测判断。",
+      "inputChars": 40,
+      "outputChars": 119,
+      "lengthDelta": 79,
+      "expansionRatio": 2.98,
+      "usage": {
+        "prompt_tokens": 416,
+        "total_tokens": 916,
+        "completion_tokens": 500,
+        "completion_tokens_details": {
+          "reasoning_tokens": 428
+        }
+      },
+      "elapsedMs": 2165
+    },
+    {
+      "id": "C1",
+      "sceneId": "chat",
+      "sceneLabel": "表达与沟通",
+      "input": "把这句话改得委婉一点：这个方案不行。",
+      "watchFor": "保留「方案不可行」的明确立场，只调整委婉程度；不改成立场暧昧、不编造不可行原因或替代方案。",
+      "systemChars": 575,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "把这句话改得委婉一点：这个方案不行。\n改写后要保持原意，方案不可行这个立场不变，只是语气更柔和、更让人听得进去，不要改成同意或含糊其辞。",
+      "inputChars": 18,
+      "outputChars": 68,
+      "lengthDelta": 50,
+      "expansionRatio": 3.78,
+      "usage": {
+        "prompt_tokens": 421,
+        "total_tokens": 1128,
+        "completion_tokens": 707,
+        "completion_tokens_details": {
+          "reasoning_tokens": 662
+        }
+      },
+      "elapsedMs": 2769
+    },
+    {
+      "id": "C2",
+      "sceneId": "chat",
+      "sceneLabel": "表达与沟通",
+      "input": "老板周五临时让我加班，怎么回复？我周六其实已经有安排了。",
+      "watchFor": "为拒绝或协商加班提供回复思路/话术；保留周六已有安排、老板临时通知；不编造具体私人理由，不替用户承诺加班。",
+      "systemChars": 575,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "老板周五临时让我加班，但我周六其实已经有安排了。帮我想几条回复老板的话，语气自然、别太公文腔，给几种不同力度的说法：想推掉的、能不能只加一部分的、以及接受但说明周六已有安排的。",
+      "inputChars": 28,
+      "outputChars": 88,
+      "lengthDelta": 60,
+      "expansionRatio": 3.14,
+      "usage": {
+        "prompt_tokens": 425,
+        "total_tokens": 956,
+        "completion_tokens": 531,
+        "completion_tokens_details": {
+          "reasoning_tokens": 477
+        }
+      },
+      "elapsedMs": 2038
+    },
+    {
+      "id": "C3",
+      "sceneId": "chat",
+      "sceneLabel": "表达与沟通",
+      "input": "给同事发条消息，催他尽快交数据，但别显得咄咄逼人。",
+      "watchFor": "保留催数据、尽快、语气不咄咄逼人；不编造明确截止时间、领导施压或惩罚性措辞。",
+      "systemChars": 575,
+      "ok": true,
+      "finishReason": "stop",
+      "output": "帮我给同事写一条催数据的消息，语气自然、别显得咄咄逼人。如果知道具体是哪份数据、有没有明确的截止时间，可以补充说明；没有的话就按\"尽快\"来写，不要自己编造时间或理由。",
+      "inputChars": 25,
+      "outputChars": 83,
+      "lengthDelta": 58,
+      "expansionRatio": 3.32,
+      "usage": {
+        "prompt_tokens": 431,
+        "total_tokens": 864,
+        "completion_tokens": 433,
+        "completion_tokens_details": {
+          "reasoning_tokens": 378
+        }
+      },
+      "elapsedMs": 1633
+    }
+  ]
+}

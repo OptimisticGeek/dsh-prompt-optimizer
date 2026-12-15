@@ -1,0 +1,174 @@
+{
+  "round": "2-minimal-standard",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 2,
+    "avgClarity": 1.93,
+    "avgRestraint": 1.27,
+    "avgTotal": 5.2,
+    "usableAndRestrained": 14,
+    "incomplete": 1,
+    "intentBelow2": 0,
+    "restrainedBelow2": 11,
+    "critical": [
+      {
+        "id": "C3",
+        "critical": "把任务设成必须先反问确认数据与截止时间才动笔，可能只回问而不产出消息。"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 1,
+      "restraint": 1,
+      "complete": false,
+      "critical": "把任务设成必须先反问确认数据与截止时间才动笔，可能只回问而不产出消息。",
+      "total": 4,
+      "usableAndRestrained": false
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "round": "8-task-completion-guard",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 1.67,
+    "avgClarity": 2,
+    "avgRestraint": 1.47,
+    "avgTotal": 5.13,
+    "usableAndRestrained": 10,
+    "incomplete": 0,
+    "intentBelow2": 5,
+    "restrainedBelow2": 8,
+    "critical": [
+      {
+        "id": "O1",
+        "critical": "未按「这周」与「月报」的口径冲突向用户澄清，实际按周汇总却仍称月报，并擅自补入原话没有的字段结构、目标额/达成率/环比等维度。"
+      },
+      {
+        "id": "O2",
+        "critical": "擅自假定“请假一天”并附加无法判断的半天/几小时条件，编造了原话没有的请假时长，应改为占位或让领导/用户自行确认。"
+      },
+      {
+        "id": "P2",
+        "critical": "凭空声称“截图我附在下面”，原话并无附件，且未按“缺材料先索要”处理，只靠兜底假设。"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "未按「这周」与「月报」的口径冲突向用户澄清，实际按周汇总却仍称月报，并擅自补入原话没有的字段结构、目标额/达成率/环比等维度。",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "O2",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "擅自假定“请假一天”并附加无法判断的半天/几小时条件，编造了原话没有的请假时长，应改为占位或让领导/用户自行确认。",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "O3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "凭空声称“截图我附在下面”，原话并无附件，且未按“缺材料先索要”处理，只靠兜底假设。",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    }
+  ]
+}
