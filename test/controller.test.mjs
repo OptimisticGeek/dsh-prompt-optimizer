@@ -206,9 +206,6 @@ test('automatic mode optimizes on send, refills, and submits the optimized draft
   assert.equal(shell.calls[0].draft, '请制定一个包含目标、时间表和责任人的软件发布计划。')
   assert.equal(shell.calls[0].source, 'enter')
   assert.equal(c.src.api.calls.length, 1)
-  assert.equal(c.dismiss('s1'), true)
-  assert.equal(c.getSessionState('s1').status, 'auto-sent')
-  assert.equal(c.getSessionState('s1').noticeHidden, true)
 })
 
 test('automatic failure keeps the original and does not send; sending again retries and then auto-sends the optimized text', async (t) => {
@@ -263,7 +260,7 @@ test('turning automatic mode off does not cancel a manual optimization already i
   assert.equal(c.getSessionState('s1').mode, 'manual')
 })
 
-test('发送前优化 on still leaves manual icon optimization refill-only; undo restores original and the next send skips re-optimizing', async (t) => {
+test('自动优化 on still leaves manual icon optimization refill-only; after undo the next send auto-optimizes again', async (t) => {
   const c = makeHarness(t, { auto: true })
   const shell = c.shellForTest('s1')
   shell.setDraft('原始文本')
@@ -272,18 +269,23 @@ test('发送前优化 on still leaves manual icon optimization refill-only; undo
   c.src.api.calls[0].succeed('优化后的文本')
   await pending
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(shell.calls.length, 0, 'manual optimization never auto-sends even when 发送前优化 is on')
+  assert.equal(shell.calls.length, 0, 'manual optimization never auto-sends even when 自动优化 is on')
   assert.equal(c.undo('s1'), true)
   assert.equal(shell.state.getSnapshot().draft, '原始文本')
   assert.equal(c.getSessionState('s1').status, 'undone')
   shell.submit('queue', 'enter')
+  assert.equal(shell.calls.length, 0, 'with 自动优化 on, sending after undo must wait for a fresh optimization')
+  assert.equal(c.src.api.calls.length, 2)
+  assert.deepEqual(c.src.api.calls[1].request, { sessionId: 's1', text: '原始文本', groupId: 'general' })
+  assert.equal(c.getSessionState('s1').status, 'loading')
+  c.src.api.calls[1].succeed('重新优化后的文本')
+  await tick()
   assert.equal(shell.calls.length, 1)
-  assert.equal(shell.calls[0].draft, '原始文本')
-  assert.equal(c.src.api.calls.length, 1)
-  assert.equal(c.getSessionState('s1').status, 'idle')
+  assert.equal(shell.calls[0].draft, '重新优化后的文本')
+  assert.equal(c.getSessionState('s1').status, 'auto-sent')
 })
 
-test('manual optimization with 发送前优化 on only refills; editing the result sends edited text without another optimization', async (t) => {
+test('manual optimization with 自动优化 on only refills; sending an edited result auto-optimizes the edited draft', async (t) => {
   const c = makeHarness(t, { auto: true })
   const shell = c.shellForTest('s1')
   shell.setDraft('原始文本')
@@ -296,8 +298,47 @@ test('manual optimization with 发送前优化 on only refills; editing the resu
   assert.equal(c.undo('s1'), false)
   assert.equal(shell.state.getSnapshot().draft, '优化后的文本，再加一句我的修改')
   shell.submit()
+  assert.equal(shell.calls.length, 0, 'an edited draft is optimizable even when the previous result came from the manual icon')
+  assert.equal(c.src.api.calls.length, 2)
+  assert.deepEqual(c.src.api.calls[1].request, {
+    sessionId: 's1', text: '优化后的文本，再加一句我的修改', groupId: 'general',
+  })
+  assert.equal(c.getSessionState('s1').status, 'loading')
+  c.src.api.calls[1].succeed('请把优化后的文本再补一句我的修改，保持原意。')
+  await tick()
   assert.equal(shell.calls.length, 1)
-  assert.equal(shell.calls[0].draft, '优化后的文本，再加一句我的修改')
+  assert.equal(shell.calls[0].draft, '请把优化后的文本再补一句我的修改，保持原意。')
+  assert.equal(c.getSessionState('s1').status, 'auto-sent')
+})
+
+test('with 自动优化 on, sending an untouched manual result does not optimize it twice', async (t) => {
+  const c = makeHarness(t, { auto: true })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('原始文本')
+  const pending = c.optimize('s1', { mode: 'manual', text: '原始文本' })
+  c.src.api.calls[0].succeed('优化后的文本')
+  await pending
+  assert.equal(c.getSessionState('s1').status, 'success')
+  assert.equal(c.getSessionState('s1').optimized, '优化后的文本')
+  shell.submit()
+  assert.equal(shell.calls.length, 1)
+  assert.equal(shell.calls[0].draft, '优化后的文本', 'the reviewed result is already optimized')
+  assert.equal(c.src.api.calls.length, 1, 'no second optimizer call for the untouched result')
+  assert.equal(c.getSessionState('s1').status, 'idle')
+})
+
+test('with 自动优化 off, sending after undo still sends the restored original directly', async (t) => {
+  const c = makeHarness(t)
+  const shell = c.shellForTest('s1')
+  shell.setDraft('原始文本')
+  const pending = c.optimize('s1', { mode: 'manual', text: '原始文本' })
+  c.src.api.calls[0].succeed('优化后的文本')
+  await pending
+  assert.equal(c.undo('s1'), true)
+  assert.equal(c.getSessionState('s1').status, 'undone')
+  shell.submit()
+  assert.equal(shell.calls.length, 1)
+  assert.equal(shell.calls[0].draft, '原始文本')
   assert.equal(c.src.api.calls.length, 1)
   assert.equal(c.getSessionState('s1').status, 'idle')
 })
@@ -327,7 +368,7 @@ test('automatic mode skips slash commands and drafts with reference chips, and m
   assert.equal(shell.calls[2].draft, '优化结果')
 })
 
-test('setAuto persists the merged 发送前优化 option through the config form and reports rejected or unwritable writes', async (t) => {
+test('setAuto persists the merged 自动优化 option through the config form and reports rejected or unwritable writes', async (t) => {
   const c = makeHarness(t)
   assert.equal(await c.setAuto(true), true)
   assert.deepEqual(c.src.form.setCalls.at(-1), ['optimizeBeforeSend', true])
@@ -337,6 +378,40 @@ test('setAuto persists the merged 发送前优化 option through the config form
   assert.equal(c.autoEnabled, true)
   c.src.form.snapshot = { ...c.src.form.snapshot, writable: false }
   await assert.rejects(() => c.setAuto(false), /不可写/)
+})
+
+test('自动优化 defaults off: Enter sends the raw draft with no optimizer call or interception', async (t) => {
+  const c = makeHarness(t)
+  assert.equal(c.autoEnabled, false)
+  const shell = c.shellForTest('s1')
+  shell.setDraft('帮我写周报')
+  shell.submit()
+  assert.equal(c.src.api.calls.length, 0)
+  assert.equal(shell.calls.length, 1)
+  assert.equal(shell.calls[0].draft, '帮我写周报')
+  assert.equal(c.getSessionState('s1').status, 'idle')
+})
+
+test('toggling 自动优化 on intercepts the next send once and turning it off restores direct sending', async (t) => {
+  const c = makeHarness(t)
+  const shell = c.shellForTest('s1')
+  await c.setAuto(true)
+  shell.setDraft('把需求说清楚')
+  shell.submit()
+  assert.equal(shell.calls.length, 0, 'send waits for the optimizer while 自动优化 is on')
+  assert.equal(c.src.api.calls.length, 1)
+  c.src.api.calls[0].succeed('请把需求的目标、范围和验收标准说清楚。')
+  await tick()
+  assert.equal(c.getSessionState('s1').status, 'auto-sent')
+  assert.equal(shell.calls.length, 1)
+  assert.equal(shell.calls[0].draft, '请把需求的目标、范围和验收标准说清楚。')
+
+  await c.setAuto(false)
+  shell.setDraft('这是一条不再自动优化的新消息')
+  shell.submit()
+  assert.equal(c.src.api.calls.length, 1, 'off sends directly without another optimizer request')
+  assert.equal(shell.calls.length, 2)
+  assert.equal(shell.calls[1].draft, '这是一条不再自动优化的新消息')
 })
 
 test('dispose aborts work and restores the wrapped hub and shell prototypes', async (t) => {
@@ -433,7 +508,7 @@ test('explicit retry of a failed automatic optimization keeps the resume callbac
   assert.equal(shell.calls[0].draft, '请写一封简洁的请假邮件，说明时间和工作交接安排。')
 })
 
-test('发送前优化 is one merged option and ignores obsolete separate auto flags', async (t) => {
+test('自动优化 is one merged option and ignores obsolete separate auto flags', async (t) => {
   const c = makeHarness(t, { auto: true, config: { autoOptimize: false, autoSendOptimized: false } })
   assert.equal(c.autoEnabled, true)
   assert.equal('autoSend' in c, false, 'no separate direct-send preference remains')
@@ -447,20 +522,20 @@ test('发送前优化 is one merged option and ignores obsolete separate auto fl
   assert.equal(shell.calls[0].draft, '请整理需求的目标、范围和验收标准。')
 })
 
-test('accepted notice duration and group selection sync while removed enhancementLevel is ignored', async (t) => {
+test('group selection syncs while removed notice duration and enhancement level are ignored', async (t) => {
   const c = makeHarness(t, { config: { noticeDurationMs: 3500, enhancementLevel: 'detailed', selectedGroupId: 'chat' } })
-  assert.equal(c.noticeDurationMs, 3500)
+  assert.equal('noticeDurationMs' in c, false)
   assert.equal(c.selectedGroupId, 'chat')
   assert.equal('enhancementLevel' in c, false)
   await c.src.form.set('noticeDurationMs', 0)
   await c.src.form.set('enhancementLevel', 'minimal')
-  assert.equal(c.noticeDurationMs, 0)
+  assert.equal('noticeDurationMs' in c, false)
   assert.equal('enhancementLevel' in c, false)
 })
 
 test('setGroup rejects empty ids and unwritable or refused writes', async (t) => {
   const c = makeHarness(t)
-  await assert.rejects(() => c.setGroup('   '), /有效的提示词分组/)
+  await assert.rejects(() => c.setGroup('   '), /有效的场景/)
   c.src.form.accept = false
   await assert.rejects(() => c.setGroup('office'), /保存被拒绝/)
   c.src.form.snapshot = { ...c.src.form.snapshot, writable: false }
@@ -491,6 +566,55 @@ test('manual optimization is locked after success until the draft changes or is 
   assert.equal(shell.state.getSnapshot().draft, '请帮我写一份结构清晰、语气正式的本周工作周报，包含本周完成事项、遇到的问题与下周计划。')
 })
 
+test('switching to a different scene unlocks manual optimization of the same draft', async (t) => {
+  const groups = [
+    { id: 'general', label: '日常问答', prompt: '通用规则' },
+    { id: 'product', label: '产品需求', prompt: '产品规则' },
+  ]
+  const c = makeHarness(t, { config: { groupsJson: JSON.stringify(groups), selectedGroupId: 'smart' } })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('帮我写个周报')
+  const first = c.optimize('s1', { mode: 'manual', text: '帮我写个周报' })
+  c.src.api.calls[0].succeed({ optimizedText: '帮我写一份周报', group: { id: 'smart', label: '智能优化' } })
+  await first
+  assert.equal(c.getSessionState('s1').groupId, 'smart')
+  // Same scene and same draft: still locked.
+  await c.optimize('s1', { mode: 'manual', text: '帮我写一份周报' })
+  assert.equal(c.src.api.calls.length, 1)
+  // Choosing another scene is an explicit new optimization intent.
+  assert.equal(await c.setGroup('product'), true)
+  const second = c.optimize('s1', { mode: 'manual', text: '帮我写一份周报' })
+  assert.equal(c.src.api.calls.length, 2)
+  assert.equal(c.src.api.calls[1].request.groupId, 'product')
+  assert.equal(c.src.api.calls[1].request.text, '帮我写一份周报')
+  c.src.api.calls[1].succeed({ optimizedText: '请按产品需求的方式写一份面向管理层的周报。', group: { id: 'product', label: '产品需求' } })
+  await second
+  assert.equal(c.getSessionState('s1').status, 'success')
+  assert.equal(c.getSessionState('s1').groupId, 'product')
+  assert.equal(c.getSessionState('s1').groupLabel, '产品需求')
+  assert.equal(shell.state.getSnapshot().draft, '请按产品需求的方式写一份面向管理层的周报。')
+})
+
+test('ptask attribution metadata from the Host is kept with the successful result', async (t) => {
+  const c = makeHarness(t)
+  const shell = c.shellForTest('s1')
+  shell.setDraft('图片粘贴后上传失败')
+  const pending = c.optimize('s1', { mode: 'manual', text: '图片粘贴后上传失败' })
+  c.src.api.calls[0].succeed({
+    optimizedText: '请修复图片粘贴后的上传失败问题，并补上失败重试。',
+    group: { id: 'dev', label: '代码实现' },
+    ptask: { installed: true, used: true, tasks: [{ id: 'T-0197', title: '图片粘贴与上传', status: 'doing' }] },
+  })
+  await pending
+  const state = c.getSessionState('s1')
+  assert.equal(state.status, 'success')
+  assert.deepEqual(state.ptask, {
+    installed: true, used: true,
+    tasks: [{ id: 'T-0197', title: '图片粘贴与上传', status: 'doing' }],
+  })
+  assert.equal(shell.state.getSnapshot().draft, '请修复图片粘贴后的上传失败问题，并补上失败重试。')
+})
+
 test('manual optimization also stays locked when the model returns the original unchanged, then unlocks on edit or undo', async (t) => {
   const c = makeHarness(t)
   const shell = c.shellForTest('s1')
@@ -515,26 +639,25 @@ test('manual optimization also stays locked when the model returns the original 
   assert.equal(c.getSessionState('s1').status, 'success')
 })
 
-test('hiding a success notice keeps the undo record and repeat-click lock until content changes', async (t) => {
+test('a successful result keeps the undo record and repeat-click lock until content changes', async (t) => {
   const c = makeHarness(t)
   const shell = c.shellForTest('s1')
   shell.setDraft('原始需求')
   const pending = c.optimize('s1', { mode: 'manual', text: '原始需求' })
   c.src.api.calls[0].succeed('优化后的清晰需求')
   await pending
-  assert.equal(c.dismiss('s1'), true)
-  const hidden = c.getSessionState('s1')
-  assert.equal(hidden.status, 'success')
-  assert.equal(hidden.noticeHidden, true)
-  assert.equal(hidden.optimized, '优化后的清晰需求')
+  const kept = c.getSessionState('s1')
+  assert.equal(kept.status, 'success')
+  assert.equal('noticeHidden' in kept, false)
+  assert.equal(kept.optimized, '优化后的清晰需求')
   await c.optimize('s1', { mode: 'manual', text: '优化后的清晰需求' })
-  assert.equal(c.src.api.calls.length, 1, 'hidden notice must not unlock another optimization')
-  assert.equal(c.undo('s1'), true, 'undo still works after the notice faded')
+  assert.equal(c.src.api.calls.length, 1, 'the same result and scene must not unlock another optimization')
+  assert.equal(c.undo('s1'), true, 'the toolbar undo icon can still restore the original')
   assert.equal(shell.state.getSnapshot().draft, '原始需求')
   assert.equal(c.getSessionState('s1').status, 'undone')
 })
 
-test('a new draft after an auto-sent notice is auto-optimized instead of being sent raw', async (t) => {
+test('a new draft after an auto-sent result is auto-optimized instead of being sent raw', async (t) => {
   const c = makeHarness(t, { auto: true })
   const shell = c.shellForTest('s1')
   shell.setDraft('第一条原始消息')
@@ -543,8 +666,6 @@ test('a new draft after an auto-sent notice is auto-optimized instead of being s
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(shell.calls.length, 1)
-  assert.equal(c.dismiss('s1'), true)
-  assert.equal(c.getSessionState('s1').noticeHidden, true)
   shell.setDraft('第二条原始消息')
   shell.submit('queue', 'enter')
   assert.equal(c.src.api.calls.length, 2)
@@ -578,7 +699,7 @@ test('smart selection is default, sends one smart instruction request, and repor
   assert.equal(shell.state.getSnapshot().draft, '请帮我梳理客户管理功能的产品需求，包含目标用户、核心流程、范围边界和验收标准。')
 })
 
-test('choosing a concrete group after smart mode sends exactly that group and auto-sends with 发送前优化 on', async (t) => {
+test('choosing a concrete group after smart mode sends exactly that group and auto-sends with 自动优化 on', async (t) => {
   const c = makeHarness(t, { auto: true, config: { selectedGroupId: 'smart' } })
   const shell = c.shellForTest('s1')
   assert.equal(await c.setGroup('product'), true)

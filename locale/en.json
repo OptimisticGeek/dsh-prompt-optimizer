@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimizer",
-    "description": "Make your requests clearer, more specific and more actionable. Smart automatic group routing, manual or automatic prompt optimization, undo, group management, and configurable standards."
+    "description": "Turn rough requests into clearer prompts with minimal edits. Includes an auto-optimize switch in the composer, manual refill, undo, five high-frequency scenes, custom prompt standards, and optional project task context when ptask is installed."
   }
 }

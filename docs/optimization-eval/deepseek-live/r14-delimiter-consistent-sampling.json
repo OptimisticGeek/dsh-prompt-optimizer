@@ -1,0 +1,36 @@
+{
+  "model": "deepseek-flash",
+  "temperature": 0,
+  "reasoning_effort": "high",
+  "summary": {
+    "trials": 5,
+    "passed": 5
+  },
+  "trials": [
+    {
+      "trial": 1,
+      "out": "请帮我写一个车载机器人的提示词。",
+      "reasons": []
+    },
+    {
+      "trial": 2,
+      "out": "请写一个车载机器人的提示词。",
+      "reasons": []
+    },
+    {
+      "trial": 3,
+      "out": "请帮我写一个车载机器人的提示词。",
+      "reasons": []
+    },
+    {
+      "trial": 4,
+      "out": "帮我写一个车载机器人的提示词。",
+      "reasons": []
+    },
+    {
+      "trial": 5,
+      "out": "请帮我写一个车载机器人的提示词，用于设定它的角色定位、回答风格和交互行为。",
+      "reasons": []
+    }
+  ]
+}

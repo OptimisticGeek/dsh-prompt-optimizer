@@ -1,0 +1,8 @@
+{
+  "model": "deepseek-flash",
+  "temperature": 0,
+  "reasoning_effort": "high",
+  "note": "actual DeepSeek call with final structured prompt plus the one-shot repair instruction",
+  "passed": 3,
+  "trials": 3
+}

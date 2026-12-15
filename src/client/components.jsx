@@ -1,10 +1,12 @@
 import { createElement as h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isComposerUndoContext, isUndoOptimizationShortcut } from './undo-shortcut.js'
+import { resolveToolbarAction } from './toolbar-action.js'
+import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
 import {
-  DEFAULT_NOTICE_DURATION_MS, DEFAULT_PROMPT_GROUPS, DEFAULT_SYSTEM_PROMPT,
+  DEFAULT_PROMPT_GROUPS, DEFAULT_SYSTEM_PROMPT,
   MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_PROMPT_GROUPS,
   MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL, getBuiltinPromptGroups, isSmartGroupId,
-  normalizeNoticeDurationMs, normalizeSystemPrompt, parsePromptGroups, resolveSelectedGroup, resolveStoredSystemPrompt,
+  normalizeSystemPrompt, parsePromptGroups, resolveSelectedGroup,
   serializePromptGroups,
 } from '../shared/prompt.js'
 
@@ -17,36 +19,11 @@ function SparklesIcon({ size = 14 }) {
   )
 }
 
-function CheckIcon({ size = 14 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 12.5l4.2 4.2L19 7" />
-    </svg>
-  )
-}
-
-function AlertIcon({ size = 14 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 7.5v5.5" />
-      <circle cx="12" cy="16.7" r="0.9" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 function UndoIcon({ size = 13 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M9 7L4.5 11.5 9 16" />
       <path d="M5 11.5h8.5a5 5 0 010 10H11" transform="translate(0 -3)" />
-    </svg>
-  )
-}
-
-function CloseIcon({ size = 14 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-      <path d="M6 6l12 12M18 6L6 18" />
     </svg>
   )
 }
@@ -67,12 +44,13 @@ function useOptimizerState(controller, sessionId) {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
-/** Compact toolbar: group selector and icon-only manual action; automatic mode lives only in plugin config. */
+/** Compact toolbar: scene selector, auto-optimize switch and icon-only manual action. */
 export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputActions }) {
   const input = useInput((value) => value)
   const config = useFormSnapshot(form)
   const state = useOptimizerState(controller, sessionId)
   const [pendingGroup, setPendingGroup] = useState(null)
+  const [pendingAuto, setPendingAuto] = useState(false)
   const [settingError, setSettingError] = useState('')
   const draftRef = useRef('')
   const draft = typeof input?.draft === 'string' ? input.draft : ''
@@ -85,19 +63,20 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const configuredGroupId = config.status === 'ready' && typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : SMART_GROUP_ID
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId)
   const smartSelected = isSmartGroupId(selectedGroup.id)
+  const autoEnabled = config.status === 'ready' && config.value?.optimizeBeforeSend === true
   const displayedGroupId = pendingGroup ?? selectedGroup.id
   const hasReferences = (input?.occurrences?.length ?? 0) > 0
   const isCommand = draft.trimStart().startsWith('/')
   const empty = draft.trim() === ''
-  // A finished optimization stays locked while its result is still in the editor.
+  // A finished optimization stays locked only while its result and scene are both unchanged.
   const optimizedUnchanged = (state.status === 'success' || state.status === 'auto-sent')
-    && typeof state.optimized === 'string' && draft === state.optimized
+    && typeof state.optimized === 'string' && draft === state.optimized && state.groupId === selectedGroup.id
   const canOptimize = ready && !loading && !optimizedUnchanged && !empty && phase === 'plain' && !hasReferences && !isCommand
   const canUndo = state.status === 'success' && state.changed === true && phase === 'plain' && draft === state.optimized
   let reason = ''
   if (!ready) reason = '配置未就绪'
   else if (loading) reason = '优化中'
-  else if (optimizedUnchanged) reason = '已优化，修改内容后可再次优化'
+  else if (optimizedUnchanged) reason = '已按当前场景优化，修改内容或切换场景后可再次优化'
   else if (empty) reason = '先输入内容'
   else if (phase !== 'plain') reason = '正在提交'
   else if (hasReferences) reason = '含引用时暂不可优化'
@@ -112,6 +91,24 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
     if (!canOptimize) return
     void controller.optimize(sessionId, { mode: 'manual', text: draftRef.current, actions: readActions() }).catch(() => {})
   }, [canOptimize, controller, readActions, sessionId])
+
+  const handleToolbarUndo = useCallback(() => {
+    if (!canUndo) return
+    controller.undo(sessionId, readActions())
+  }, [canUndo, controller, readActions, sessionId])
+
+  const retryMessage = state.status === 'error' && state.original === draft && typeof state.message === 'string'
+    ? state.message
+    : ''
+
+  const handleToolbarRetry = useCallback(() => {
+    if (!canOptimize || retryMessage === '') return
+    void controller.retry(sessionId, readActions()).catch(() => {})
+  }, [canOptimize, controller, readActions, retryMessage, sessionId])
+
+  const handleToolbarCancel = useCallback(() => {
+    if (loading) controller.cancel(sessionId)
+  }, [controller, loading, sessionId])
 
   // Ctrl+Z / Cmd+Z on an untouched optimized draft performs exactly the same undo as the button.
   useEffect(() => {
@@ -141,13 +138,43 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
     try {
       await controller.setGroup(next)
     } catch (error) {
-      setSettingError(typeof error?.message === 'string' ? error.message : '分组保存失败')
+      setSettingError(typeof error?.message === 'string' ? error.message : '场景保存失败')
     } finally {
       setPendingGroup(null)
     }
   }, [controller, pendingGroup, selectedGroup.id])
 
-  const manualTitle = canOptimize ? '优化提示词' : `优化提示词（${reason}）`
+  const handleAuto = useCallback(async () => {
+    if (pendingAuto || !writable) return
+    setPendingAuto(true)
+    setSettingError('')
+    try {
+      await controller.setAuto(!autoEnabled)
+    } catch (error) {
+      setSettingError(typeof error?.message === 'string' ? error.message : '自动优化开关保存失败')
+    } finally {
+      setPendingAuto(false)
+    }
+  }, [autoEnabled, controller, pendingAuto, writable])
+
+  const toolbarAction = resolveToolbarAction({ loading, canUndo, canOptimize, reason, errorMessage: retryMessage })
+  const handleToolbarPrimary = toolbarAction.kind === 'undo'
+    ? handleToolbarUndo
+    : toolbarAction.kind === 'retry'
+      ? handleToolbarRetry
+      : toolbarAction.kind === 'loading'
+        ? handleToolbarCancel
+        : handleManual
+  const autoTitle = !writable
+    ? '自动优化：当前配置不可修改'
+    : pendingAuto
+      ? '正在保存自动优化设置'
+      : autoEnabled
+        ? '自动优化已开启：发送时先优化，再发送优化后的内容'
+        : '自动优化已关闭：发送时直接发送原话；手动优化仍只回填、不发送'
+  const sceneTitle = smartSelected
+    ? '场景：智能场景。不用先选，优化器会按内容判断。'
+    : `场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || '未填写说明'}`
   return (
     <div className="dsh-po-toolbar" data-dsh-prompt-optimizer="toolbar">
       <select
@@ -155,160 +182,122 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
         value={displayedGroupId}
         onChange={(event) => { void handleGroup(event) }}
         disabled={!ready || !writable || loading || pendingGroup !== null}
-        title={smartSelected ? `提示词分组：${SMART_GROUP_LABEL}（根据草稿自动选择最合适的提示词）` : `提示词分组：${selectedGroup.label}`}
-        aria-label="提示词分组"
+        title={sceneTitle}
+        aria-label="场景"
         data-dsh-po-action="group"
       >
         <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>
-        {groups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+        {groups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}
       </select>
       <button
         type="button"
-        className="dsh-po-action"
-        onClick={handleManual}
-        disabled={!canOptimize}
-        title={manualTitle}
-        aria-label="优化提示词"
-        aria-busy={loading ? 'true' : 'false'}
-        data-dsh-po-action="manual"
+        role="switch"
+        aria-checked={autoEnabled}
+        className={`dsh-po-auto dsh-po-toolbar-auto${autoEnabled ? ' is-on' : ''}`}
+        onClick={() => { void handleAuto() }}
+        disabled={!writable || pendingAuto}
+        title={autoTitle}
+        aria-label="自动优化"
+        aria-busy={pendingAuto ? 'true' : 'false'}
+        data-dsh-po-action="auto"
       >
-        {loading ? <Spinner /> : <SparklesIcon />}
+        <span className="dsh-po-auto-track" aria-hidden="true"><span className="dsh-po-auto-thumb" /></span>
+        <span>{pendingAuto ? '保存中…' : '自动优化'}</span>
+      </button>
+      <button
+        type="button"
+        className={`dsh-po-action${toolbarAction.kind === 'undo' ? ' is-undo' : toolbarAction.kind === 'retry' ? ' is-retry' : ''}`}
+        onClick={handleToolbarPrimary}
+        disabled={toolbarAction.disabled}
+        title={toolbarAction.title}
+        aria-label={toolbarAction.label}
+        aria-busy={toolbarAction.kind === 'loading' ? 'true' : 'false'}
+        data-dsh-po-action={toolbarAction.dataAction}
+        data-dsh-po-state={toolbarAction.kind}
+      >
+        {toolbarAction.icon === 'spinner' ? <Spinner /> : toolbarAction.icon === 'undo' ? <UndoIcon size={14} /> : <SparklesIcon />}
       </button>
       {settingError !== '' ? <span className="dsh-po-toolbar-error" role="alert" title={settingError} aria-label={settingError}>!</span> : null}
     </div>
   )
 }
 
-/** Slim, auto-dismissing status line above the composer. The refilled draft or sent bubble is the result view. */
-export function PromptOptimizeDock({ controller, form, sessionId, useInput, inputActions }) {
-  const input = useInput((value) => value)
-  const config = useFormSnapshot(form)
+/**
+ * Temporarily take over the composer card while an automatic send waits for the
+ * optimizer. The overlay is inside the card itself (not above it); siblings are
+ * made inert, so typing, pasting and other composer controls cannot change the
+ * in-flight draft. Cancelling is the only available action.
+ */
+export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   const state = useOptimizerState(controller, sessionId)
-  const [actionError, setActionError] = useState('')
-  const draftRef = useRef('')
-  const actionsRef = useRef(inputActions)
-  const draft = typeof input?.draft === 'string' ? input.draft : ''
-  const phase = input?.phase ?? 'plain'
-  draftRef.current = draft
-  actionsRef.current = inputActions
-  const noticeDurationMs = normalizeNoticeDurationMs(config.status === 'ready' ? config.value?.noticeDurationMs : DEFAULT_NOTICE_DURATION_MS)
-  useEffect(() => { setActionError('') }, [state.status, state.optimized, state.original, sessionId])
+  const occupying = shouldOccupyComposer(state)
+  const rootRef = useRef(null)
+  const [elapsed, setElapsed] = useState(0)
 
-  // Operation notices disappear after the configured delay; loading stays until settled or cancelled.
-  const noticeStatus = state.status
-  const noticeHidden = state.noticeHidden === true
   useEffect(() => {
-    if (noticeHidden) return undefined
-    if (noticeStatus !== 'success' && noticeStatus !== 'error' && noticeStatus !== 'undone' && noticeStatus !== 'auto-sent') return undefined
-    if (noticeDurationMs <= 0) return undefined
-    const timer = setTimeout(() => {
-      const current = controller.getSessionState(sessionId)
-      if (current.status === noticeStatus && current.noticeHidden !== true) controller.dismiss(sessionId)
-    }, noticeDurationMs)
-    return () => clearTimeout(timer)
-  }, [controller, noticeDurationMs, noticeHidden, noticeStatus, sessionId])
-
-  const actions = useCallback(() => ({
-    getDraft: () => draftRef.current,
-    setDraft: (text) => actionsRef.current.setDraft(text),
-  }), [])
-
-  const handleUndo = useCallback(() => {
-    setActionError('')
-    if (!controller.undo(sessionId, actions())) {
-      setActionError('无法撤销：内容已变化')
+    if (!occupying || typeof window === 'undefined' || typeof document === 'undefined') return undefined
+    const root = rootRef.current
+    const anchor = root?.closest?.('[data-composer-overlay]')
+    const card = anchor?.closest?.('[data-composer-card]')
+    if (root === null || root === undefined || anchor === null || anchor === undefined || card === null || card === undefined) return undefined
+    const previousFocus = document.activeElement
+    const release = takeOverComposerCard({ card, anchor, root })
+    return () => {
+      release()
+      if (previousFocus !== null && previousFocus !== undefined && previousFocus.isConnected === true) {
+        try { previousFocus.focus({ preventScroll: true }) } catch { /* the previous control may have been removed */ }
+      }
     }
-  }, [actions, controller, sessionId])
+  }, [occupying, sessionId])
 
-  const handleRetry = useCallback(() => {
-    setActionError('')
-    void controller.retry(sessionId, actions()).catch(() => {
-      setActionError('重试失败，原文未改动')
-    })
-  }, [actions, controller, sessionId])
+  useEffect(() => {
+    if (!occupying || typeof window === 'undefined') return undefined
+    const startedAt = Date.now()
+    setElapsed(0)
+    const timer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000))
+    }, 500)
+    return () => { window.clearInterval(timer) }
+  }, [occupying, sessionId])
 
-  if (state.status === 'idle' || noticeHidden) return null
-
-  if (state.status === 'loading') {
-    return (
-      <div className="dsh-po-dock" role="status" aria-live="polite" data-dsh-prompt-optimizer="status" data-status="loading">
-        <span className="dsh-po-dock-status is-info">
-          <Spinner />
-          <span>{state.mode === 'auto' ? '正在自动优化…' : '正在优化…'}</span>
-        </span>
-        <button type="button" className="dsh-po-dock-link" onClick={() => { controller.cancel(sessionId) }} data-dsh-po-action="cancel">取消</button>
-      </div>
-    )
+  if (!occupying) return null
+  const cancel = (event) => {
+    event.stopPropagation()
+    controller.cancel(sessionId)
   }
-
-  if (state.status === 'success') {
-    const canUndo = state.changed === true && phase === 'plain' && draft === state.optimized
-    const groupSuffix = typeof state.groupLabel === 'string' && state.groupLabel !== '' ? ` · ${state.groupLabel}` : ''
-    const label = state.changed !== true ? '内容已足够清晰，未改动' : state.mode === 'auto' ? `已自动优化并回填${groupSuffix}` : `已优化并回填${groupSuffix}`
-    const hint = state.sendDeferred === true ? '自动发送未完成，请检查后再次发送' : state.changed !== true ? '未对输入框做任何修改' : state.mode === 'auto' ? '检查后再次发送即可' : '可继续编辑，或撤销恢复原文'
-    const undoTitle = canUndo ? '恢复为优化前的原始文本' : '输入内容已修改，无法安全撤销'
-    return (
-      <div className="dsh-po-dock" role="status" aria-live="polite" title={hint} data-dsh-prompt-optimizer="status" data-status="success">
-        <span className="dsh-po-dock-status is-success">
-          <CheckIcon size={12} />
-          <span>{label}</span>
-        </span>
-        {state.changed === true ? (
-          <button type="button" className="dsh-po-dock-link is-primary" onClick={handleUndo} disabled={!canUndo} title={undoTitle} data-dsh-po-action="undo">
-            <UndoIcon size={12} />撤销优化
-          </button>
-        ) : null}
-        {state.changed === true && !canUndo && actionError === '' ? <span className="dsh-po-dock-note">内容已编辑</span> : null}
-        {actionError !== '' ? <span className="dsh-po-dock-error" role="alert">{actionError}</span> : null}
-        <button type="button" className="dsh-po-icon-btn" onClick={() => { controller.dismiss(sessionId) }} title="关闭提示" aria-label="关闭提示"><CloseIcon size={12} /></button>
+  return (
+    <div
+      ref={rootRef}
+      className="dsh-po-busy"
+      role="group"
+      tabIndex={-1}
+      aria-label="正在优化提示词，完成后会自动发送"
+      aria-busy="true"
+      data-dsh-po-busy="auto"
+      onPointerDown={(event) => { event.stopPropagation() }}
+      onMouseDown={(event) => { event.stopPropagation() }}
+      onClick={(event) => { event.stopPropagation() }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        controller.cancel(sessionId)
+      }}
+    >
+      <span className="dsh-po-busy-spinner" aria-hidden="true" />
+      <div className="dsh-po-busy-copy" aria-hidden="true">
+        <span className="dsh-po-busy-title">正在优化提示词…</span>
+        <span className="dsh-po-busy-meta">完成后会自动发送<span className="dsh-po-busy-dot">·</span>已等待 {elapsed} 秒</span>
       </div>
-    )
-  }
-
-  if (state.status === 'auto-sent') {
-    const groupSuffix = typeof state.groupLabel === 'string' && state.groupLabel !== '' ? state.groupLabel : ''
-    const label = state.changed === true ? (groupSuffix !== '' ? `已按「${groupSuffix}」优化并发送` : '已优化并发送') : '内容已足够清晰，已发送'
-    return (
-      <div className="dsh-po-dock" role="status" aria-live="polite" title="优化后的消息已提交发送" data-dsh-prompt-optimizer="status" data-status="auto-sent">
-        <span className="dsh-po-dock-status is-success">
-          <CheckIcon size={12} />
-          <span>{label}</span>
-        </span>
-        <button type="button" className="dsh-po-icon-btn" onClick={() => { controller.dismiss(sessionId) }} title="关闭提示" aria-label="关闭提示"><CloseIcon size={12} /></button>
-      </div>
-    )
-  }
-
-  if (state.status === 'error') {
-    const unchanged = /原文未改动|原文已保留|当前输入已保留|原始文本未改动/.test(state.message)
-    const retryTitle = state.mode === 'auto' ? '重新优化当前输入；成功后按自动发送设置处理' : '重新优化当前输入'
-    return (
-      <div className="dsh-po-dock" role="alert" data-dsh-prompt-optimizer="status" data-status="error">
-        <span className="dsh-po-dock-status is-error">
-          <AlertIcon size={13} />
-          <span>{state.message}</span>
-        </span>
-        {!unchanged ? <span className="dsh-po-dock-note">原文未改动</span> : null}
-        {actionError !== '' ? <span className="dsh-po-dock-error">{actionError}</span> : null}
-        <button type="button" className="dsh-po-dock-link" onClick={handleRetry} disabled={draft.trim() === ''} title={retryTitle} data-dsh-po-action="retry">重试</button>
-        <button type="button" className="dsh-po-icon-btn" onClick={() => { controller.dismiss(sessionId) }} title="关闭提示" aria-label="关闭提示"><CloseIcon size={12} /></button>
-      </div>
-    )
-  }
-
-  if (state.status === 'undone') {
-    return (
-      <div className="dsh-po-dock" role="status" aria-live="polite" title={state.message} data-dsh-prompt-optimizer="status" data-status="undone">
-        <span className="dsh-po-dock-status is-info">
-          <UndoIcon size={12} />
-          <span>已恢复原文</span>
-        </span>
-        <button type="button" className="dsh-po-icon-btn" onClick={() => { controller.dismiss(sessionId) }} title="关闭提示" aria-label="关闭提示"><CloseIcon size={12} /></button>
-      </div>
-    )
-  }
-
-  return null
+      <button
+        type="button"
+        className="dsh-po-busy-cancel"
+        onClick={cancel}
+        title="取消本次优化，返回编辑"
+        aria-label="取消优化并返回编辑"
+      >取消</button>
+    </div>
+  )
 }
 
 function newGroupId() {
@@ -334,6 +323,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const [localFeedback, setLocalFeedback] = useState(null)
   const groups = parsePromptGroups(config.value?.groupsJson ?? '')
   const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : SMART_GROUP_ID
+  const selectedGroup = resolveSelectedGroup(groups, selectedGroupId)
   const groupsJson = config.value?.groupsJson ?? ''
 
   // Follow accepted Host changes when the user has no unsaved local edits.
@@ -414,7 +404,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     try {
       const accepted = await form.set('groupsJson', serializePromptGroups(nextGroups))
       if (!accepted) {
-        setLocalFeedback({ tone: 'error', text: '保存分组失败：配置被拒绝或版本已变化，请重试。' })
+        setLocalFeedback({ tone: 'error', text: '保存场景失败：配置被拒绝或版本已变化，请重试。' })
         return
       }
       let selected = true
@@ -430,10 +420,10 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setConfirmReset(false)
       setLocalFeedback({
         tone: selected ? 'success' : 'error',
-        text: selected ? (wasCreating ? `已新建分组「${trimmedLabel}」并设为当前分组。` : `已保存分组「${trimmedLabel}」。`) : '分组已保存，但设为当前分组失败，请在输入框左侧下拉框手动选择。',
+        text: selected ? (wasCreating ? `已新建场景「${trimmedLabel}」并设为当前场景。` : `已保存场景「${trimmedLabel}」。`) : '场景已保存，但设为当前场景失败，请在输入框左侧下拉框手动选择。',
       })
     } catch (error) {
-      setLocalFeedback({ tone: 'error', text: `保存分组失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
+      setLocalFeedback({ tone: 'error', text: `保存场景失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
       setBusy(false)
     }
@@ -442,7 +432,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const handleDeleteGroup = useCallback(async () => {
     if (busy || !writable || creating || activeGroup === undefined) return
     if (groups.length <= 1) {
-      setLocalFeedback({ tone: 'error', text: '至少保留一个提示词分组。' })
+      setLocalFeedback({ tone: 'error', text: '至少保留一个场景。' })
       return
     }
     setBusy(true)
@@ -452,7 +442,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     try {
       const accepted = await form.set('groupsJson', serializePromptGroups(nextGroups))
       if (!accepted) {
-        setLocalFeedback({ tone: 'error', text: '删除分组失败：配置被拒绝或版本已变化，请重试。' })
+        setLocalFeedback({ tone: 'error', text: '删除场景失败：配置被拒绝或版本已变化，请重试。' })
         return
       }
       let selectionOk = true
@@ -465,13 +455,13 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setCreating(false)
       setDirty(false)
       setConfirmReset(false)
-      const selectionText = smartMode ? '当前优化模式仍为「智能优化」。' : (selectionPreserved ? `当前选中的固定分组仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前分组为「${target.label}」。`)
+    const selectionText = smartMode ? '当前优化模式仍为「智能场景」。' : (selectionPreserved ? `当前选中的固定场景仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前场景为「${target.label}」。`)
       setLocalFeedback({
         tone: selectionOk ? 'success' : 'error',
-        text: selectionOk ? `已删除分组「${trimmedLabel}」；${selectionText}` : `已删除分组，但当前分组保存失败，请在输入框左侧下拉框手动选择。`,
+        text: selectionOk ? `已删除场景「${trimmedLabel}」；${selectionText}` : `已删除场景，但当前场景保存失败，请在输入框左侧下拉框手动选择。`,
       })
     } catch (error) {
-      setLocalFeedback({ tone: 'error', text: `删除分组失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
+      setLocalFeedback({ tone: 'error', text: `删除场景失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
       setBusy(false)
     }
@@ -481,7 +471,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     if (busy || !writable) return
     if (!confirmReset) {
       setConfirmReset(true)
-      setLocalFeedback({ tone: 'info', text: '再次点击“确认恢复”将移除自定义分组，并还原内置分组提示词。' })
+      setLocalFeedback({ tone: 'info', text: '再次点击“确认恢复”将移除自定义场景，并还原内置场景提示词。' })
       return
     }
     setBusy(true)
@@ -490,7 +480,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     try {
       const accepted = await form.set('groupsJson', serializePromptGroups(defaults))
       if (!accepted) {
-        setLocalFeedback({ tone: 'error', text: '恢复内置分组失败：配置被拒绝或版本已变化，请重试。' })
+        setLocalFeedback({ tone: 'error', text: '恢复内置场景失败：配置被拒绝或版本已变化，请重试。' })
         return
       }
       let selectionOk = true
@@ -502,10 +492,10 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setConfirmReset(false)
       setLocalFeedback({
         tone: selectionOk ? 'success' : 'error',
-        text: selectionOk ? '已恢复内置分组，当前优化模式恢复为「智能优化」（自动选择分组），编辑区显示「日常问答」。' : '内置分组已恢复，但当前分组保存失败，请在输入框左侧下拉框手动选择。',
+      text: selectionOk ? '已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「日常问答」。' : '内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。',
       })
     } catch (error) {
-      setLocalFeedback({ tone: 'error', text: `恢复内置分组失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
+      setLocalFeedback({ tone: 'error', text: `恢复内置场景失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
       setBusy(false)
     }
@@ -515,45 +505,48 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     <div className="dsh-po-settings-card" data-dsh-po-section="prompt-groups">
       <div className="dsh-po-settings-row">
         <div className="dsh-po-settings-row-text">
-          <div className="dsh-po-settings-row-title">提示词分组 <span className="dsh-po-settings-count">{groups.length} / {MAX_PROMPT_GROUPS}</span></div>
-          <p>每个分组代表一种场景或能力，其提示词会追加到基础提示词后。输入框左侧默认「智能优化」：优化模型会根据原始内容自行选择合适场景；选择具体分组后，会在原始输入前明确要求使用该场景。全程只发送一次优化请求。可新建、编辑、删除分组，或恢复内置默认。当前选择：{isSmartGroupId(selectedGroupId) ? '智能优化（由优化模型按内容判断）' : `指定「${groups.find(group => group.id === selectedGroupId)?.label ?? selectedGroupId}」场景`}。</p>
+          <div className="dsh-po-settings-row-title">场景 <span className="dsh-po-settings-count">{groups.length} / {MAX_PROMPT_GROUPS}</span></div>
+        <p>每个场景对应一类常见任务，有自己的判断依据和简短提示词。输入框默认「智能场景」：不用先选，优化模型会按内容自行判断；主动指定一个场景后，只带该场景的侧重提示词。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
         </div>
-        <button type="button" className="dsh-po-settings-btn" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建分组</button>
+        <button type="button" className="dsh-po-settings-btn" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建场景</button>
       </div>
+      <ul className="dsh-po-scene-guide" aria-label="各场景什么时候选">
+        {groups.map(group => <li key={group.id}><strong>{group.label}</strong>：{group.description || '未填写说明'}</li>)}
+      </ul>
       <label className="dsh-po-settings-label" htmlFor="dsh-po-group-manager">
-        <span>编辑分组</span>
+        <span>编辑场景</span>
       </label>
       <select id="dsh-po-group-manager" className="dsh-po-settings-select" value={creating ? '__new__' : editingId} onChange={handleSelect} disabled={busy || !writable}>
-        {creating ? <option value="__new__">新分组（未保存）</option> : null}
-        {groups.map(group => <option key={group.id} value={group.id}>{group.label}{group.id === selectedGroupId ? '（当前）' : ''}{builtinIds.has(group.id) ? '' : ' · 自定义'}</option>)}
+        {creating ? <option value="__new__">新场景（未保存）</option> : null}
+        {groups.map(group => <option key={group.id} value={group.id}>{group.label}{group.id === selectedGroup.id ? '（当前）' : ''}{builtinIds.has(group.id) ? '' : ' · 自定义'}</option>)}
       </select>
       <div className="dsh-po-settings-grid">
         <div className="dsh-po-settings-field">
-          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-label"><span>分组名称</span><span className="dsh-po-settings-count">{label.length} / {MAX_GROUP_LABEL_CHARS}</span></label>
+          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-label"><span>场景名称</span><span className="dsh-po-settings-count">{label.length} / {MAX_GROUP_LABEL_CHARS}</span></label>
           <input id="dsh-po-group-label" className="dsh-po-settings-input" value={label} onChange={markEdited(setLabel)} disabled={busy || !writable} placeholder="例如：学术写作" aria-invalid={labelTooLong || duplicateLabel ? 'true' : 'false'} data-dsh-po-field="groupLabel" />
         </div>
         <div className="dsh-po-settings-field">
-          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>说明（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
-          <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="这个分组适合什么场景" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
+          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>什么时候选它（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
+          <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="说明什么时候选这个场景" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
         </div>
       </div>
-      <label className="dsh-po-settings-label" htmlFor="dsh-po-group-prompt"><span>分组提示词</span><span className="dsh-po-settings-count">{prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span></label>
-      <textarea id="dsh-po-group-prompt" className="dsh-po-settings-textarea is-compact" value={prompt} onChange={markEdited(setPrompt)} disabled={busy || !writable} spellCheck={false} placeholder="描述该分组关注的信息、输出标准与不要过度扩写的边界" aria-invalid={promptTooLong ? 'true' : 'false'} data-dsh-po-field="groupPrompt" />
-      {labelTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">分组名称不能超过 {MAX_GROUP_LABEL_CHARS} 个字符。</p> : null}
-      {duplicateLabel ? <p role="alert" className="dsh-po-settings-feedback is-error">已有同名分组，请换一个名称。</p> : null}
-      {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">分组说明不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
-      {promptTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">分组提示词不能超过 {MAX_GROUP_PROMPT_CHARS} 个字符。</p> : null}
-      {!creating && groups.length <= 1 ? <p className="dsh-po-settings-placeholder">至少保留一个分组。</p> : null}
+      <label className="dsh-po-settings-label" htmlFor="dsh-po-group-prompt"><span>场景提示词</span><span className="dsh-po-settings-count">{prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span></label>
+      <textarea id="dsh-po-group-prompt" className="dsh-po-settings-textarea is-compact" value={prompt} onChange={markEdited(setPrompt)} disabled={busy || !writable} spellCheck={false} placeholder="描述该场景关注的信息、输出标准与不要过度扩写的边界" aria-invalid={promptTooLong ? 'true' : 'false'} data-dsh-po-field="groupPrompt" />
+      {labelTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景名称不能超过 {MAX_GROUP_LABEL_CHARS} 个字符。</p> : null}
+      {duplicateLabel ? <p role="alert" className="dsh-po-settings-feedback is-error">已有同名场景，请换一个名称。</p> : null}
+      {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景说明不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
+      {promptTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景提示词不能超过 {MAX_GROUP_PROMPT_CHARS} 个字符。</p> : null}
+      {!creating && groups.length <= 1 ? <p className="dsh-po-settings-placeholder">至少保留一个场景。</p> : null}
       <div className="dsh-po-settings-actions">
-        <span className="dsh-po-settings-dirty">{creating ? '正在新建分组（未保存）' : changedFromActive ? '有未保存的分组更改' : '分组已同步'}</span>
+        <span className="dsh-po-settings-dirty">{creating ? '正在新建场景（未保存）' : changedFromActive ? '有未保存的场景更改' : '场景已同步'}</span>
         <div className="dsh-po-settings-buttons">
           {creating ? (
             <button type="button" className="dsh-po-settings-btn" onClick={() => { const fallback = groups.find(group => group.id === editingId) ?? groups.find(group => group.id === 'general') ?? groups[0]; if (fallback) { applyGroup(fallback); setCreating(false); setDirty(false); setLocalFeedback(null) } }} disabled={busy} data-dsh-po-action="cancel-new-group">取消新建</button>
           ) : (
-            <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除分组</button>
+            <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
           )}
-          <button type="button" className={`dsh-po-settings-btn${confirmReset ? ' is-danger' : ''}`} onClick={() => { void handleRestoreGroups() }} disabled={!writable || busy} data-dsh-po-action="restore-groups">{confirmReset ? '确认恢复内置' : '恢复内置分组'}</button>
-          <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSaveGroup() }} disabled={!canSaveGroup} aria-busy={busy ? 'true' : 'false'} data-dsh-po-action="save-group">{busy ? '保存中…' : creating ? '创建分组' : '保存分组'}</button>
+          <button type="button" className={`dsh-po-settings-btn${confirmReset ? ' is-danger' : ''}`} onClick={() => { void handleRestoreGroups() }} disabled={!writable || busy} data-dsh-po-action="restore-groups">{confirmReset ? '确认恢复内置' : '恢复内置场景'}</button>
+          <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSaveGroup() }} disabled={!canSaveGroup} aria-busy={busy ? 'true' : 'false'} data-dsh-po-action="save-group">{busy ? '保存中…' : creating ? '创建场景' : '保存场景'}</button>
         </div>
         {localFeedback !== null ? <p role={localFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${localFeedback.tone}`} data-dsh-po-group-feedback={localFeedback.tone}>{localFeedback.text}</p> : null}
       </div>
@@ -561,19 +554,17 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   )
 }
 
-/** Plugins-page form: model behaviour, notice lifetime, grouped prompts, and shared standard. */
+/** Plugins-page form: model behaviour, scenes, and shared standard. */
 export function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot(form)
   const ready = config.status === 'ready' && config.value !== undefined
-  const acceptedPrompt = ready ? resolveStoredSystemPrompt(config.value.systemPrompt) : DEFAULT_SYSTEM_PROMPT
+  const acceptedPrompt = ready ? normalizeSystemPrompt(config.value.systemPrompt) : DEFAULT_SYSTEM_PROMPT
   const acceptedAuto = ready && config.value.optimizeBeforeSend === true
-  const acceptedNotice = normalizeNoticeDurationMs(config.value?.noticeDurationMs ?? DEFAULT_NOTICE_DURATION_MS)
   const writable = ready && config.writable === true
   const [draft, setDraft] = useState(acceptedPrompt)
   const [dirtyState, setDirtyState] = useState(false)
   const [saving, setSaving] = useState(false)
   const [pendingAuto, setPendingAuto] = useState(false)
-  const [pendingSetting, setPendingSetting] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const acceptedRef = useRef(acceptedPrompt)
 
@@ -645,35 +636,13 @@ export function PromptOptimizerSettings({ controller, form }) {
     setFeedback(null)
     try {
       await controller.setAuto(!acceptedAuto)
-      setFeedback({ tone: 'success', text: acceptedAuto ? '已关闭发送前优化：发送消息前不再自动优化。' : '已开启发送前优化：发送前会自动优化并直接发送优化后的消息；手动优化仍只回填。' })
+      setFeedback({ tone: 'success', text: acceptedAuto ? '已关闭自动优化：按 Enter 会直接发送原话，不再自动优化。' : '已开启自动优化：发送时先优化，并自动发送优化后的内容；手动点 ✦ 仍只回填。' })
     } catch (error) {
-      setFeedback({ tone: 'error', text: typeof error?.message === 'string' ? error.message : '发送前优化开关保存失败。' })
+      setFeedback({ tone: 'error', text: typeof error?.message === 'string' ? error.message : '自动优化开关保存失败。' })
     } finally {
       setPendingAuto(false)
     }
   }, [acceptedAuto, controller, pendingAuto, writable])
-
-  const commitSetting = useCallback(async (field, value, successText) => {
-    if (!writable || pendingSetting !== null) return
-    setPendingSetting(field)
-    setFeedback(null)
-    try {
-      const accepted = await form.set(field, value)
-      if (!accepted) {
-        setFeedback({ tone: 'error', text: '设置保存失败：配置被拒绝或版本已变化，请重试。' })
-        return
-      }
-      setFeedback({ tone: 'success', text: successText })
-    } catch (error) {
-      setFeedback({ tone: 'error', text: `设置保存失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
-    } finally {
-      setPendingSetting(null)
-    }
-  }, [form, pendingSetting, writable])
-
-  const noticeOptions = [3000, 5000, 10000, 20000, 30000, 60000, 0]
-  if (!noticeOptions.includes(acceptedNotice)) noticeOptions.splice(noticeOptions.length - 1, 0, acceptedNotice)
-  const noticeLabel = (ms) => ms === 0 ? '不自动消失' : `${Math.round(ms / 1000)} 秒`
 
   if (config.status === 'loading') {
     return <div className="dsh-po-settings" data-dsh-prompt-optimizer="settings"><p className="dsh-po-settings-placeholder">正在读取提示词优化插件配置…</p></div>
@@ -686,38 +655,29 @@ export function PromptOptimizerSettings({ controller, form }) {
     <div className="dsh-po-settings" data-dsh-prompt-optimizer="settings">
       <div>
         <h3>提示词优化</h3>
-        <p>目标是让 AI 更准确地理解需求，而不是把提示词写得更长。优化默认只补必要信息，不编造事实、不过度扩写；只有点击“保存”后相应设置才会生效。</p>
+        <p>目标是让 AI 更准确地理解需求，而不是把提示词写得更长。优化默认只补必要信息，不编造事实、不过度扩写；场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
       </div>
       <div className="dsh-po-settings-card" data-dsh-po-section="behavior">
         <div className="dsh-po-settings-row">
           <div className="dsh-po-settings-row-text">
-            <div className="dsh-po-settings-row-title">发送前优化</div>
-            <p>{acceptedAuto ? '已开启：发送消息前自动优化提示词，并直接发送优化后的消息。手动点击优化图标仍只回填、不自动发送。' : '已关闭：发送前不会自动优化，只有点击输入框的优化图标时才会优化并回填。'}</p>
+            <div className="dsh-po-settings-row-title">自动优化</div>
+        <p>{acceptedAuto ? '已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。' : '已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。'}</p>
           </div>
-          <button type="button" role="switch" aria-checked={acceptedAuto} aria-label="发送前优化" className={`dsh-po-auto dsh-po-settings-switch${acceptedAuto ? ' is-on' : ''}`} onClick={() => { void handleAuto() }} disabled={!writable || pendingAuto} data-dsh-po-action="settings-auto">
+          <button type="button" role="switch" aria-checked={acceptedAuto} aria-label="自动优化" className={`dsh-po-auto dsh-po-settings-switch${acceptedAuto ? ' is-on' : ''}`} onClick={() => { void handleAuto() }} disabled={!writable || pendingAuto} data-dsh-po-action="settings-auto">
             <span className="dsh-po-auto-track" aria-hidden="true"><span className="dsh-po-auto-thumb" /></span>
             <span>{pendingAuto ? '保存中…' : acceptedAuto ? '已开启' : '已关闭'}</span>
           </button>
-        </div>
-        <div className="dsh-po-settings-row">
-          <div className="dsh-po-settings-row-text">
-            <div className="dsh-po-settings-row-title">操作提示自动消失</div>
-            <p>优化成功、失败和撤销等提示默认停留约 10 秒后自动关闭；加载中的提示不会提前消失。选择“不自动消失”则需手动关闭。</p>
-          </div>
-          <select className="dsh-po-settings-select is-inline" value={acceptedNotice} onChange={(event) => { const ms = Number(event.target.value); void commitSetting('noticeDurationMs', ms, ms === 0 ? '操作提示将保持到手动关闭。' : `操作提示将在约 ${Math.round(ms / 1000)} 秒后自动消失。`) }} disabled={!writable || pendingSetting !== null} aria-label="操作提示自动消失时间" data-dsh-po-setting="noticeDurationMs">
-            {noticeOptions.map(ms => <option key={ms} value={ms}>{noticeLabel(ms)}</option>)}
-          </select>
         </div>
       </div>
       <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />
       <div className="dsh-po-settings-card" data-dsh-po-section="standard">
         <label className="dsh-po-settings-label" htmlFor="dsh-po-system-prompt">
-          <span>通用提示词标准（所有分组共用）</span>
+          <span>通用提示词标准（所有场景共用）</span>
           <span className="dsh-po-settings-count">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
         </label>
-        <p>这是所有场景共用的基础提示词，规定角色边界、改写原则、篇幅与输出要求。实际请求会把基础提示词、全部场景能力以及原始输入前的场景选择说明合并到一次优化调用；不再追加补充力度。</p>
+        <p>这是所有场景共用的基础提示词：原文清楚就原样返回，只补必要信息，不编造，不擅自加要求，只输出纯文本。智能场景时会把全部场景说明交给模型；指定场景时只附带该场景，仍只调用一次模型。</p>
         <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={invalid || tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
-        <p id="dsh-po-system-prompt-help">修改不会影响各分组已保存的提示词；保存后仅用于后续新请求。不要删除“只输出优化后的提示词正文”等输出约束，除非你确实想改变输出行为。</p>
+        <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只输出可直接使用的纯文本正文”等输出约束，除非你确实想改变输出行为。</p>
         {invalid ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。</p> : null}
         {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
       </div>

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "DSH 提示词优化插件：基础提示词、场景能力追加、单次请求优化与纯文本回填。",
+  "description": "DSH 提示词优化插件：5 个高频场景、场景提示词压缩、最小必要改写、手动回填与输入框自动优化开关。",
   "license": "MIT",
   "main": "index.js",
   "exports": {
@@ -11,11 +11,13 @@
     "./client": "./client.js",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./src/*": "./src/*"
   },
   "files": [
     "index.js",
     "client.js",
+    "icon.svg",
     "cordis.patch.yml",
     "locale",
     "src",

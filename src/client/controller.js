@@ -1,7 +1,7 @@
-/** Browser-side optimizer state machine, undo history, grouped routing, preferences, and pre-submit gate. */
+/** Browser-side optimizer state machine, undo history, scene selection, preferences, and pre-submit gate. */
 import { requestOptimization } from './api.js'
 import {
-  DEFAULT_NOTICE_DURATION_MS, DEFAULT_SELECTED_GROUP_ID, normalizeNoticeDurationMs, parsePromptGroups, resolveSelectedGroup,
+  DEFAULT_SELECTED_GROUP_ID, parsePromptGroups, resolveSelectedGroup,
 } from '../shared/prompt.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
@@ -11,9 +11,24 @@ function asMessage(error) {
   return message === '' ? '优化失败，原文未改动。' : message
 }
 
+function ptaskFromResponse(response) {
+  const source = response?.ptask
+  if (source === null || typeof source !== 'object' || source.installed !== true) return undefined
+  const tasks = Array.isArray(source.tasks) ? source.tasks
+    .filter(task => task !== null && typeof task === 'object'
+      && typeof task.id === 'string' && task.id.trim() !== '')
+    .slice(0, 5)
+    .map(task => ({
+      id: task.id.trim(),
+      title: typeof task.title === 'string' ? task.title.trim() : '',
+      status: typeof task.status === 'string' ? task.status : '',
+    })) : []
+  return { installed: true, used: source.used === true && tasks.length > 0, tasks }
+}
+
 /**
- * Owns everything that must stay consistent across the toolbar, status line, and submit
- * wrapper: per-session states, cancellation, refill and undo, grouped routing, accepted
+ * Owns everything that must stay consistent across the toolbar and submit
+ * wrapper: per-session states, cancellation, refill and undo, scene selection, accepted
  * preferences, and the automatic gate. React components only render immutable snapshots.
  */
 export class PromptOptimizerController {
@@ -24,7 +39,6 @@ export class PromptOptimizerController {
     this.disposed = false
     this.autoEnabled = false
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID
-    this.noticeDurationMs = DEFAULT_NOTICE_DURATION_MS
     this.groups = parsePromptGroups(undefined)
     this.states = new Map()
     this.ops = new Map()
@@ -58,7 +72,7 @@ export class PromptOptimizerController {
 
   setState(sessionId, state) {
     if (this.disposed) return
-    if (state.status === 'idle' && state.bypassDraft === undefined) this.states.delete(sessionId)
+    if (state.status === 'idle') this.states.delete(sessionId)
     else this.states.set(sessionId, Object.freeze(state))
     this.notify()
   }
@@ -71,7 +85,6 @@ export class PromptOptimizerController {
     const wasEnabled = this.autoEnabled
     this.autoEnabled = auto
     this.selectedGroupId = typeof value.selectedGroupId === 'string' && value.selectedGroupId !== '' ? value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
-    this.noticeDurationMs = normalizeNoticeDurationMs(value.noticeDurationMs ?? DEFAULT_NOTICE_DURATION_MS)
     this.groups = parsePromptGroups(value.groupsJson)
     if (wasEnabled && !auto) {
       for (const [sessionId, op] of [...this.ops]) {
@@ -93,16 +106,16 @@ export class PromptOptimizerController {
     return true
   }
 
-  /** Persist the single merged 发送前优化 switch through the shared config form. */
+  /** Persist the composer 自动优化 switch through the shared config form. */
   async setAuto(enabled) {
-    return await this.writeSetting('optimizeBeforeSend', Boolean(enabled), '发送前优化开关保存被拒绝，请检查插件配置权限后重试。', '发送前优化开关保存失败，请检查与 DSH Host 的连接后重试。')
+    return await this.writeSetting('optimizeBeforeSend', Boolean(enabled), '自动优化开关保存被拒绝，请检查插件配置权限后重试。', '自动优化开关保存失败，请检查与 DSH Host 的连接后重试。')
   }
 
-  /** Persist the composer selection: 'smart' for auto-routing or a real group id for fixed routing. */
+  /** Persist the composer selection: 'smart' for model-chosen scene guidance or a real group id for a fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
-    if (id === '') throw new Error('请选择有效的提示词分组。')
-    return await this.writeSetting('selectedGroupId', id, '提示词分组保存被拒绝，请检查插件配置权限后重试。', '提示词分组保存失败，请检查与 DSH Host 的连接后重试。')
+    if (id === '') throw new Error('请选择有效的场景。')
+    return await this.writeSetting('selectedGroupId', id, '场景保存被拒绝，请检查插件配置权限后重试。', '场景保存失败，请检查与 DSH Host 的连接后重试。')
   }
 
   getShell(sessionId) {
@@ -158,11 +171,12 @@ export class PromptOptimizerController {
     let original = text
     if (original === undefined) original = this.readDraft(sessionId, actions)
     if (typeof original !== 'string' || original.trim() === '') return
-    // Do not optimize an already optimized draft again; edits (or an explicit undo) unlock it.
-    const prior = this.states.get(sessionId)
-    if (mode === 'manual' && (prior?.status === 'success' || prior?.status === 'auto-sent') && prior.optimized === original) return
     // Smart mode sends the virtual 'smart' selection; Host appends the intelligent-scene instruction to one optimization call.
     const group = resolveSelectedGroup(this.groups, this.selectedGroupId)
+    // Do not re-optimize the same text for the same scene; edits, an undo, or an explicit scene change unlock it.
+    const prior = this.states.get(sessionId)
+    if (mode === 'manual' && (prior?.status === 'success' || prior?.status === 'auto-sent')
+      && prior.optimized === original && prior.groupId === group.id) return
     if (mode === 'manual') this.autoResume.delete(sessionId)
     else if (typeof resume === 'function') this.autoResume.set(sessionId, resume)
     const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === 'auto' ? this.autoResume.get(sessionId) ?? resume : undefined, groupId: group.id, groupLabel: group.label }
@@ -186,6 +200,7 @@ export class PromptOptimizerController {
     const optimized = typeof response === 'string' ? response : response?.optimizedText
     const groupLabel = typeof response?.group?.label === 'string' && response.group.label !== '' ? response.group.label : op.groupLabel
     const groupId = typeof response?.group?.id === 'string' && response.group.id !== '' ? response.group.id : op.groupId
+    const ptask = ptaskFromResponse(response)
     if (typeof optimized !== 'string' || optimized.trim() === '') {
       this.ops.delete(sessionId)
       this.setState(sessionId, { status: 'error', mode, original, code: 'EMPTY_RESPONSE', message: '模型未返回结果，原文未改动。' })
@@ -213,8 +228,8 @@ export class PromptOptimizerController {
       }
     }
     this.ops.delete(sessionId)
-    const baseState = { mode, original, optimized, changed, groupId, groupLabel }
-    // 发送前优化 is one option: once an automatic submit was intercepted, success sends the optimized text.
+    const baseState = { mode, original, optimized, changed, groupId, groupLabel, ...(ptask === undefined ? {} : { ptask }) }
+    // 自动优化 is one option: once an automatic submit was intercepted, success sends the optimized text.
     const shouldAutoSend = mode === 'auto' && typeof op.resume === 'function'
     if (shouldAutoSend) {
       try {
@@ -263,23 +278,8 @@ export class PromptOptimizerController {
       if (!this.writeDraft(sessionId, state.original, actions)) return false
     } catch { return false }
     this.setState(sessionId, {
-      status: 'undone', original: state.original, bypassDraft: state.original, message: '已恢复原文。',
+      status: 'undone', original: state.original, message: '已恢复原文。',
     })
-    return true
-  }
-
-  /**
-   * Hide a finished notice without erasing the optimization record. The record keeps
-   * the manual optimize button locked and Ctrl+Z undo available after the notice fades.
-   * In-flight work can only be cancelled, never dismissed.
-   */
-  dismiss(sessionId) {
-    if (this.ops.has(sessionId)) return false
-    const state = this.states.get(sessionId)
-    if (state === undefined) return false
-    if (state.noticeHidden === true) return true
-    this.states.set(sessionId, Object.freeze({ ...state, noticeHidden: true }))
-    this.notify()
     return true
   }
 
@@ -296,13 +296,14 @@ export class PromptOptimizerController {
     const transient = state !== undefined && state.status !== 'idle'
     if (snapshot?.phase !== 'plain' || typeof draft !== 'string' || draft.trim() === ''
       || (snapshot.occurrences?.length ?? 0) > 0 || draft.trimStart().startsWith('/')) {
-      return { action: 'pass', clear: transient || state?.bypassDraft !== undefined }
+      return { action: 'pass', clear: transient }
     }
-    if (state?.status === 'success') return { action: 'pass', clear: true }
-    // An auto-sent record belongs to the previous message. A new draft is treated as new input.
-    if (state?.status === 'auto-sent' && draft === state.optimized) return { action: 'pass', clear: true }
-    if (!this.autoEnabled) return { action: 'pass', clear: transient || state?.bypassDraft !== undefined }
-    if (typeof state?.bypassDraft === 'string' && state.bypassDraft === draft) return { action: 'pass', clear: true }
+    // Only the already-optimized text currently in the editor may skip another pass.
+    // Editing a manual result or undoing back to the original unlocks 自动优化 again.
+    if ((state?.status === 'success' || state?.status === 'auto-sent') && draft === state.optimized) {
+      return { action: 'pass', clear: true }
+    }
+    if (!this.autoEnabled) return { action: 'pass', clear: transient }
     return { action: 'optimize', clear: false }
   }
 

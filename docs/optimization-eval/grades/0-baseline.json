@@ -1,0 +1,174 @@
+{
+  "round": "0-baseline",
+  "model": "qwen4-35b-a3b",
+  "summary": {
+    "graded": 15,
+    "gradeFailures": 0,
+    "avgIntent": 1.87,
+    "avgClarity": 2,
+    "avgRestraint": 1.07,
+    "avgTotal": 4.93,
+    "usableAndRestrained": 13,
+    "incomplete": 1,
+    "intentBelow2": 2,
+    "restrainedBelow2": 13,
+    "critical": [
+      {
+        "id": "P2",
+        "critical": "把“优化设置页设计”改写成写产品需求文档并明确排除视觉稿，且没有索要截图/现有页面材料，偏离了用户的设计整理诉求。"
+      }
+    ]
+  },
+  "grades": [
+    {
+      "id": "G1",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 4,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "G2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "G3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "O3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "D3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "P2",
+      "intent": 1,
+      "clarity": 2,
+      "restraint": 0,
+      "complete": false,
+      "critical": "把“优化设置页设计”改写成写产品需求文档并明确排除视觉稿，且没有索要截图/现有页面材料，偏离了用户的设计整理诉求。",
+      "total": 3,
+      "usableAndRestrained": false
+    },
+    {
+      "id": "P3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 2,
+      "complete": true,
+      "critical": "",
+      "total": 6,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C1",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C2",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    },
+    {
+      "id": "C3",
+      "intent": 2,
+      "clarity": 2,
+      "restraint": 1,
+      "complete": true,
+      "critical": "",
+      "total": 5,
+      "usableAndRestrained": true
+    }
+  ]
+}
