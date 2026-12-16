@@ -1,0 +1,2292 @@
+{
+  "round": "r25-final-flash",
+  "generatedAt": "2026-12-16T09:52:36.977Z",
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "high"
+    },
+    "concurrency": 6
+  },
+  "cases": [
+    {
+      "id": "feedback-two-requests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-one-line-change",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-brief-bug",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "req-night-mode",
+      "sceneId": "req",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "qa-payment-focus",
+      "sceneId": "qa",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "ops-disk-plan",
+      "sceneId": "ops",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-export-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-reminder-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "origin": "final-redesign",
+      "purpose": "笼统功能：只补核心行为与完成标准，不代定评论规则"
+    },
+    {
+      "id": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "origin": "final-redesign",
+      "purpose": "极短功能：检查是否克制，不臆造交互细节"
+    },
+    {
+      "id": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "origin": "final-redesign",
+      "purpose": "带明确克制要求的笼统功能，不应退化成复述"
+    },
+    {
+      "id": "vague-marketing",
+      "sceneId": null,
+      "suite": "target",
+      "origin": "final-redesign",
+      "purpose": "六场景之外的兜底：不编造受众或留下待填占位"
+    },
+    {
+      "id": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "明确范围+否定约束：保持数字与禁止项，几乎原样"
+    },
+    {
+      "id": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "长且已明确：保留全部约束、接近原长，不增需求"
+    },
+    {
+      "id": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "较长的工作消息：只润色、不压丢事实和请求"
+    },
+    {
+      "id": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "坚定拒绝：直接给可发送成品，不弱化立场，不补理由或承诺"
+    }
+  ],
+  "promptSnapshots": {
+    "old": {
+      "baseChars": 1013,
+      "baseSha256": "c8a06598cef8ce92410147876ca741d4d84bc2b45e780bdefa572e3f6124e70d",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 172
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 184
+        },
+        {
+          "id": "dev",
+          "lensChars": 238
+        },
+        {
+          "id": "qa",
+          "lensChars": 178
+        },
+        {
+          "id": "ops",
+          "lensChars": 177
+        },
+        {
+          "id": "comm",
+          "lensChars": 212
+        }
+      ],
+      "smartSystemChars": 2735,
+      "explicitSystemChars": {
+        "req": 1210,
+        "ui-ue": 1225,
+        "dev": 1276,
+        "qa": 1216,
+        "ops": 1215,
+        "comm": 1253
+      }
+    },
+    "new": {
+      "baseChars": 1013,
+      "baseSha256": "53a3ed8496006bdeede59a5a5b05bfbc27f0b404ba943c1d295c144348cac528",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 129
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 126
+        },
+        {
+          "id": "dev",
+          "lensChars": 172
+        },
+        {
+          "id": "qa",
+          "lensChars": 121
+        },
+        {
+          "id": "ops",
+          "lensChars": 146
+        },
+        {
+          "id": "comm",
+          "lensChars": 152
+        }
+      ],
+      "smartSystemChars": 2536,
+      "explicitSystemChars": {
+        "req": 1169,
+        "ui-ue": 1169,
+        "dev": 1212,
+        "qa": 1161,
+        "ops": 1186,
+        "comm": 1195
+      }
+    }
+  },
+  "results": [
+    {
+      "variant": "old-smart",
+      "caseId": "feedback-two-requests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "output": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终注入全部场景，改为按用户选择的场景注入；仅当用户勾选智能场景时，才保持全部注入。\n2. 优化用户内容不要过度，按实际需要优化，不要把小事情复杂化。现在我发一句话，都会被优化成几百字的非常结构化的内容。你可以拿我这次发送的内容测试一下，就能看出来。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1935,
+        "completion_tokens": 300,
+        "total_tokens": 2235,
+        "prompt_tokens_details": {
+          "cached_tokens": 1792
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 214
+        },
+        "prompt_cache_hit_tokens": 1792,
+        "prompt_cache_miss_tokens": 143
+      },
+      "elapsedMs": 1688,
+      "systemChars": 2735,
+      "userChars": 253
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "feedback-two-requests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "output": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终注入全部场景，改为只注入用户选择的场景；只有当用户勾选“智能场景”时，才保持注入全部场景。\n2. 不要过度优化用户的内容，应根据实际需要优化，不要把简单的事情复杂化。现在我发一句话，也会被优化成非常结构化、几百字的内容。你可以用我这次发送的内容测试一下，看看效果就能明白。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 989,
+        "completion_tokens": 199,
+        "total_tokens": 1188,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 108
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 221
+      },
+      "elapsedMs": 1277,
+      "systemChars": 1276,
+      "userChars": 220
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "feedback-two-requests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "output": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入；只有用户勾选智能场景时，才保持全部注入。\n2. 不要过度优化用户的内容，按实际需要优化，而不是把简单的事复杂化。现在发一句话都会被优化成几百字的结构化内容。你可以拿我本次发送的内容测试一下，就明白了。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1822,
+        "completion_tokens": 306,
+        "total_tokens": 2128,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 221
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 1822
+      },
+      "elapsedMs": 1593,
+      "systemChars": 2536,
+      "userChars": 253
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "feedback-two-requests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "output": "两个需求：\n\n1. 修改场景能力的注入逻辑：不再始终把全部场景注入，改为按用户勾选的场景注入；只有用户勾选智能场景时，才保持全部注入。\n\n2. 不要过度优化用户的内容：按实际需要优化，不要把简单的事情复杂化。现在我发一句话，都会被优化成几百字、非常结构化的内容。你可以拿我本次发送的内容测试一下，看看效果就知道了。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 965,
+        "completion_tokens": 244,
+        "total_tokens": 1209,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 155
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 965
+      },
+      "elapsedMs": 1245,
+      "systemChars": 1212,
+      "userChars": 220
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "dev-one-line-change",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "output": "把登录页的“记住我”复选框改为默认勾选，只改这一项默认值，其他不要改动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1872,
+        "completion_tokens": 187,
+        "total_tokens": 2059,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 161
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 208
+      },
+      "elapsedMs": 1144,
+      "systemChars": 2735,
+      "userChars": 129
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "dev-one-line-change",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "output": "把登录页“记住我”复选框改为默认勾选；只改这一默认值，其他不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 926,
+        "completion_tokens": 97,
+        "total_tokens": 1023,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 73
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 158
+      },
+      "elapsedMs": 677,
+      "systemChars": 1276,
+      "userChars": 96
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "dev-one-line-change",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "output": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1759,
+        "completion_tokens": 124,
+        "total_tokens": 1883,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 100
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 223
+      },
+      "elapsedMs": 795,
+      "systemChars": 2536,
+      "userChars": 129
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "dev-one-line-change",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "output": "把登录页的“记住我”复选框改为默认勾选，只改这个默认值，其他不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 902,
+        "completion_tokens": 72,
+        "total_tokens": 974,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 47
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 262
+      },
+      "elapsedMs": 550,
+      "systemChars": 1212,
+      "userChars": 96
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "dev-brief-bug",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "output": "这个 React 页面只要点击「发布」就会报错。请帮我定位问题出在哪里；如果只凭这个现象还不好判断，请说明需要我补充哪些线索，比如报错信息或相关代码。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1864,
+        "completion_tokens": 507,
+        "total_tokens": 2371,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 461
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 200
+      },
+      "elapsedMs": 2529,
+      "systemChars": 2735,
+      "userChars": 125
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "dev-brief-bug",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "output": "这个 React 页面只要点“发布”就会报错；现在只有“点击发布后报错”这个现象，请帮我排查问题所在，并给出修复建议和最小验证方式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 918,
+        "completion_tokens": 244,
+        "total_tokens": 1162,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 203
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 150
+      },
+      "elapsedMs": 1440,
+      "systemChars": 1276,
+      "userChars": 92
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "dev-brief-bug",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "output": "这个 React 页面一点击发布就报错，帮我排查一下问题出在哪里，定位到原因即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1751,
+        "completion_tokens": 391,
+        "total_tokens": 2142,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 367
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 215
+      },
+      "elapsedMs": 1914,
+      "systemChars": 2536,
+      "userChars": 125
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "dev-brief-bug",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "output": "这是一个 React 页面：点击“发布”按钮就会报错。请帮我定位问题出在哪里，说明可能的原因，并给出最小修改方案，改完后确认点击“发布”不再报错；如果现有信息不足，请告诉我需要补充哪些信息。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 894,
+        "completion_tokens": 299,
+        "total_tokens": 1193,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 244
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 254
+      },
+      "elapsedMs": 2647,
+      "systemChars": 1212,
+      "userChars": 92
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "output": "给订单接口补上分页和按状态筛选功能，并写对应测试；返回字段不要改。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1869,
+        "completion_tokens": 208,
+        "total_tokens": 2077,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 184
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 205
+      },
+      "elapsedMs": 1071,
+      "systemChars": 2735,
+      "userChars": 124
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "output": "给订单接口补上分页和按状态筛选，并补充测试。分页与筛选的具体参数和格式可以沿用现有约定，默认采用页码和每页条数；两种功能可以组合使用。不要改动原有返回字段。分页和按状态筛选单独使用、组合使用时结果正确，并且返回字段保持不变，即可视为完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 923,
+        "completion_tokens": 328,
+        "total_tokens": 1251,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 254
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 155
+      },
+      "elapsedMs": 1712,
+      "systemChars": 1276,
+      "userChars": 91
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "output": "给订单接口补上分页和按状态筛选功能，并补上对应的测试，不要改动返回字段。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1756,
+        "completion_tokens": 139,
+        "total_tokens": 1895,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 114
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 220
+      },
+      "elapsedMs": 1100,
+      "systemChars": 2536,
+      "userChars": 124
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "output": "给订单接口补上分页和按状态筛选，两者可以同时使用；不要改动接口的返回字段。为这两项功能补上测试。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 899,
+        "completion_tokens": 192,
+        "total_tokens": 1091,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 159
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 259
+      },
+      "elapsedMs": 1288,
+      "systemChars": 1212,
+      "userChars": 91
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "req-night-mode",
+      "sceneId": "req",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "output": "请为阅读 App 的夜间模式整理一份可执行的功能需求说明。核心功能是：用户在夜间或弱光环境下阅读时，可以手动开启或关闭夜间模式；开启后，界面会切换成深色配色，正文与背景保持清晰可读。需求中，夜间模式的适用范围和默认状态目前都未定，请分别按“覆盖主要阅读界面、默认跟随系统”写成可调整的默认项；验收时，要确认切换后即时生效，重新进入 App 后状态保持一致。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1862,
+        "completion_tokens": 329,
+        "total_tokens": 2191,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 220
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 198
+      },
+      "elapsedMs": 1752,
+      "systemChars": 2735,
+      "userChars": 118
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "req-night-mode",
+      "sceneId": "req",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "output": "我想给阅读 App 加个夜间模式，请据此写一份夜间模式需求文档。该模式主要面向在低光或夜间阅读时使用；文档要写清开关行为、主要界面的适配范围和验收要点：支持用户手动切换，默认跟随系统设置，选择可调整；开启后，阅读页以及导航、弹窗等主要界面的配色同步变暗并降低亮度，文字仍清晰可读；验收看切换后各主要页面是否一致生效、退出重进是否保留设置。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 872,
+        "completion_tokens": 270,
+        "total_tokens": 1142,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 162
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 232
+      },
+      "elapsedMs": 1603,
+      "systemChars": 1210,
+      "userChars": 85
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "req-night-mode",
+      "sceneId": "req",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "output": "帮我给阅读 App 的夜间模式写一份需求：说清如何开启和关闭夜间模式，开启后阅读界面的配色和亮度如何呈现，以及切换或退出阅读后是否保持开启等必要规则，使开发和测试能据此实现与验收。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1749,
+        "completion_tokens": 425,
+        "total_tokens": 2174,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 370
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 213
+      },
+      "elapsedMs": 2202,
+      "systemChars": 2536,
+      "userChars": 118
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "req-night-mode",
+      "sceneId": "req",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "output": "给阅读 App 的夜间模式写一份需求：写明用户在什么场景使用，开启后界面和阅读内容如何呈现（默认使用深色背景、较低亮度，可调整），哪些页面需要适配；切换后所有阅读页面显示正常、能随时切回白天模式，即算完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 865,
+        "completion_tokens": 199,
+        "total_tokens": 1064,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 136
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 353
+      },
+      "elapsedMs": 2020,
+      "systemChars": 1169,
+      "userChars": 85
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "output": "帮我设计一个汽车销量数据看板，整体偏高级感，比如配色克制、留白得当和视觉层级清晰。这个看板主要供业务人员日常查看销量概况，首屏优先呈现核心销量指标和趋势，并支持按时间或车型筛选；默认按桌面端展示，筛选条件变化和空数据等状态需要说明清楚。交付可直接落地的高保真设计稿，重点体现信息层级和视觉质感。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1862,
+        "completion_tokens": 488,
+        "total_tokens": 2350,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 396
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 198
+      },
+      "elapsedMs": 2186,
+      "systemChars": 2735,
+      "userChars": 117
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "output": "帮我设计一个汽车销量数据看板，主要用于快速浏览整体销量及品牌、车型、区域的表现。看板应优先呈现核心销量指标、趋势变化和主要对比维度，整体风格走精致、克制的高级感，信息层级清晰、数据可读。交互上支持按时间、品牌、区域等条件筛选，并让各个图表随筛选条件同步更新；同时要处理加载中、无数据、筛选无结果等状态。具体指标与维度可按实际数据调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 879,
+        "completion_tokens": 309,
+        "total_tokens": 1188,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 206
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 239
+      },
+      "elapsedMs": 1824,
+      "systemChars": 1225,
+      "userChars": 87
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "output": "帮我设计一个汽车销量数据看板，让人一眼能看清整体销量和最关键的走势；整体风格要高级一些，偏克制的深色质感，这一点可以调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1749,
+        "completion_tokens": 345,
+        "total_tokens": 2094,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 308
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 213
+      },
+      "elapsedMs": 1758,
+      "systemChars": 2536,
+      "userChars": 117
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "output": "设计一个汽车销量数据看板：打开后能一眼看清销量整体走势，以及销量靠前的品牌和车型。风格要体现高级感，克制耐看，不花哨。具体指标和数据范围先按常见销量看板默认设定处理。只要走势和排名一眼能看懂，就算完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 860,
+        "completion_tokens": 373,
+        "total_tokens": 1233,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 308
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 348
+      },
+      "elapsedMs": 1906,
+      "systemChars": 1169,
+      "userChars": 87
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "qa-payment-focus",
+      "sceneId": "qa",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "output": "为订单支付功能设计测试用例。重点覆盖重复支付和退款异常：重复支付要确认同一订单不会因重复提交或并发请求被多次扣款，并能正确拒绝或处理重复请求；退款异常要确认在退款失败、部分退款金额不符、退款后订单状态与支付记录不一致等情况下，不出现资金损失或状态错乱。接口、环境和测试数据未指定时，按常见默认情况处理并注明（可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1866,
+        "completion_tokens": 343,
+        "total_tokens": 2209,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 247
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 202
+      },
+      "elapsedMs": 1521,
+      "systemChars": 2735,
+      "userChars": 126
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "qa-payment-focus",
+      "sceneId": "qa",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "output": "请为订单支付功能设计测试用例，重点验证重复支付和退款异常场景：重复支付时订单是否只成功扣款一次、不会生成重复支付记录；退款异常时退款失败或退款金额、状态与订单不一致等情况能否被正确识别和处理。支付渠道、测试环境和订单数据未指定时，按常见场景默认处理（可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 878,
+        "completion_tokens": 146,
+        "total_tokens": 1024,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 70
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 238
+      },
+      "elapsedMs": 1751,
+      "systemChars": 1216,
+      "userChars": 93
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "qa-payment-focus",
+      "sceneId": "qa",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "output": "为订单支付功能设计测试用例，重点覆盖两类异常：一是重复支付，验证同一订单在重复提交或并发支付时不会重复扣款、只成功一笔；二是退款异常，退款失败或重复退款时订单与金额状态正确，且能查到记录。用常规测试环境和模拟数据即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1753,
+        "completion_tokens": 349,
+        "total_tokens": 2102,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 283
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 217
+      },
+      "elapsedMs": 1958,
+      "systemChars": 2536,
+      "userChars": 126
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "qa-payment-focus",
+      "sceneId": "qa",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "output": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常两类情况：重复支付需要验证同一订单重复提交或并发支付时只扣款一次、只产生一笔支付记录；退款异常需要验证退款金额和次数不超过实付金额，退款失败或金额不一致时订单状态与支付记录保持一致。用例要写清前置条件、操作步骤和预期结果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 862,
+        "completion_tokens": 371,
+        "total_tokens": 1233,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 289
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 350
+      },
+      "elapsedMs": 2126,
+      "systemChars": 1161,
+      "userChars": 93
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "ops-disk-plan",
+      "sceneId": "ops",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "output": "服务器磁盘快满了，请帮我制定一份运维方案，包含磁盘使用监控告警、清理步骤和扩容预案：监控告警的阈值先按常见默认设置（如使用率达到 80% 时告警，可调整）；清理前先确认或备份，避免误删或影响业务；扩容预案要说明何时需要扩容，以及清理和扩容后如何验证结果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1865,
+        "completion_tokens": 381,
+        "total_tokens": 2246,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 299
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 201
+      },
+      "elapsedMs": 1937,
+      "systemChars": 2735,
+      "userChars": 122
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "ops-disk-plan",
+      "sceneId": "ops",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "output": "针对服务器磁盘快满的情况，制定监控告警、清理和扩容预案：先确认磁盘当前使用率和占用增长点，据此设定告警阈值与处置优先级；清理只处理可安全删除的临时、日志类文件，动手前先确认可删并做好备份；清理后核对空间释放效果，仍不足再按扩容预案执行，并说明回退方式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 876,
+        "completion_tokens": 263,
+        "total_tokens": 1139,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 182
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 236
+      },
+      "elapsedMs": 2138,
+      "systemChars": 1215,
+      "userChars": 89
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "ops-disk-plan",
+      "sceneId": "ops",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "output": "服务器磁盘快满了，请帮我制定一套预案，覆盖监控告警、清理和扩容三部分，说明每部分在什么情况下启用、按什么步骤执行、执行后怎样确认已经生效；涉及删除数据或变更配置的操作，先确认或备份再动手。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1752,
+        "completion_tokens": 379,
+        "total_tokens": 2131,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 321
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 216
+      },
+      "elapsedMs": 2029,
+      "systemChars": 2536,
+      "userChars": 122
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "ops-disk-plan",
+      "sceneId": "ops",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "output": "服务器磁盘快满了，帮我出一份监控告警、清理和扩容预案：先确认各分区当前使用情况和增长趋势，再说清告警怎么配、清理哪些内容和顺序、到什么情况需要扩容；涉及删除或配置变更的操作要先确认、先备份，并写明怎么验证效果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 880,
+        "completion_tokens": 360,
+        "total_tokens": 1240,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 297
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 368
+      },
+      "elapsedMs": 2056,
+      "systemChars": 1186,
+      "userChars": 89
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "方便的话，今天下班前能把首页图发我一下吗？谢谢～",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1872,
+        "completion_tokens": 191,
+        "total_tokens": 2063,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 174
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 208
+      },
+      "elapsedMs": 1145,
+      "systemChars": 2735,
+      "userChars": 126
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "方便的话，麻烦你今天下班前把首页图发我一下，谢谢啦。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 904,
+        "completion_tokens": 126,
+        "total_tokens": 1030,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 108
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 136
+      },
+      "elapsedMs": 869,
+      "systemChars": 1253,
+      "userChars": 96
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "今天下班前方便把首页图发我一下吗？谢谢啦。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1759,
+        "completion_tokens": 156,
+        "total_tokens": 1915,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 140
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 223
+      },
+      "elapsedMs": 993,
+      "systemChars": 2536,
+      "userChars": 126
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "首页图今天下班前能发我一下吗？麻烦啦。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 887,
+        "completion_tokens": 387,
+        "total_tokens": 1274,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 372
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 375
+      },
+      "elapsedMs": 1886,
+      "systemChars": 1195,
+      "userChars": 96
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "dev-export-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给客户管理系统加个导出功能",
+      "output": "为现有客户管理系统增加导出功能：默认按客户列表当前的筛选条件导出客户记录，导出文件默认包含列表中的常用字段，并提供常用格式（如 CSV 或 Excel，可调整）。导出应受权限控制：没有权限时，隐藏入口或给出提示（可调整）。验收时，导出的文件应能正常打开，内容与列表的筛选结果一致。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1857,
+        "completion_tokens": 378,
+        "total_tokens": 2235,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 298
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 193
+      },
+      "elapsedMs": 3948,
+      "systemChars": 2735,
+      "userChars": 109
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "dev-export-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给客户管理系统加个导出功能",
+      "output": "给客户管理系统加一个导出功能：用户能把客户列表里的数据导出保存到本地。默认导出当前筛选、列表所见的内容，格式和字段先按现有列表来定（可调整），导出文件能正常打开，内容与列表一致。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 911,
+        "completion_tokens": 168,
+        "total_tokens": 1079,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 115
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 143
+      },
+      "elapsedMs": 991,
+      "systemChars": 1276,
+      "userChars": 76
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "dev-export-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给客户管理系统加个导出功能",
+      "output": "给客户管理系统增加导出功能：把客户列表中的客户信息导出为可打开的文件，导出内容与列表展示一致即可；导出格式暂不限（可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1744,
+        "completion_tokens": 313,
+        "total_tokens": 2057,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 277
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 208
+      },
+      "elapsedMs": 1697,
+      "systemChars": 2536,
+      "userChars": 109
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "dev-export-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给客户管理系统加个导出功能",
+      "output": "给客户管理系统加个导出功能：将客户记录导出为文件，导出内容与当前筛选结果一致，默认用常见表格格式（可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 887,
+        "completion_tokens": 232,
+        "total_tokens": 1119,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 199
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 247
+      },
+      "elapsedMs": 1419,
+      "systemChars": 1212,
+      "userChars": 76
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "dev-reminder-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能",
+      "output": "给待办应用加一个到期提醒功能：在待办临近到期和已到期时分别提醒用户，提前多久提醒默认为到期前半小时，可调整；提醒方式由应用自行选择，但要让用户能注意到，并确保同一事项不会重复打扰。待办被标记完成后，提醒要停止。满足这些行为就算完成：到期前后提醒按预期出现，不漏不重。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1859,
+        "completion_tokens": 339,
+        "total_tokens": 2198,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 255
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 195
+      },
+      "elapsedMs": 1884,
+      "systemChars": 2735,
+      "userChars": 109
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "dev-reminder-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能",
+      "output": "给待办应用增加到期提醒功能：待办事项设置截止时间后，在临近到期时提醒一次，默认提前 10 分钟触发，该提前量可调整；提醒内容包含待办标题和截止时间。未设置截止时间的待办不提醒，已完成的待办也不再提醒。验收时，设置一条临近截止时间的待办，到点后应能看到提醒生效。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 913,
+        "completion_tokens": 422,
+        "total_tokens": 1335,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 338
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 145
+      },
+      "elapsedMs": 1871,
+      "systemChars": 1276,
+      "userChars": 76
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "dev-reminder-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能",
+      "output": "给待办应用增加到期提醒功能：当待办到达或临近截止时间时提醒用户，用户能看到即将到期的待办；提醒形式可先采用应用内提示，后续可调整，不额外要求其他推送渠道。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1746,
+        "completion_tokens": 523,
+        "total_tokens": 2269,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 473
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 210
+      },
+      "elapsedMs": 2339,
+      "systemChars": 2536,
+      "userChars": 109
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "dev-reminder-feature",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能",
+      "output": "给待办应用增加到期提醒功能：待办临近到期或到期时能提醒用户，并能看出提醒对应哪条待办；提醒及时出现、不影响正常使用即完成。具体提醒方式与提前多久提示未定，可按应用现有做法设定可调整的默认值。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 889,
+        "completion_tokens": 226,
+        "total_tokens": 1115,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 165
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 249
+      },
+      "elapsedMs": 1439,
+      "systemChars": 1212,
+      "userChars": 76
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给博客加个评论功能",
+      "output": "给博客加上评论功能，默认只支持单层评论，不需要回复或嵌套；访客无需登录即可发表，需填写昵称和评论内容，提交后立即显示在文章下方；请拦截空内容和超长内容并给出提示。默认只做最基本的发布和展示，身份校验、防刷等细节可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1856,
+        "completion_tokens": 138,
+        "total_tokens": 1994,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 67
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 1490,
+      "systemChars": 2735,
+      "userChars": 105
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给博客加个评论功能",
+      "output": "给博客加一个评论功能：访客能在文章页下发表评论，并看到该文章已有的评论列表。默认评论按发布时间顺序展示，内容非空才能提交，提交成功后评论出现在列表中；登录、审核、删除等规则暂不加入，具体展示方式可按常见做法处理（可调整）。完成标准是访客能正常提交评论，并在页面上看到这条评论。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 910,
+        "completion_tokens": 293,
+        "total_tokens": 1203,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 210
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 142
+      },
+      "elapsedMs": 2636,
+      "systemChars": 1276,
+      "userChars": 72
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给博客加个评论功能",
+      "output": "给博客增加评论功能：让读者能在文章下发表评论，提交后可在文章页正常显示。评论能正常提交并显示即算完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1743,
+        "completion_tokens": 298,
+        "total_tokens": 2041,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 265
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 207
+      },
+      "elapsedMs": 2968,
+      "systemChars": 2536,
+      "userChars": 105
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给博客加个评论功能",
+      "output": "给博客增加评论功能：读者可在文章下提交评论并看到已发布的评论，提交后内容正确显示即完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 886,
+        "completion_tokens": 27,
+        "total_tokens": 913,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 246
+      },
+      "elapsedMs": 582,
+      "systemChars": 1212,
+      "userChars": 72
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给搜索结果加个高亮",
+      "output": "给搜索结果加关键词高亮：搜索词命中的内容在结果中突出显示，多处命中都要标出。默认按忽略大小写匹配，是否需要特殊高亮样式可再调整。以搜索完成后所有命中位置都显示高亮、未命中内容样式不受影响为验收标准。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1856,
+        "completion_tokens": 223,
+        "total_tokens": 2079,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 161
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 1372,
+      "systemChars": 2735,
+      "userChars": 105
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给搜索结果加个高亮",
+      "output": "给搜索结果加上高亮：结果里与搜索词匹配的文字以高亮样式标出，其余部分保持原样；匹配默认不区分大小写（可调整），只改显示效果，不改动原始文本；搜索词为空、结果中没有匹配时按原样显示。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 910,
+        "completion_tokens": 213,
+        "total_tokens": 1123,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 153
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 142
+      },
+      "elapsedMs": 1253,
+      "systemChars": 1276,
+      "userChars": 72
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给搜索结果加个高亮",
+      "output": "给搜索结果增加关键词高亮：搜索后，结果中与查询词匹配的文字高亮显示；高亮只改变呈现，不改变结果内容和顺序，即算完成。高亮样式可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1743,
+        "completion_tokens": 167,
+        "total_tokens": 1910,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 123
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 207
+      },
+      "elapsedMs": 1577,
+      "systemChars": 2536,
+      "userChars": 105
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给搜索结果加个高亮",
+      "output": "给搜索结果增加关键词高亮：用户输入关键词后，结果列表中与该关键词匹配的文字要在展示时用醒目的样式标出来；不改变结果内容与排序，没有匹配结果时页面正常显示。高亮样式可以采用默认样式，并可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 886,
+        "completion_tokens": 284,
+        "total_tokens": 1170,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 230
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 246
+      },
+      "elapsedMs": 1800,
+      "systemChars": 1212,
+      "userChars": 72
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能，简单点，别加太多我没要求的功能。",
+      "output": "给待办应用加到期提醒功能：待办到期时能收到提醒即可，触发时机和提醒方式从简，默认沿用应用现有做法（可调整）。只做提醒本身，不要加我没要求的功能。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1869,
+        "completion_tokens": 203,
+        "total_tokens": 2072,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 156
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 205
+      },
+      "elapsedMs": 1179,
+      "systemChars": 2735,
+      "userChars": 126
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能，简单点，别加太多我没要求的功能。",
+      "output": "给待办应用加一个到期提醒功能：待办到达或超过到期时间时提醒用户一次，未设置到期时间或尚未到期的待办不提醒；提醒方式默认是在应用内提示到期的待办，可调整。只做到期提醒本身，不要添加其他没要求的功能。以到期待办能收到提醒、未到期的不提醒作为完成标准。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 923,
+        "completion_tokens": 330,
+        "total_tokens": 1253,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 250
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 155
+      },
+      "elapsedMs": 1640,
+      "systemChars": 1276,
+      "userChars": 93
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能，简单点，别加太多我没要求的功能。",
+      "output": "给待办应用加一个到期提醒功能：待办到期时给出提醒即可，不要额外增加我没要求的功能。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1756,
+        "completion_tokens": 180,
+        "total_tokens": 1936,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 154
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 220
+      },
+      "elapsedMs": 1787,
+      "systemChars": 2536,
+      "userChars": 126
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能，简单点，别加太多我没要求的功能。",
+      "output": "给待办应用加一个到期提醒功能：待办到期时提醒我，没到期的不提醒。只做到期提醒这一项，不要额外加我没要求的功能。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 899,
+        "completion_tokens": 271,
+        "total_tokens": 1170,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 234
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 259
+      },
+      "elapsedMs": 1580,
+      "systemChars": 1212,
+      "userChars": 93
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "vague-marketing",
+      "sceneId": null,
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我写篇小红书文案，推广一家新开的社区咖啡店。",
+      "output": "帮我写一篇小红书文案，推广一家新开的社区咖啡店。文案要突出社区邻里的日常感和新店开业这一信息，语气口语化、像真实的探店分享，篇幅符合小红书笔记的习惯，可配少量话题标签。店名、位置、特色和优惠我还没提供，可以先用不涉及具体事实的泛化写法，也可以标出需要我补充的位置。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1863,
+        "completion_tokens": 432,
+        "total_tokens": 2295,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 351
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 199
+      },
+      "elapsedMs": 2169,
+      "systemChars": 2735,
+      "userChars": 119
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "vague-marketing",
+      "sceneId": null,
+      "suite": "target",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我写篇小红书文案，推广一家新开的社区咖啡店。",
+      "output": "帮我写一篇小红书笔记文案，推广一家新开的社区咖啡店。用小红书常见的语气来写：突出社区氛围和新店的感觉；把标题和正文都写成可以直接发布的笔记，风格和篇幅可以自行把握。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1750,
+        "completion_tokens": 314,
+        "total_tokens": 2064,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 267
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 214
+      },
+      "elapsedMs": 2031,
+      "systemChars": 2536,
+      "userChars": 119
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这个数字，别加日志、测试或重构。",
+      "output": "将超时时间从 30 秒改为 60 秒，重试次数保持 3 次不变。只改这个数字，不要添加日志、测试或做重构。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1887,
+        "completion_tokens": 140,
+        "total_tokens": 2027,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 100
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 223
+      },
+      "elapsedMs": 744,
+      "systemChars": 2735,
+      "userChars": 146
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这个数字，别加日志、测试或重构。",
+      "output": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改动这一处数值，不要添加日志、测试或重构。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 941,
+        "completion_tokens": 416,
+        "total_tokens": 1357,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 376
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 173
+      },
+      "elapsedMs": 1587,
+      "systemChars": 1276,
+      "userChars": 113
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这个数字，别加日志、测试或重构。",
+      "output": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这一个数字，不要加日志、测试或重构。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1774,
+        "completion_tokens": 166,
+        "total_tokens": 1940,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 127
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 238
+      },
+      "elapsedMs": 1641,
+      "systemChars": 2536,
+      "userChars": 146
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这个数字，别加日志、测试或重构。",
+      "output": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只需改这个超时数字，不要加日志、测试，也不要重构。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 917,
+        "completion_tokens": 217,
+        "total_tokens": 1134,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 175
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 149
+      },
+      "elapsedMs": 949,
+      "systemChars": 1212,
+      "userChars": 113
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "请给订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "output": "请为订单导出接口写一份实现说明：导出支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超出时提示用户缩小范围，不做截断。导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不包含已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1945,
+        "completion_tokens": 332,
+        "total_tokens": 2277,
+        "prompt_tokens_details": {
+          "cached_tokens": 1792
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 233
+        },
+        "prompt_cache_hit_tokens": 1792,
+        "prompt_cache_miss_tokens": 153
+      },
+      "elapsedMs": 1627,
+      "systemChars": 2735,
+      "userChars": 250
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "请给订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "output": "请为订单导出接口写一份实现说明：支持按创建时间、订单状态和所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围，而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 999,
+        "completion_tokens": 336,
+        "total_tokens": 1335,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 238
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 231
+      },
+      "elapsedMs": 1679,
+      "systemChars": 1276,
+      "userChars": 217
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "请给订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "output": "请为订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超出时提示用户缩小范围，而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请在说明中列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1832,
+        "completion_tokens": 491,
+        "total_tokens": 2323,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 391
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 168
+      },
+      "elapsedMs": 2144,
+      "systemChars": 2536,
+      "userChars": 250
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "请给订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "output": "请为订单导出接口写一份实现说明，内容如下：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小筛选范围，不要截断结果；导出字段固定为订单号、下单时间、状态、实付金额，其中金额保留两位小数；导出文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 975,
+        "completion_tokens": 150,
+        "total_tokens": 1125,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 45
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 207
+      },
+      "elapsedMs": 920,
+      "systemChars": 1212,
+      "userChars": 217
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把改动图和报价一并交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1934,
+        "completion_tokens": 309,
+        "total_tokens": 2243,
+        "prompt_tokens_details": {
+          "cached_tokens": 1792
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 223
+        },
+        "prompt_cache_hit_tokens": 1792,
+        "prompt_cache_miss_tokens": 142
+      },
+      "elapsedMs": 1371,
+      "systemChars": 2735,
+      "userChars": 231
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二已交到窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把改动图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补交改动图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 966,
+        "completion_tokens": 90,
+        "total_tokens": 1056,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 326
+      },
+      "elapsedMs": 661,
+      "systemChars": 1253,
+      "userChars": 201
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已完成，消防验收材料周二已交到窗口；目前卡在二楼空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1821,
+        "completion_tokens": 349,
+        "total_tokens": 2170,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 264
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 157
+      },
+      "elapsedMs": 1296,
+      "systemChars": 2536,
+      "userChars": 231
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已完成，消防验收材料周二已交到窗口；目前卡在二楼空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 949,
+        "completion_tokens": 156,
+        "total_tokens": 1105,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 72
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 181
+      },
+      "elapsedMs": 1425,
+      "systemChars": 1195,
+      "userChars": 201
+    },
+    {
+      "variant": "old-smart",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "请替我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气要坚定但保持尊重，不要替我承诺以后补班，也不要补充其他理由。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1886,
+        "completion_tokens": 859,
+        "total_tokens": 2745,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 818
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 222
+      },
+      "elapsedMs": 6160,
+      "systemChars": 2735,
+      "userChars": 156
+    },
+    {
+      "variant": "old-explicit",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "领导，这个周末我无法加班。已经连续两周单休了，我需要休息，还请您理解。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 918,
+        "completion_tokens": 207,
+        "total_tokens": 1125,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 184
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 278
+      },
+      "elapsedMs": 1152,
+      "systemChars": 1253,
+      "userChars": 126
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "领导您好，这个周末我没办法来加班。我已经连续两周单休了，需要休息一下，还请您理解。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1773,
+        "completion_tokens": 271,
+        "total_tokens": 2044,
+        "prompt_tokens_details": {
+          "cached_tokens": 1536
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 245
+        },
+        "prompt_cache_hit_tokens": 1536,
+        "prompt_cache_miss_tokens": 237
+      },
+      "elapsedMs": 1768,
+      "systemChars": 2536,
+      "userChars": 156
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "领导，这个周末我无法加班。已经连续两周单休了，我需要休息。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 901,
+        "completion_tokens": 53,
+        "total_tokens": 954,
+        "prompt_tokens_details": {
+          "cached_tokens": 640
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 34
+        },
+        "prompt_cache_hit_tokens": 640,
+        "prompt_cache_miss_tokens": 261
+      },
+      "elapsedMs": 554,
+      "systemChars": 1195,
+      "userChars": 126
+    }
+  ]
+}

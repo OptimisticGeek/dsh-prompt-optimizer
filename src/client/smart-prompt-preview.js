@@ -55,14 +55,14 @@ function parseLines(lines) {
       blocks.push({ type: 'list', ordered: false, items })
       continue
     }
-    if (/^\d+\.\s+/u.test(line)) {
+    if (/^\s*\d+\.\s+/u.test(line)) {
       const items = []
-      while (i < lines.length && /^\d+\.\s+/u.test(lines[i])) { items.push(lines[i].replace(/^\d+\.\s+/u, '')); i += 1 }
+      while (i < lines.length && /^\s*\d+\.\s+/u.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+\.\s+/u, '')); i += 1 }
       blocks.push({ type: 'list', ordered: true, items })
       continue
     }
     const paragraph = []
-    while (i < lines.length && lines[i].trim() !== '' && !/^(#{2,3}\s|>|- |\d+\.\s)/u.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() !== '' && !/^(#{2,3}\s|>|- |\s*\d+\.\s)/u.test(lines[i])) {
       paragraph.push(lines[i])
       i += 1
     }
