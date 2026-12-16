@@ -1,0 +1,441 @@
+{
+  "round": "r24-staged-smart",
+  "generatedAt": "2026-12-16T08:54:44.655Z",
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "high"
+    },
+    "mode": "smart: all scenes in one call",
+    "concurrency": 3
+  },
+  "promptSnapshots": {
+    "current": {
+      "variant": "current",
+      "baseChars": 1013,
+      "descriptionsChars": 104,
+      "promptsChars": 1161,
+      "groups": [
+        {
+          "id": "req",
+          "label": "需求拆解",
+          "description": "梳理或评审需求、PRD 与需求文档。",
+          "triggers": [
+            "要把模糊的想法整理为明确需求，或起草、改写、评审 PRD、需求文档。",
+            "主要成品是需求规则、PRD、需求文档或评审意见。"
+          ],
+          "prompt": "## 需求拆解\n原文只有一句功能想法时，用一小段写成可执行的功能需求：点明要产出或评审的文档，并从“给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收”中只选最关键的两三项展开；未定的规则写成可调整默认。原文已具体时保留原有规则和颗粒度，只顺句。只定义需求，不展开完整 PRD 章节、用户画像、技术方案或排期，不编造数据、指标或场景事实。"
+        },
+        {
+          "id": "ui-ue",
+          "label": "UI/UE设计",
+          "description": "设计或评审界面、交互与用户体验。",
+          "triggers": [
+            "要设计、改进或评审界面、交互流程、视觉方案或用户体验。",
+            "主要成品是 UI/UE 方案、交互说明、设计评审或改进建议。"
+          ],
+          "prompt": "## UI/UE设计\n原文只有目标或“高级”这类风格词时，用一小段把设计任务说具体：从主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向中只选最影响方案的两三项；未定的审美、平台或角色给有限方向或可调整默认，不写成已定事实。原文已指定页面、交互或风格时保留原意，只少量顺句。只定义设计要解决的问题和方向，不铺完整方法论、不提前写前端实现，不编造调研或数据。"
+        },
+        {
+          "id": "dev",
+          "label": "代码开发",
+          "description": "实现、修改、重构或评审代码。",
+          "triggers": [
+            "要新增、修改、重构或评审代码、脚本、接口、算法，或排查代码报错。",
+            "主要成品是代码改动、实现方案、补丁或代码评审与修复建议。"
+          ],
+          "prompt": "## 代码开发\n原文只点名要新增或修改什么功能时，即使还提到写测试或若干限制，也用一小段把功能说清：从用户怎么用、核心行为与结果、最重要的边界、怎样验收中只选最关键的两三项；原文未定的格式、范围或交互写成可调整默认，不写成用户已定的硬要求。原文已给出明确行为、改动值或做法时只少量顺句，不额外加需求。报错类只写清现象、期望和现有线索，让目标 AI 定位或给最小验证，不猜根因。只定义做什么和怎么算完成，不指定技术栈、库、类结构、参数命名或完整实现，不编造代码、日志或接口细节。"
+        },
+        {
+          "id": "qa",
+          "label": "软件测试",
+          "description": "设计、执行或评估软件测试与质量。",
+          "triggers": [
+            "要制定测试策略、设计用例、编写自动化测试、分析缺陷或评估质量与风险。",
+            "主要成品是测试方案、用例、测试脚本、缺陷报告或质量评审意见。"
+          ],
+          "prompt": "## 软件测试\n原文只点名被测对象、测试类型或重点风险时，用一小段写成可执行的测试任务：写清要验证的功能，并把最关心的风险转成一两句具体验证点或预期结果，不只复述或只补格式；未定的接口、环境或数据用可调整默认，不写成已定事实。原文已有完整验证条件、工具或方式时保留并只少量顺句。不扩成完整测试计划、全量用例或覆盖矩阵，不预设无关类型，不编造执行结果或缺陷。"
+        },
+        {
+          "id": "ops",
+          "label": "运维保障",
+          "description": "部署发布、监控告警、故障恢复与稳定性。",
+          "triggers": [
+            "要部署发布、回滚、变更配置、维护环境、建设监控告警、备份容量，或排查故障、提升稳定性。",
+            "主要成品是部署或监控方案、运维步骤、排障路径、应急预案或稳定性改进。"
+          ],
+          "prompt": "## 运维保障\n原文只有一句故障、变更或稳定性诉求时，用一小段写成可执行的运维任务：保留对象、现象或目标，从最需要确认的现状、处置目标与优先级、关键风险边界、验证或回退方式中只选最关键的两三项；未定的环境、版本或阈值写成可调整默认，不编造现网状态、数据或根因。原文已明确时少量顺句。涉及删除、回滚、配置变更最多简短提醒确认或备份，不展开全量预案或命令集。"
+        },
+        {
+          "id": "comm",
+          "label": "同事与领导沟通",
+          "description": "面向同事或领导的职场消息、回复与汇报沟通。",
+          "triggers": [
+            "要直接给同事或领导发消息、回复、汇报、请示、催办、拒绝或协商，需要把握措辞与分寸。",
+            "主要成品是可直接发送的沟通文本，或对此类内容做润色。"
+          ],
+          "prompt": "## 同事与领导沟通\n只输出可直接发送给对方的成品，即使原文只是一句很短的口头诉求，也不展开成功能任务或给 AI 的提示词。只调整语气、措辞和清晰度，保留原意、事实、立场、对象关系和分寸。只使用原文已有的事实和理由，不新增理由、时间、承诺、条件或后续动作；原文没有解释为什么，就不要补“我这边急着用、接着做”之类的原因。缺细节时用自然的中性表述，不留占位内容；默认一条简短成品，通常一两句，不重复请求，能一句说清就不用列表。"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "feedback-two-requests",
+      "sceneId": "dev",
+      "workBuddy": false
+    },
+    {
+      "id": "dev-one-line-change",
+      "sceneId": "dev",
+      "workBuddy": false
+    },
+    {
+      "id": "dev-brief-bug",
+      "sceneId": "dev",
+      "workBuddy": false
+    },
+    {
+      "id": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "workBuddy": false
+    },
+    {
+      "id": "req-night-mode",
+      "sceneId": "req",
+      "workBuddy": false
+    },
+    {
+      "id": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "workBuddy": false
+    },
+    {
+      "id": "qa-payment-focus",
+      "sceneId": "qa",
+      "workBuddy": false
+    },
+    {
+      "id": "ops-disk-plan",
+      "sceneId": "ops",
+      "workBuddy": false
+    },
+    {
+      "id": "comm-hurry-designer",
+      "sceneId": "comm",
+      "workBuddy": false
+    },
+    {
+      "id": "dev-export-feature",
+      "sceneId": "dev",
+      "workBuddy": false
+    },
+    {
+      "id": "dev-reminder-feature",
+      "sceneId": "dev",
+      "workBuddy": false
+    }
+  ],
+  "results": [
+    {
+      "variant": "current",
+      "caseId": "feedback-two-requests",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "output": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终注入全部场景，改为按用户选择的场景注入；只有用户勾选智能场景时，才保持全部注入。\n2. 不要过度优化用户的内容，应按实际需要优化，不要把简单的事情复杂化。现在我发一句话都会被优化成非常结构化、几百字的内容。你可以拿我本次发送的内容测试一下，就能明白。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1935,
+        "completion_tokens": 187,
+        "total_tokens": 2122,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 103
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 1423
+      },
+      "elapsedMs": 2071,
+      "systemChars": 2735,
+      "userChars": 253
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-one-line-change",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "output": "把登录页“记住我”复选框改为默认勾选，只改这个默认值，其他内容不要改动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1872,
+        "completion_tokens": 134,
+        "total_tokens": 2006,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 109
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 1360
+      },
+      "elapsedMs": 1202,
+      "systemChars": 2735,
+      "userChars": 129
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-brief-bug",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "output": "这个 React 页面每次点击发布都会报错，目标是点击发布后能正常完成发布。帮我定位问题出在哪里；目前只有“点击发布就报错”这一线索，如果需要报错信息或相关代码，可以直接说明；也可以先给出最小验证方式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1864,
+        "completion_tokens": 510,
+        "total_tokens": 2374,
+        "prompt_tokens_details": {
+          "cached_tokens": 512
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 453
+        },
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 1352
+      },
+      "elapsedMs": 2392,
+      "systemChars": 2735,
+      "userChars": 125
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "output": "给订单接口补上分页和按状态筛选，并为这两项功能写测试；不要改动接口现有的返回字段。分页和筛选的参数用法可沿用接口现有约定（可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1869,
+        "completion_tokens": 427,
+        "total_tokens": 2296,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 385
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 205
+      },
+      "elapsedMs": 1931,
+      "systemChars": 2735,
+      "userChars": 124
+    },
+    {
+      "variant": "current",
+      "caseId": "req-night-mode",
+      "sceneId": "req",
+      "mode": "smart",
+      "ok": true,
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "output": "请为阅读 App 起草一份\"夜间模式\"的功能需求文档。该模式面向在夜间或暗光环境下阅读的用户：开启后阅读界面切换为深色配色，正文与背景保持清晰可读；开关放在阅读页内，默认跟随系统深色模式（可调整）。验收看三点：开关能正常切换生效、暗光下正文可读性明显改善、切换后阅读进度与既有阅读设置不丢失。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1862,
+        "completion_tokens": 366,
+        "total_tokens": 2228,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 273
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 198
+      },
+      "elapsedMs": 3151,
+      "systemChars": 2735,
+      "userChars": 118
+    },
+    {
+      "variant": "current",
+      "caseId": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "output": "设计一个汽车销量数据看板，供业务或管理层快速掌握整体销量情况。默认首屏优先展示总销量、销量趋势以及主要车型或品牌排行，具体指标和维度可按数据情况调整。整体视觉按“高级”的方向来，风格保持克制、精致，色彩和层级清楚、不杂乱；交付看板设计方案，说明页面布局、核心展示内容和关键交互。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1862,
+        "completion_tokens": 274,
+        "total_tokens": 2136,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 191
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 198
+      },
+      "elapsedMs": 1981,
+      "systemChars": 2735,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "caseId": "qa-payment-focus",
+      "sceneId": "qa",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "output": "请为订单支付功能设计测试用例，重点覆盖重复支付和退款异常场景，并写清每个用例的前提条件、操作步骤和预期结果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1866,
+        "completion_tokens": 262,
+        "total_tokens": 2128,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 229
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 202
+      },
+      "elapsedMs": 1367,
+      "systemChars": 2735,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "caseId": "ops-disk-plan",
+      "sceneId": "ops",
+      "mode": "smart",
+      "ok": true,
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "output": "请先确认各磁盘分区的当前使用率和主要占用来源，再据此给出三部分内容：监控告警方案，可按实际情况调整预警与紧急两级阈值；清理预案，按可回收空间大小排列清理对象，并在删除数据前先确认或备份；扩容预案，写明触发条件、扩容对象以及扩容后如何验证容量生效。请把这套预案整理成可执行的运维步骤和关键判断条件。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1865,
+        "completion_tokens": 289,
+        "total_tokens": 2154,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 200
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 201
+      },
+      "elapsedMs": 1721,
+      "systemChars": 2735,
+      "userChars": 122
+    },
+    {
+      "variant": "current",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "mode": "smart",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "首页图今天下班前方便发我一下吗？麻烦啦～",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1872,
+        "completion_tokens": 255,
+        "total_tokens": 2127,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 240
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 208
+      },
+      "elapsedMs": 1935,
+      "systemChars": 2735,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-export-feature",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "给客户管理系统加个导出功能",
+      "output": "给客户管理系统加一个导出功能：默认从客户列表按当前筛选条件，把筛选出的客户数据导出成可直接打开的表格文件，导出字段与列表展示保持一致。导出范围默认只包括当前用户有权查看的客户；数据量过大时可以提示或设上限，暂定上限为 1000 条（可调整）。完成标准是导出文件能正常打开，记录条数与筛选结果一致。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1857,
+        "completion_tokens": 510,
+        "total_tokens": 2367,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 423
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 193
+      },
+      "elapsedMs": 4054,
+      "systemChars": 2735,
+      "userChars": 109
+    },
+    {
+      "variant": "current",
+      "caseId": "dev-reminder-feature",
+      "sceneId": "dev",
+      "mode": "smart",
+      "ok": true,
+      "input": "给待办应用加个到期提醒功能",
+      "output": "给待办应用加一个到期提醒功能：当用户给待办设置到期时间后，到达设定时间时，通过应用内提示提醒用户；提醒方式也可以按需选择，默认可调整。已完成的待办不再提醒，同一条待办不重复提醒。验收标准是：到点能收到提醒，未到期和已完成的待办不出现提醒。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1859,
+        "completion_tokens": 233,
+        "total_tokens": 2092,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 153
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 195
+      },
+      "elapsedMs": 2128,
+      "systemChars": 2735,
+      "userChars": 109
+    }
+  ]
+}

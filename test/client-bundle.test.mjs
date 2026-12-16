@@ -99,7 +99,7 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
   for (const removed of [
     'PromptOptimizeDock', 'conversation.input.dock', 'dsh-po-dock', '已优化并回填', '已自动优化并回填',
     '已自动优化并发送', 'ptask 参考：', 'ptask 已安装，未找到相关任务', '操作提示自动消失',
-    'noticeDurationMs',
+    'noticeDurationMs', 'useProjectContext', 'setProjectContext', '项目任务上下文',
   ]) {
     assert.equal(source.includes(removed), false, `dock/notice artifact should be removed: ${removed}`)
   }

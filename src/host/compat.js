@@ -1,12 +1,16 @@
 /**
- * Compatibility helpers for settings written by earlier plugin versions.
+ * One-time upgrade for settings written by earlier builds.
  *
- * IMPORTANT: these helpers run on read paths only. Config fields stay plain
- * volatile strings; putting transforms in the DSH config schema broke Host
- * startup and could persist a partially merged scene array.
+ * Older builds persisted the built-in defaults into the user's profile, so an
+ * untouched install kept an outdated prompt forever. Those exact factory
+ * strings are recognised here and reported as "not customized" (an empty
+ * string), which makes the caller use the current built-in default. Any edited
+ * text is returned byte-for-byte.
  *
- * Migration is conservative: only untouched built-in defaults are replaced;
- * edited or custom text/JSON is returned byte-for-byte unchanged.
+ * This list is frozen on purpose: a new default needs no entry, because an
+ * empty setting always follows the built-in and a customized one is preserved.
+ * Migration runs on read paths only; the config schema stays plain volatile
+ * strings, because transforms there broke Host startup.
  */
 import { createHash } from 'node:crypto'
 import {
@@ -20,6 +24,8 @@ export const LEGACY_SYSTEM_PROMPT_HASHES = Object.freeze([
   'cf011e5f1db2fb3aca10cd84e13e97ea921176831b8e132b6071e5e9e75ae15f',
   // Earlier committed base (2011 chars).
   '8cf3159c10a53af0c9b74752d330e66a29ecedb4d31f8b1d88581e77e57eb5df',
+  // Restrained base (783 chars) shipped before the routing-exit and length-follow rewrite.
+  '530eee74ea25fd4058c29c2c7ae72528bac0d389bfaeb4ee44568e86b693c1fe',
 ])
 
 export const LEGACY_GROUPS_JSON_HASHES = Object.freeze([
@@ -29,76 +35,26 @@ export const LEGACY_GROUPS_JSON_HASHES = Object.freeze([
   '143166608caf4d8b35f8e362d452e94ebada28367ae70ce452815f4a7fd4a288',
   // Earlier committed five-scene catalogue.
   '5e1c6c83f1f88d652cd531ae592319f12066dd2d063ad3321b8be83cf19c90b4',
+  // Restrained six-scene catalogue shipped before the three-beat scene rewrite.
+  '8afaf129806755a6fb9294f211c35d24851da72b952860dc8f5e293b8f083fa8',
 ])
-
-const LEGACY_SCENE_HASHES = Object.freeze({
-  req: '3b05044dd211e8d12a659df0f61a107b64c266b3a3e01f1d0df3be352037be9a',
-  'ui-ue': '819715412ed60fff297a1c6af90f19a0f98c3e68e482aa03b4f2ca66231d7008',
-  dev: '33ee4c2e6f4d1bbb491bf671a59aaf06141c94b48b0193a8029f0e6c7acd2859',
-  qa: 'a2e383ec70d876cbbb25d390bbd6c648f37d7af3b0e4c08072b1e1879c7a1f9e',
-  ops: '0b18a889aa8fc871d21e5f4915372b4d403310b6448286cfee44db04f16e647c',
-  comm: '29f4514f2a6c774ac18c4b96892df5ff0679ce6b4f000e250d84b2f2d788b116',
-})
-
-const CURRENT_SCENE_HASHES = Object.freeze({
-  req: '918dbf30b66d6ea81d74f2eb4a2897d1d9c735a9cb6c20e863bca676e59db6ba',
-  'ui-ue': 'b8e74fc252518a93c3015b5f7ccc78b2e4a7a788f574805e6c3e4cc81681a1a4',
-  dev: '39b5e45264efb57311da5a440d2b5d0879701203bc51f7343fd227228f7cb179',
-  qa: '5caa12e34d4034f669d4b824187872cfbadd3c6def7eb841c4c86f5fe0115cd7',
-  ops: '432528419904bad37a34d02770855ce5327e98abb616dd76b2b894e0894a095a',
-  comm: 'b540276b194943314446d73a2109b62e3bfa9a0a586a470dc2d0feb64f2e715e',
-})
 
 function fingerprint(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex')
 }
 
-/** Stable JSON stringify (sorted object keys, array order preserved) for fingerprinting scenes. */
-function canonicalJson(value) {
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
-  if (value !== null && typeof value === 'object') {
-    return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}'
-  }
-  return JSON.stringify(value)
-}
-
-/**
- * Earlier builds could persist a partially merged default: five scenes where
- * req came from the current defaults and the other four were untouched legacy
- * entries. Recognize only that exact mixed built-in shape, never arbitrary
- * custom groups that happen to omit a scene.
- */
-function isPartiallyMigratedBuiltin(groups) {
-  const order = ['req', 'ui-ue', 'dev', 'qa', 'ops']
-  if (!Array.isArray(groups) || groups.length !== order.length) return false
-  if (groups.some((group, index) => group === null || typeof group !== 'object' || group.id !== order[index])) return false
-  let currentCount = 0
-  let legacyCount = 0
-  for (const group of groups) {
-    const digest = fingerprint(canonicalJson(group))
-    if (digest === CURRENT_SCENE_HASHES[group.id]) currentCount += 1
-    else if (digest === LEGACY_SCENE_HASHES[group.id]) legacyCount += 1
-    else return false
-  }
-  return currentCount > 0 && legacyCount > 0
-}
-
-/** Replace an untouched old default base prompt, leaving any custom text byte-for-byte intact. */
-export function migrateLegacySystemPrompt(raw, known = LEGACY_SYSTEM_PROMPT_HASHES) {
+/** @returns {string} '' when the saved base prompt is an untouched factory default. */
+export function migrateLegacySystemPrompt(raw) {
   if (typeof raw !== 'string') return raw
   const normalized = normalizeSystemPrompt(raw)
-  if (normalized === '' || normalized === DEFAULT_SYSTEM_PROMPT) return raw
-  return known.includes(fingerprint(normalized)) ? DEFAULT_SYSTEM_PROMPT : raw
+  if (normalized === '' || normalized === DEFAULT_SYSTEM_PROMPT) return ''
+  return LEGACY_SYSTEM_PROMPT_HASHES.includes(fingerprint(normalized)) ? '' : raw
 }
 
-/** Replace untouched old built-in catalogues (including the partial-merge artifact), leaving custom JSON intact. */
-export function migrateLegacyGroupsJson(raw, known = LEGACY_GROUPS_JSON_HASHES) {
+/** @returns {string} '' when the saved scene catalogue is an untouched factory default. */
+export function migrateLegacyGroupsJson(raw) {
   if (typeof raw !== 'string') return raw
   const normalized = raw.replace(/^\uFEFF/u, '').trim()
-  if (normalized === '' || normalized === DEFAULT_PROMPT_GROUPS_JSON) return raw
-  if (known.includes(fingerprint(normalized))) return DEFAULT_PROMPT_GROUPS_JSON
-  try {
-    if (isPartiallyMigratedBuiltin(JSON.parse(normalized))) return DEFAULT_PROMPT_GROUPS_JSON
-  } catch { /* malformed or custom JSON stays untouched */ }
-  return raw
+  if (normalized === '' || normalized === DEFAULT_PROMPT_GROUPS_JSON) return ''
+  return LEGACY_GROUPS_JSON_HASHES.includes(fingerprint(normalized)) ? '' : raw
 }

@@ -1,4 +1,4 @@
-import { createElement as h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isComposerUndoContext, isUndoOptimizationShortcut } from './undo-shortcut.js'
 import { resolveToolbarAction } from './toolbar-action.js'
 import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
@@ -60,7 +60,8 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const ready = config.status === 'ready' && config.value !== undefined && typeof inputActions?.setDraft === 'function'
   const writable = config.status === 'ready' && config.writable === true
   const loading = state.status === 'loading'
-  const groups = parsePromptGroups(config.status === 'ready' ? config.value?.groupsJson : undefined)
+  const groupsJson = config.status === 'ready' ? config.value?.groupsJson : undefined
+  const groups = useMemo(() => parsePromptGroups(groupsJson), [groupsJson])
   const configuredGroupId = config.status === 'ready' && typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId)
   const smartSelected = isSmartGroupId(selectedGroup.id)
@@ -318,9 +319,11 @@ function newGroupId() {
 
 /** Manage editable prompt groups; every save writes the accepted JSON string setting. */
 export function PromptGroupsManager({ controller, form, config, writable }) {
-  const initialGroups = parsePromptGroups(config.value?.groupsJson ?? '')
-  const initialSelectedId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
-  const initialGroup = initialGroups.find(group => group.id === initialSelectedId) ?? initialGroups[0]
+  const groupsJson = config.value?.groupsJson ?? ''
+  const groups = useMemo(() => parsePromptGroups(groupsJson), [groupsJson])
+  const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
+  const selectedGroup = resolveSelectedGroup(groups, selectedGroupId)
+  const initialGroup = groups.find(group => group.id === selectedGroupId) ?? groups[0]
   const [editingId, setEditingId] = useState(initialGroup.id)
   const [creating, setCreating] = useState(false)
   const [label, setLabel] = useState(initialGroup.label)
@@ -331,10 +334,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const [busy, setBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [localFeedback, setLocalFeedback] = useState(null)
-  const groups = parsePromptGroups(config.value?.groupsJson ?? '')
-  const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
-  const selectedGroup = resolveSelectedGroup(groups, selectedGroupId)
-  const groupsJson = config.value?.groupsJson ?? ''
 
   // Follow accepted Host changes when the user has no unsaved local edits.
   useEffect(() => {
@@ -493,16 +492,16 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     }
     setBusy(true)
     setLocalFeedback(null)
-    const defaults = getBuiltinPromptGroups()
     try {
-      const accepted = await form.set('groupsJson', serializePromptGroups(defaults))
+      // An empty setting means "not customized", so future built-in upgrades apply.
+      const accepted = await form.set('groupsJson', '')
       if (!accepted) {
         setLocalFeedback({ tone: 'error', text: '恢复内置场景失败：配置被拒绝或版本已变化，请重试。' })
         return
       }
       let selectionOk = true
       try { await controller.setGroup(DEFAULT_SELECTED_GROUP_ID) } catch { selectionOk = false }
-      const firstDefault = defaults[0]
+      const firstDefault = getBuiltinPromptGroups()[0]
       applyGroup(firstDefault)
       setCreating(false)
       setDirty(false)
@@ -583,7 +582,10 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
 export function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot(form)
   const ready = config.status === 'ready' && config.value !== undefined
-  const acceptedPrompt = ready ? normalizeSystemPrompt(config.value.systemPrompt) : DEFAULT_SYSTEM_PROMPT
+  // An empty setting means "not customized": the built-in default is in effect and follows plugin upgrades.
+  const stored = ready ? normalizeSystemPrompt(config.value.systemPrompt) : ''
+  const customized = stored !== ''
+  const acceptedPrompt = stored === '' ? DEFAULT_SYSTEM_PROMPT : stored
   const acceptedAuto = ready && config.value.optimizeBeforeSend === true
   const writable = ready && config.writable === true
   const [draft, setDraft] = useState(acceptedPrompt)
@@ -600,11 +602,10 @@ export function PromptOptimizerSettings({ controller, form }) {
   }, [acceptedPrompt, dirtyState])
 
   const normalized = normalizeSystemPrompt(draft)
-  const invalid = normalized === ''
   const tooLong = normalized.length > MAX_SYSTEM_PROMPT_CHARS
   const changed = normalized !== acceptedPrompt
-  const canSave = writable && !saving && !invalid && !tooLong && changed
-  const canReset = writable && !saving && (acceptedPrompt !== DEFAULT_SYSTEM_PROMPT || normalized !== DEFAULT_SYSTEM_PROMPT)
+  const canSave = writable && !saving && !tooLong && changed
+  const canReset = writable && !saving && (customized || normalized !== DEFAULT_SYSTEM_PROMPT)
 
   const handleDraft = useCallback((event) => {
     const next = event.target.value
@@ -617,16 +618,22 @@ export function PromptOptimizerSettings({ controller, form }) {
     if (!canSave) return
     setSaving(true)
     setFeedback(null)
+    // Saving text identical to the built-in default stores "not customized" instead.
+    const value = normalized === DEFAULT_SYSTEM_PROMPT ? '' : normalized
+    const nextAccepted = value === '' ? DEFAULT_SYSTEM_PROMPT : value
     try {
-      const accepted = await form.set('systemPrompt', normalized)
+      const accepted = await form.set('systemPrompt', value)
       if (!accepted) {
         setFeedback({ tone: 'error', text: '保存失败：配置被拒绝或版本已变化，请检查草稿后重试。' })
         return
       }
-      setDraft(normalized)
+      setDraft(nextAccepted)
       setDirtyState(false)
-      acceptedRef.current = normalized
-      setFeedback({ tone: 'success', text: '已保存通用标准，后续优化将使用新配置。' })
+      acceptedRef.current = nextAccepted
+      setFeedback({
+        tone: 'success',
+        text: value === '' ? '已恢复内置默认通用标准，后续会随插件升级自动更新。' : '已保存通用标准，后续优化将使用新配置。',
+      })
     } catch (error) {
       setFeedback({ tone: 'error', text: `保存失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
@@ -639,7 +646,7 @@ export function PromptOptimizerSettings({ controller, form }) {
     setSaving(true)
     setFeedback(null)
     try {
-      const accepted = await form.set('systemPrompt', DEFAULT_SYSTEM_PROMPT)
+      const accepted = await form.set('systemPrompt', '')
       if (!accepted) {
         setFeedback({ tone: 'error', text: '恢复默认失败：配置被拒绝或版本已变化，请重试。' })
         return
@@ -647,7 +654,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       setDraft(DEFAULT_SYSTEM_PROMPT)
       setDirtyState(false)
       acceptedRef.current = DEFAULT_SYSTEM_PROMPT
-      setFeedback({ tone: 'success', text: '已恢复默认通用标准。' })
+      setFeedback({ tone: 'success', text: '已恢复内置默认通用标准，后续会随插件升级自动更新。' })
     } catch (error) {
       setFeedback({ tone: 'error', text: `恢复默认失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
@@ -701,9 +708,10 @@ export function PromptOptimizerSettings({ controller, form }) {
           <span className="dsh-po-settings-count">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
         </label>
         <p>这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。</p>
-        <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={invalid || tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
+        <p>{customized ? '当前使用你保存的自定义内容，插件升级不会改动它。' : '当前使用内置默认内容，插件升级时会自动更新；保存与内置默认完全相同的文本也会回到这一状态。'}</p>
+        <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
         <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。</p>
-        {invalid ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。</p> : null}
+        {normalized === '' ? <p className="dsh-po-settings-feedback is-info">保存后将使用内置默认通用标准。</p> : null}
         {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
       </div>
       <div className="dsh-po-settings-actions">

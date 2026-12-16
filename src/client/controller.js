@@ -11,21 +11,6 @@ function asMessage(error) {
   return message === '' ? '优化失败，原文未改动。' : message
 }
 
-function ptaskFromResponse(response) {
-  const source = response?.ptask
-  if (source === null || typeof source !== 'object' || source.installed !== true) return undefined
-  const tasks = Array.isArray(source.tasks) ? source.tasks
-    .filter(task => task !== null && typeof task === 'object'
-      && typeof task.id === 'string' && task.id.trim() !== '')
-    .slice(0, 5)
-    .map(task => ({
-      id: task.id.trim(),
-      title: typeof task.title === 'string' ? task.title.trim() : '',
-      status: typeof task.status === 'string' ? task.status : '',
-    })) : []
-  return { installed: true, used: source.used === true && tasks.length > 0, tasks }
-}
-
 /**
  * Owns everything that must stay consistent across the toolbar and submit
  * wrapper: per-session states, cancellation, refill and undo, scene selection, accepted
@@ -179,7 +164,7 @@ export class PromptOptimizerController {
       && prior.optimized === original && prior.groupId === group.id) return
     if (mode === 'manual') this.autoResume.delete(sessionId)
     else if (typeof resume === 'function') this.autoResume.set(sessionId, resume)
-    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === 'auto' ? this.autoResume.get(sessionId) ?? resume : undefined, groupId: group.id, groupLabel: group.label }
+    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === 'auto' ? this.autoResume.get(sessionId) ?? resume : undefined, groupId: group.id }
     this.ops.set(sessionId, op)
     this.setState(sessionId, { status: 'loading', mode, original })
     let response
@@ -189,32 +174,26 @@ export class PromptOptimizerController {
       if (this.ops.get(sessionId) !== op) return
       this.ops.delete(sessionId)
       if (op.abort.signal.aborted || error?.name === 'AbortError') return
-      this.setState(sessionId, {
-        status: 'error', mode, original,
-        code: typeof error?.code === 'string' ? error.code : 'OPTIMIZE_FAILED',
-        message: asMessage(error),
-      })
+      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
       return
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
     const optimized = typeof response === 'string' ? response : response?.optimizedText
-    const groupLabel = typeof response?.group?.label === 'string' && response.group.label !== '' ? response.group.label : op.groupLabel
     const groupId = typeof response?.group?.id === 'string' && response.group.id !== '' ? response.group.id : op.groupId
-    const ptask = ptaskFromResponse(response)
     if (typeof optimized !== 'string' || optimized.trim() === '') {
       this.ops.delete(sessionId)
-      this.setState(sessionId, { status: 'error', mode, original, code: 'EMPTY_RESPONSE', message: '模型未返回结果，原文未改动。' })
+      this.setState(sessionId, { status: 'error', mode, original, message: '模型未返回结果，原文未改动。' })
       return
     }
     const live = this.readDraft(sessionId, op.actions)
     if (live === null) {
       this.ops.delete(sessionId)
-      this.setState(sessionId, { status: 'error', mode, original, code: 'APPLY_FAILED', message: '无法定位输入框，原文未改动。' })
+      this.setState(sessionId, { status: 'error', mode, original, message: '无法定位输入框，原文未改动。' })
       return
     }
     if (live !== original || !this.shellAllowsTextRefill(sessionId)) {
       this.ops.delete(sessionId)
-      this.setState(sessionId, { status: 'error', mode, original, code: 'STALE', message: '内容已变化，未应用本次结果。' })
+      this.setState(sessionId, { status: 'error', mode, original, message: '内容已变化，未应用本次结果。' })
       return
     }
     const changed = optimized !== original
@@ -223,12 +202,12 @@ export class PromptOptimizerController {
         if (!this.writeDraft(sessionId, optimized, op.actions)) throw new Error('no writable draft')
       } catch {
         this.ops.delete(sessionId)
-        this.setState(sessionId, { status: 'error', mode, original, code: 'APPLY_FAILED', message: '无法回填结果，原文未改动。' })
+        this.setState(sessionId, { status: 'error', mode, original, message: '无法回填结果，原文未改动。' })
         return
       }
     }
     this.ops.delete(sessionId)
-    const baseState = { mode, original, optimized, changed, groupId, groupLabel, ...(ptask === undefined ? {} : { ptask }) }
+    const baseState = { mode, original, optimized, changed, groupId }
     // 自动优化 is one option: once an automatic submit was intercepted, success sends the optimized text.
     const shouldAutoSend = mode === 'auto' && typeof op.resume === 'function'
     if (shouldAutoSend) {
@@ -239,7 +218,7 @@ export class PromptOptimizerController {
         return
       } catch {
         this.autoResume.delete(sessionId)
-        this.setState(sessionId, { ...baseState, status: 'success', sendDeferred: true })
+        this.setState(sessionId, { ...baseState, status: 'success' })
         return
       }
     }
