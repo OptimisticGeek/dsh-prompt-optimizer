@@ -174,6 +174,9 @@ function getBuiltinPromptGroups() {
 function normalizeSystemPrompt(raw) {
   return String(raw ?? "").replace(/^\uFEFF/u, "").trim();
 }
+function resolveSystemPrompt(raw) {
+  return normalizeSystemPrompt(raw) || DEFAULT_SYSTEM_PROMPT;
+}
 function normalizeConditionList(value, maxChars) {
   const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(/\r?\n/u) : [];
   const result = [];
@@ -226,6 +229,30 @@ function findPromptGroup(groupsOrRaw, preferredId) {
 function resolveSelectedGroup(groups, selectedGroupId) {
   if (isSmartGroupId(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
   return findPromptGroup(groups, selectedGroupId);
+}
+function buildOptimizationSystemPrompt({ basePrompt, groups, groupId } = {}) {
+  const base = resolveSystemPrompt(basePrompt);
+  const list = Array.isArray(groups) ? groups : parsePromptGroups(groups);
+  const concreteScene = typeof groupId === "string" && groupId !== "" && !isSmartGroupId(groupId);
+  const picked = concreteScene ? findPromptGroup(list, groupId) : void 0;
+  const focused = concreteScene ? picked === void 0 ? [] : [picked] : list;
+  const scenes = focused.map((group) => {
+    const body = String(group.prompt ?? "").replace(/\r\n?/g, "\n").split("\n").map((line) => `> ${line}`).join("\n");
+    if (concreteScene) return `### ${group.label}
+${body}`;
+    const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS);
+    const legacy = triggers.length === 0 ? String(group.description ?? "").trim() : "";
+    const triggerLines = triggers.length > 0 ? triggers : legacy === "" ? [] : [legacy];
+    const conditionLines2 = [];
+    if (triggerLines.length > 0) conditionLines2.push("触发条件：", ...triggerLines.map((line) => `- ${line}`));
+    return `### ${group.label}
+${conditionLines2.length > 0 ? conditionLines2.join("\n") + "\n" : ""}${body}`;
+  }).join("\n\n");
+  return scenes === "" ? base : `${base}
+
+## 场景侧重点
+
+${scenes}`;
 }
 
 // src/client/api.js
@@ -741,12 +768,110 @@ function takeOverComposerCard({ card, anchor, root }) {
   };
 }
 
+// src/client/smart-prompt-preview.js
+function buildSmartPromptPreview({ systemPrompt = "", groupsJson = "" } = {}) {
+  const basePrompt = resolveSystemPrompt(systemPrompt);
+  const groups = parsePromptGroups(groupsJson);
+  const text2 = buildOptimizationSystemPrompt({ basePrompt, groups, groupId: void 0 });
+  return {
+    text: text2,
+    total: text2.length,
+    base: basePrompt.length,
+    scenes: text2.length - basePrompt.length,
+    sceneCount: groups.length
+  };
+}
+function parseReadablePrompt(text2) {
+  return parseLines(String(text2 ?? "").replace(/\r\n?/gu, "\n").split("\n"));
+}
+function parseLines(lines) {
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trim() === "") {
+      i += 1;
+      continue;
+    }
+    const heading = line.match(/^(#{2,3})\s+(.*)$/u);
+    if (heading) {
+      blocks.push({ type: "heading", level: heading[1].length, text: heading[2] });
+      i += 1;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      const inner = [];
+      while (i < lines.length && lines[i].startsWith(">")) {
+        inner.push(lines[i].replace(/^> ?/u, ""));
+        i += 1;
+      }
+      blocks.push({ type: "quote", blocks: parseLines(inner) });
+      continue;
+    }
+    if (/^- /u.test(line)) {
+      const items = [];
+      while (i < lines.length && /^- /u.test(lines[i])) {
+        items.push(lines[i].slice(2));
+        i += 1;
+      }
+      blocks.push({ type: "list", ordered: false, items });
+      continue;
+    }
+    if (/^\d+\.\s+/u.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s+/u.test(lines[i])) {
+        items.push(lines[i].replace(/^\d+\.\s+/u, ""));
+        i += 1;
+      }
+      blocks.push({ type: "list", ordered: true, items });
+      continue;
+    }
+    const paragraph = [];
+    while (i < lines.length && lines[i].trim() !== "" && !/^(#{2,3}\s|>|- |\d+\.\s)/u.test(lines[i])) {
+      paragraph.push(lines[i]);
+      i += 1;
+    }
+    blocks.push({ type: "paragraph", text: paragraph.join("\n") });
+  }
+  return blocks;
+}
+
 // src/client/components.jsx
 function SparklesIcon({ size = 14 }) {
   return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M11 3l1.65 4.85L17.5 9.5l-4.85 1.65L11 16l-1.65-4.85L4.5 9.5l4.85-1.65L11 3Z" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M18.5 14.5l.85 2.15L21.5 17.5l-2.15.85-.85 2.15-.85-2.15L15.5 17.5l2.15-.85.85-2.15Z" }));
 }
 function UndoIcon({ size = 13 }) {
   return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.9", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M9 7L4.5 11.5 9 16" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M5 11.5h8.5a5 5 0 010 10H11", transform: "translate(0 -3)" }));
+}
+function AutoModeIcon({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M13.5 2.5 5 13h6l-1 8.5L19 10h-6.2l.7-7.5Z" }));
+}
+function ScenesIcon({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "m12 3 9 5-9 5-9-5 9-5Z" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "m3 12 9 5 9-5" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "m3 16 9 5 9-5" }));
+}
+function StandardIcon({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M4 6h7M15 6h5M4 12h3M11 12h9M4 18h9M17 18h3" }), /* @__PURE__ */ (0, import_react.createElement)("circle", { cx: "13", cy: "6", r: "2" }), /* @__PURE__ */ (0, import_react.createElement)("circle", { cx: "9", cy: "12", r: "2" }), /* @__PURE__ */ (0, import_react.createElement)("circle", { cx: "15", cy: "18", r: "2" }));
+}
+function PreviewIcon({ size = 16 }) {
+  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M7 3.5h7l4 4V20H7z" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M14 3.5V8h4" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M10 12h5M10 15.5h5" }));
+}
+function ReadablePromptBlock({ block, inQuote = false }) {
+  if (block.type === "heading") {
+    if (inQuote) return /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-readable-heading is-quoted" }, block.text);
+    return block.level === 2 ? /* @__PURE__ */ (0, import_react.createElement)("h5", { className: "dsh-po-readable-heading" }, block.text) : /* @__PURE__ */ (0, import_react.createElement)("h6", { className: "dsh-po-readable-heading is-scene" }, block.text);
+  }
+  if (block.type === "quote") {
+    return /* @__PURE__ */ (0, import_react.createElement)("blockquote", { className: "dsh-po-readable-quote" }, block.blocks.map((child, index) => /* @__PURE__ */ (0, import_react.createElement)(ReadablePromptBlock, { key: index, block: child, inQuote: true })));
+  }
+  if (block.type === "list") {
+    const items = block.items.map((item, index) => /* @__PURE__ */ (0, import_react.createElement)("li", { key: index }, item));
+    return block.ordered ? /* @__PURE__ */ (0, import_react.createElement)("ol", { className: "dsh-po-readable-list is-ordered" }, items) : /* @__PURE__ */ (0, import_react.createElement)("ul", { className: "dsh-po-readable-list" }, items);
+  }
+  return /* @__PURE__ */ (0, import_react.createElement)("p", { className: `dsh-po-readable-p${block.text === "触发条件：" ? " is-label" : ""}` }, block.text);
+}
+function ReadablePrompt({ text: text2 }) {
+  const blocks = (0, import_react.useMemo)(() => parseReadablePrompt(text2), [text2]);
+  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-readable" }, blocks.map((block, index) => /* @__PURE__ */ (0, import_react.createElement)(ReadablePromptBlock, { key: index, block })));
 }
 function Spinner() {
   return /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-spinner", "aria-hidden": "true" });
@@ -1015,6 +1140,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const [triggers, setTriggers] = (0, import_react.useState)((initialGroup.triggers ?? []).join("\n"));
   const [prompt, setPrompt] = (0, import_react.useState)(initialGroup.prompt);
   const [dirty, setDirty] = (0, import_react.useState)(false);
+  const [editorOpen, setEditorOpen] = (0, import_react.useState)(false);
   const [busy, setBusy] = (0, import_react.useState)(false);
   const [confirmReset, setConfirmReset] = (0, import_react.useState)(false);
   const [localFeedback, setLocalFeedback] = (0, import_react.useState)(null);
@@ -1039,6 +1165,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const startCreate = (0, import_react.useCallback)(() => {
     if (busy || !writable || groups.length >= MAX_PROMPT_GROUPS) return;
     setCreating(true);
+    setEditorOpen(true);
     setEditingId("");
     setLabel("");
     setDescription("");
@@ -1054,6 +1181,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     const next = groups.find((group) => group.id === id) ?? groups[0];
     if (next === void 0) return;
     setCreating(false);
+    setEditorOpen(true);
     applyGroup(next);
     setDirty(false);
     setConfirmReset(false);
@@ -1080,6 +1208,25 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const changedFromActive = creating || activeGroup === void 0 || trimmedLabel !== activeGroup.label || trimmedPrompt !== activeGroup.prompt || trimmedDescription !== (activeGroup.description ?? "") || triggerLines.join("\n") !== (activeGroup.triggers ?? []).join("\n");
   const canSaveGroup = writable && !busy && !labelEmpty && !labelTooLong && !promptEmpty && !promptTooLong && !descriptionTooLong && !triggersTooLong && !duplicateLabel && changedFromActive;
   const builtinIds = new Set(DEFAULT_PROMPT_GROUPS.map((group) => group.id));
+  const handleOpenGroup = (group) => {
+    if (busy) return;
+    setCreating(false);
+    applyGroup(group);
+    setDirty(false);
+    setConfirmReset(false);
+    setLocalFeedback(null);
+    setEditorOpen(true);
+  };
+  const handleCloseEditor = () => {
+    if (busy) return;
+    const fallback = creating ? groups.find((group) => group.id === editingId) ?? groups[0] : activeGroup;
+    if (fallback !== void 0) applyGroup(fallback);
+    setCreating(false);
+    setDirty(false);
+    setConfirmReset(false);
+    setLocalFeedback(null);
+    setEditorOpen(false);
+  };
   const handleSaveGroup = (0, import_react.useCallback)(async () => {
     if (!canSaveGroup || busy) return;
     setBusy(true);
@@ -1197,21 +1344,34 @@ function PromptGroupsManager({ controller, form, config, writable }) {
       setBusy(false);
     }
   }, [busy, confirmReset, controller, form, writable]);
-  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "prompt-groups" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "场景 ", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, groups.length, " / ", MAX_PROMPT_GROUPS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "每个场景分开保存触发条件、简短摘要和领域侧重点。输入框默认「智能场景」：优化器先按各场景的触发条件选最匹配的一个，再只用它的侧重点；主动指定一个场景后，只带该场景的侧重点，不再发送路由条件。全程只发送一次优化请求。当前场景：", isSmartGroupId(selectedGroup.id) ? "智能场景" : `指定「${selectedGroup.label}」`, "。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: startCreate, disabled: !writable || busy || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, "＋ 新建场景")), /* @__PURE__ */ (0, import_react.createElement)("ul", { className: "dsh-po-scene-guide", "aria-label": "各场景触发条件" }, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("li", { key: group.id }, /* @__PURE__ */ (0, import_react.createElement)("strong", null, group.label), group.description ? `：${group.description}` : "", /* @__PURE__ */ (0, import_react.createElement)("span", null, " 触发：", (group.triggers ?? []).length > 0 ? (group.triggers ?? []).join("；") : "未填写", "。")))), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-manager" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "编辑场景")), /* @__PURE__ */ (0, import_react.createElement)("select", { id: "dsh-po-group-manager", className: "dsh-po-settings-select", value: creating ? "__new__" : editingId, onChange: handleSelect, disabled: busy || !writable }, creating ? /* @__PURE__ */ (0, import_react.createElement)("option", { value: "__new__" }, "新场景（未保存）") : null, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("option", { key: group.id, value: group.id }, group.label, group.id === selectedGroup.id ? "（当前）" : "", builtinIds.has(group.id) ? "" : " · 自定义"))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-grid" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-label" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景名称"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-label", className: "dsh-po-settings-input", value: label, onChange: markEdited(setLabel), disabled: busy || !writable, placeholder: "例如：学术写作", "aria-invalid": labelTooLong || duplicateLabel ? "true" : "false", "data-dsh-po-field": "groupLabel" })), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-description" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "界面摘要（可选）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, description.length, " / ", MAX_GROUP_DESCRIPTION_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-description", className: "dsh-po-settings-input", value: description, onChange: markEdited(setDescription), disabled: busy || !writable, placeholder: "用一句话说明这个场景管什么", "aria-invalid": descriptionTooLong ? "true" : "false", "data-dsh-po-field": "groupDescription" }))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-triggers" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "触发条件（每行一条，满足任一条考虑选它）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, conditionLength(triggerLines), " / ", MAX_GROUP_TRIGGERS_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-triggers", className: "dsh-po-settings-textarea is-compact", value: triggers, onChange: markEdited(setTriggers), disabled: busy || !writable, rows: 3, placeholder: "用户提出什么请求、主要成品是什么", "aria-invalid": triggersTooLong ? "true" : "false", "data-dsh-po-field": "groupTriggers" })), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景提示词"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-prompt", className: "dsh-po-settings-textarea is-compact", value: prompt, onChange: markEdited(setPrompt), disabled: busy || !writable, spellCheck: false, placeholder: "描述该场景关注的信息、输出标准与不要过度扩写的边界", "aria-invalid": promptTooLong ? "true" : "false", "data-dsh-po-field": "groupPrompt" }), labelTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景名称不能超过 ", MAX_GROUP_LABEL_CHARS, " 个字符。") : null, duplicateLabel ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "已有同名场景，请换一个名称。") : null, descriptionTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "界面摘要不能超过 ", MAX_GROUP_DESCRIPTION_CHARS, " 个字符。") : null, triggersTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "触发条件合计不能超过 ", MAX_GROUP_TRIGGERS_CHARS, " 个字符。") : null, promptTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景提示词不能超过 ", MAX_GROUP_PROMPT_CHARS, " 个字符。") : null, !creating && groups.length <= 1 ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-placeholder" }, "至少保留一个场景。") : null, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, creating ? "正在新建场景（未保存）" : changedFromActive ? "有未保存的场景更改" : "场景已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, creating ? /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
-    const fallback = groups.find((group) => group.id === editingId) ?? groups[0];
-    if (fallback) {
-      applyGroup(fallback);
-      setCreating(false);
-      setDirty(false);
-      setLocalFeedback(null);
-    }
-  }, disabled: busy, "data-dsh-po-action": "cancel-new-group" }, "取消新建") : /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-danger", onClick: () => {
+  const sceneEditing = creating || changedFromActive;
+  return /* @__PURE__ */ (0, import_react.createElement)("section", { className: "dsh-po-scenes", "data-dsh-po-section": "prompt-groups", "aria-labelledby": "dsh-po-scenes-title" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card dsh-po-scenes-overview" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-head" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-section-icon", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)(ScenesIcon, null)), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-copy" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-title-line" }, /* @__PURE__ */ (0, import_react.createElement)("h4", { className: "dsh-po-section-title", id: "dsh-po-scenes-title" }, "场景"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count dsh-po-count-pill" }, groups.length, " / ", MAX_PROMPT_GROUPS)), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-section-desc", "data-dsh-po-desc": "scenes" }, "每个场景是一种改写视角，默认由「智能场景」自动选用，点击即可编辑。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-accent", onClick: startCreate, disabled: !writable || busy || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, "＋ 新建场景")), /* @__PURE__ */ (0, import_react.createElement)("ul", { className: "dsh-po-scene-guide", "aria-label": "场景列表，点击可编辑" }, groups.map((group) => {
+    const isCurrentScene = !isSmartGroupId(selectedGroup.id) && group.id === selectedGroup.id;
+    const isEditingScene = editorOpen && group.id === editingId;
+    return /* @__PURE__ */ (0, import_react.createElement)("li", { key: group.id, className: "dsh-po-scene-entry" }, /* @__PURE__ */ (0, import_react.createElement)(
+      "button",
+      {
+        type: "button",
+        className: `dsh-po-scene-card${isCurrentScene ? " is-current" : ""}${isEditingScene ? " is-editing" : ""}`,
+        onClick: () => {
+          handleOpenGroup(group);
+        },
+        disabled: busy,
+        "aria-expanded": isEditingScene,
+        "aria-controls": isEditingScene ? "dsh-po-scene-editor" : void 0,
+        "data-dsh-po-action": "edit-group",
+        "data-dsh-po-group": group.id
+      },
+      /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-scene-card-label" }, /* @__PURE__ */ (0, import_react.createElement)("strong", null, group.label), isCurrentScene ? /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-scene-card-flag" }, "当前") : null),
+      /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-scene-card-desc" }, group.description || "未填写界面摘要。")
+    ));
+  }))), editorOpen ? /* @__PURE__ */ (0, import_react.createElement)("div", { id: "dsh-po-scene-editor", className: "dsh-po-settings-card dsh-po-scene-editor" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-picker" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-editor-head" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-manager" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "编辑场景")), creating ? null : /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-small", onClick: handleCloseEditor, disabled: busy, title: changedFromActive ? "放弃未保存的草稿并收起编辑区" : "收起编辑区", "data-dsh-po-action": "close-group" }, changedFromActive ? "取消编辑" : "收起编辑")), /* @__PURE__ */ (0, import_react.createElement)("select", { id: "dsh-po-group-manager", className: "dsh-po-settings-select", value: creating ? "__new__" : editingId, onChange: handleSelect, disabled: busy || !writable }, creating ? /* @__PURE__ */ (0, import_react.createElement)("option", { value: "__new__" }, "新场景（未保存）") : null, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("option", { key: group.id, value: group.id }, group.label, group.id === selectedGroup.id ? "（当前）" : "", builtinIds.has(group.id) ? "" : " · 自定义")))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-form" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-grid" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-label" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景名称"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-label", className: "dsh-po-settings-input", value: label, onChange: markEdited(setLabel), disabled: busy || !writable, placeholder: "例如：学术写作", "aria-invalid": labelTooLong || duplicateLabel ? "true" : "false", "data-dsh-po-field": "groupLabel" })), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-description" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "界面摘要（可选）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, description.length, " / ", MAX_GROUP_DESCRIPTION_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-description", className: "dsh-po-settings-input", value: description, onChange: markEdited(setDescription), disabled: busy || !writable, placeholder: "用一句话说明这个场景管什么", "aria-invalid": descriptionTooLong ? "true" : "false", "data-dsh-po-field": "groupDescription" }))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-triggers" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "触发条件（每行一条，满足任一条考虑选它）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, conditionLength(triggerLines), " / ", MAX_GROUP_TRIGGERS_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-triggers", className: "dsh-po-settings-textarea is-triggers", value: triggers, onChange: markEdited(setTriggers), disabled: busy || !writable, rows: 3, placeholder: "用户提出什么请求、主要成品是什么", "aria-invalid": triggersTooLong ? "true" : "false", "data-dsh-po-field": "groupTriggers" })), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景提示词"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-prompt", className: "dsh-po-settings-textarea is-compact", value: prompt, onChange: markEdited(setPrompt), disabled: busy || !writable, spellCheck: false, placeholder: "描述该场景关注的信息、输出标准与不要过度扩写的边界", "aria-invalid": promptTooLong ? "true" : "false", "data-dsh-po-field": "groupPrompt" })), labelTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景名称不能超过 ", MAX_GROUP_LABEL_CHARS, " 个字符。") : null, duplicateLabel ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "已有同名场景，请换一个名称。") : null, descriptionTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "界面摘要不能超过 ", MAX_GROUP_DESCRIPTION_CHARS, " 个字符。") : null, triggersTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "触发条件合计不能超过 ", MAX_GROUP_TRIGGERS_CHARS, " 个字符。") : null, promptTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景提示词不能超过 ", MAX_GROUP_PROMPT_CHARS, " 个字符。") : null, !creating && groups.length <= 1 ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-placeholder" }, "至少保留一个场景。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: `dsh-po-settings-dirty${sceneEditing ? " is-dirty" : ""}` }, creating ? "正在新建场景（未保存）" : changedFromActive ? "有未保存的场景更改" : "场景已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, creating ? /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: handleCloseEditor, disabled: busy, "data-dsh-po-action": "cancel-new-group" }, "取消新建") : /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-danger", onClick: () => {
     void handleDeleteGroup();
   }, disabled: !writable || busy || groups.length <= 1, "data-dsh-po-action": "delete-group" }, "删除场景"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: `dsh-po-settings-btn${confirmReset ? " is-danger" : ""}`, onClick: () => {
     void handleRestoreGroups();
   }, disabled: !writable || busy, "data-dsh-po-action": "restore-groups" }, confirmReset ? "确认恢复内置" : "恢复内置场景"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-primary", onClick: () => {
     void handleSaveGroup();
-  }, disabled: !canSaveGroup, "aria-busy": busy ? "true" : "false", "data-dsh-po-action": "save-group" }, busy ? "保存中…" : creating ? "创建场景" : "保存场景")), localFeedback !== null ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: localFeedback.tone === "error" ? "alert" : "status", className: `dsh-po-settings-feedback is-${localFeedback.tone}`, "data-dsh-po-group-feedback": localFeedback.tone }, localFeedback.text) : null));
+  }, disabled: !canSaveGroup, "aria-busy": busy ? "true" : "false", "data-dsh-po-action": "save-group" }, busy ? "保存中…" : creating ? "创建场景" : "保存场景")), localFeedback !== null ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: localFeedback.tone === "error" ? "alert" : "status", className: `dsh-po-settings-feedback is-${localFeedback.tone}`, "data-dsh-po-group-feedback": localFeedback.tone }, localFeedback.text) : null)) : null);
 }
 function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot(form);
@@ -1226,7 +1386,14 @@ function PromptOptimizerSettings({ controller, form }) {
   const [saving, setSaving] = (0, import_react.useState)(false);
   const [pendingAuto, setPendingAuto] = (0, import_react.useState)(false);
   const [feedback, setFeedback] = (0, import_react.useState)(null);
+  const [autoFeedback, setAutoFeedback] = (0, import_react.useState)(null);
+  const [standardOpen, setStandardOpen] = (0, import_react.useState)(false);
+  const [previewView, setPreviewView] = (0, import_react.useState)("readable");
   const acceptedRef = (0, import_react.useRef)(acceptedPrompt);
+  const smartPreview = (0, import_react.useMemo)(() => buildSmartPromptPreview({
+    systemPrompt: ready ? config.value.systemPrompt : "",
+    groupsJson: ready ? config.value.groupsJson : ""
+  }), [ready, config.value?.systemPrompt, config.value?.groupsJson]);
   (0, import_react.useEffect)(() => {
     const changed2 = acceptedRef.current !== acceptedPrompt;
     acceptedRef.current = acceptedPrompt;
@@ -1260,7 +1427,7 @@ function PromptOptimizerSettings({ controller, form }) {
       acceptedRef.current = nextAccepted;
       setFeedback({
         tone: "success",
-        text: value === "" ? "已恢复内置默认通用标准，后续会随插件升级自动更新。" : "已保存通用标准，后续优化将使用新配置。"
+        text: value === "" ? "已恢复内置默认基础提示词，后续会随插件升级自动更新。" : "已保存基础提示词，后续优化将使用新配置。"
       });
     } catch (error) {
       setFeedback({ tone: "error", text: `保存失败：${typeof error?.message === "string" ? error.message : "请检查与 DSH Host 的连接。"}` });
@@ -1281,22 +1448,29 @@ function PromptOptimizerSettings({ controller, form }) {
       setDraft(DEFAULT_SYSTEM_PROMPT);
       setDirtyState(false);
       acceptedRef.current = DEFAULT_SYSTEM_PROMPT;
-      setFeedback({ tone: "success", text: "已恢复内置默认通用标准，后续会随插件升级自动更新。" });
+      setFeedback({ tone: "success", text: "已恢复内置默认基础提示词，后续会随插件升级自动更新。" });
     } catch (error) {
       setFeedback({ tone: "error", text: `恢复默认失败：${typeof error?.message === "string" ? error.message : "请检查与 DSH Host 的连接。"}` });
     } finally {
       setSaving(false);
     }
   }, [canReset, form]);
+  const handleCloseStandard = (0, import_react.useCallback)(() => {
+    if (saving) return;
+    setDraft(acceptedPrompt);
+    setDirtyState(false);
+    setFeedback(null);
+    setStandardOpen(false);
+  }, [acceptedPrompt, saving]);
   const handleAuto = (0, import_react.useCallback)(async () => {
     if (pendingAuto || !writable) return;
     setPendingAuto(true);
-    setFeedback(null);
+    setAutoFeedback(null);
     try {
       await controller.setAuto(!acceptedAuto);
-      setFeedback({ tone: "success", text: acceptedAuto ? "已关闭自动优化：按 Enter 会直接发送原话，不再自动优化。" : "已开启自动优化：发送时先优化，并自动发送优化后的内容；手动点 ✦ 仍只回填。" });
+      setAutoFeedback({ tone: "success", text: acceptedAuto ? "已关闭自动优化：按 Enter 会直接发送原话，不再自动优化。" : "已开启自动优化：发送时先优化，并自动发送优化后的内容；手动点 ✦ 仍只回填。" });
     } catch (error) {
-      setFeedback({ tone: "error", text: typeof error?.message === "string" ? error.message : "自动优化开关保存失败。" });
+      setAutoFeedback({ tone: "error", text: typeof error?.message === "string" ? error.message : "自动优化开关保存失败。" });
     } finally {
       setPendingAuto(false);
     }
@@ -1307,17 +1481,231 @@ function PromptOptimizerSettings({ controller, form }) {
   if (!ready) {
     return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "无法读取提示词优化插件配置：请确认插件 Host 半边已启用，并刷新页面后重试。"));
   }
-  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("div", null, /* @__PURE__ */ (0, import_react.createElement)("h3", null, "提示词优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, "目标是按实际需要把话改写得更清楚、自然、好用，而不是更长、更结构化。原文清楚具体时尽量少改、保持简短；只有原文过于笼统或信息太少时，才补一两项真正影响结果的关键点；不编造事实、不新增范围、不套完整模板。场景和通用标准修改后点“保存”生效，下面的开关立即生效。")), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "behavior" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "自动优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, acceptedAuto ? "已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。" : "已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", role: "switch", "aria-checked": acceptedAuto, "aria-label": "自动优化", className: `dsh-po-auto dsh-po-settings-switch${acceptedAuto ? " is-on" : ""}`, onClick: () => {
+  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("header", { className: "dsh-po-settings-hero" }, /* @__PURE__ */ (0, import_react.createElement)("h3", null, "提示词优化"), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-lead" }, "把输入的话改得更清楚、自然，尽量保留原意。")), /* @__PURE__ */ (0, import_react.createElement)("section", { className: "dsh-po-settings-card dsh-po-behavior-card", "data-dsh-po-section": "behavior", "aria-labelledby": "dsh-po-behavior-title" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-behavior-row" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-section-icon", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)(AutoModeIcon, null)), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-behavior-copy" }, /* @__PURE__ */ (0, import_react.createElement)("h4", { className: "dsh-po-section-title", id: "dsh-po-behavior-title" }, "自动优化"), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-behavior-desc" }, acceptedAuto ? "已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。" : "已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", role: "switch", "aria-checked": acceptedAuto, "aria-label": "自动优化", className: `dsh-po-auto dsh-po-settings-switch${acceptedAuto ? " is-on" : ""}`, onClick: () => {
     void handleAuto();
-  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭")))), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "standard" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-system-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "通用提示词标准（所有场景共用）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。"), /* @__PURE__ */ (0, import_react.createElement)("p", null, customized ? "当前使用你保存的自定义内容，插件升级不会改动它。" : "当前使用内置默认内容，插件升级时会自动更新；保存与内置默认完全相同的文本也会回到这一状态。"), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help" }, "修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。"), normalized === "" ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-feedback is-info" }, "保存后将使用内置默认通用标准。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, changed ? "有未保存的通用标准更改" : "通用标准已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
+  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭"))), autoFeedback !== null ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: autoFeedback.tone === "error" ? "alert" : "status", className: `dsh-po-settings-feedback is-${autoFeedback.tone}`, "data-dsh-po-auto-feedback": autoFeedback.tone }, autoFeedback.text) : null), /* @__PURE__ */ (0, import_react.createElement)("section", { className: "dsh-po-settings-card dsh-po-standard-card", "data-dsh-po-section": "standard", "aria-labelledby": "dsh-po-standard-title" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-head" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-section-icon", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)(StandardIcon, null)), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-copy" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-title-line" }, /* @__PURE__ */ (0, import_react.createElement)("h4", { className: "dsh-po-section-title", id: "dsh-po-standard-title" }, /* @__PURE__ */ (0, import_react.createElement)("label", { htmlFor: standardOpen ? "dsh-po-system-prompt" : void 0 }, "基础提示词")), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count dsh-po-count-pill" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-section-desc", "data-dsh-po-desc": "standard" }, "所有场景都先按这份基础规则改写。"), /* @__PURE__ */ (0, import_react.createElement)("p", { className: `dsh-po-standard-status${customized ? " is-custom" : ""}` }, customized ? "已自定义，升级不会覆盖。" : "使用内置默认，随插件更新。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: `dsh-po-settings-btn is-small${standardOpen ? "" : " is-accent"}`, onClick: standardOpen ? handleCloseStandard : () => setStandardOpen(true), disabled: saving, title: !standardOpen ? "展开编辑基础提示词" : changed ? "放弃未保存的修改并收起" : "收起基础提示词编辑区", "data-dsh-po-action": "toggle-standard" }, standardOpen ? changed ? "取消修改" : "收起" : "展开编辑")), standardOpen ? /* @__PURE__ */ (0, import_react.createElement)(import_react.Fragment, null, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-standard-editor" }, /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help", className: "dsh-po-settings-help" }, "只影响后续优化，不会改动场景设置。"), normalized === "" ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-feedback is-info" }, "保存后将使用内置默认基础提示词。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "基础提示词不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: `dsh-po-settings-dirty${changed ? " is-dirty" : ""}` }, changed ? "有未保存的基础提示词更改" : "基础提示词已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
     void handleReset();
-  }, disabled: !canReset, title: "把通用提示词标准恢复为插件内置默认内容", "data-dsh-po-action": "reset-prompt" }, "恢复默认"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-primary", onClick: () => {
+  }, disabled: !canReset, title: "恢复插件内置的默认基础提示词", "data-dsh-po-action": "reset-prompt" }, "恢复默认"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-primary", onClick: () => {
     void handleSave();
-  }, disabled: !canSave, "aria-busy": saving ? "true" : "false", "data-dsh-po-action": "save-prompt" }, saving ? "保存中…" : "保存")), feedback !== null ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: feedback.tone === "error" ? "alert" : "status", className: `dsh-po-settings-feedback is-${feedback.tone}`, "data-dsh-po-feedback": feedback.tone }, feedback.text) : null));
+  }, disabled: !canSave, "aria-busy": saving ? "true" : "false", "data-dsh-po-action": "save-prompt" }, saving ? "保存中…" : "保存")), feedback !== null ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: feedback.tone === "error" ? "alert" : "status", className: `dsh-po-settings-feedback is-${feedback.tone}`, "data-dsh-po-feedback": feedback.tone }, feedback.text) : null)) : null), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("section", { className: "dsh-po-settings-card dsh-po-preview-card", "data-dsh-po-section": "smart-preview", "aria-labelledby": "dsh-po-preview-title" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-head" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-section-icon", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)(PreviewIcon, null)), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-copy" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-section-title-line" }, /* @__PURE__ */ (0, import_react.createElement)("h4", { className: "dsh-po-section-title", id: "dsh-po-preview-title" }, "「智能场景」融合提示词"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-preview-total", "data-dsh-po-preview-total": "" }, "总占用 ", smartPreview.total, " 字符")), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-section-desc" }, "基础提示词和所有场景合并后的最终内容，按已保存的设置计算。"), /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-preview-breakdown", "data-dsh-po-preview-breakdown": "" }, "基础 ", smartPreview.base, " 字符 + 场景部分 ", smartPreview.scenes, " 字符（", smartPreview.sceneCount, " 个场景）")), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-view-switch", role: "group", "aria-label": "提示词展示形式" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", "aria-pressed": previewView === "readable", onClick: () => setPreviewView("readable"), "data-dsh-po-preview-view": "readable" }, "可读文本"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", "aria-pressed": previewView === "raw", onClick: () => setPreviewView("raw"), "data-dsh-po-preview-view": "raw" }, "原始文本"))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-preview-body", role: "region", "aria-label": "智能场景最终生效提示词", tabIndex: 0, "data-dsh-po-preview-mode": previewView }, previewView === "readable" ? /* @__PURE__ */ (0, import_react.createElement)(ReadablePrompt, { text: smartPreview.text }) : /* @__PURE__ */ (0, import_react.createElement)("pre", { className: "dsh-po-preview-raw", "data-dsh-po-preview-raw": "" }, smartPreview.text))));
 }
 
 // src/client/styles.js
-var CSS = "/* All rules are scoped under dsh-po-* and consume DSH theme tokens with light/dark-safe fallbacks. */\n.dsh-po-toolbar{display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}\n.dsh-po-action,.dsh-po-auto{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease}.dsh-po-action:focus-visible,.dsh-po-auto:focus-visible,.dsh-po-group:focus-visible,.dsh-po-settings button:focus-visible,.dsh-po-settings textarea:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}\n@media (hover:hover){.dsh-po-action:not(:disabled):hover,.dsh-po-auto:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}}.dsh-po-action:disabled,.dsh-po-auto:disabled,.dsh-po-settings button:disabled{opacity:.45;cursor:not-allowed}.dsh-po-action svg,.dsh-po-auto svg{display:block;flex:none}\n.dsh-po-auto-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(127,127,127,.38));transition:background .16s ease}\n.dsh-po-auto-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .16s ease}\n.dsh-po-auto.is-on{color:var(--dsw-alias-label-primary,inherit)}\n.dsh-po-auto.is-on .dsh-po-auto-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}\n.dsh-po-auto.is-on .dsh-po-auto-thumb{transform:translateX(10px)}\n.dsh-po-toolbar-error{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border-radius:50%;background:var(--dsw-alias-state-error-primary,#dc2626);color:#fff;font-size:11px;font-weight:700;line-height:16px}\n.dsh-po-spinner{display:inline-block;flex:none;width:13px;height:13px;box-sizing:border-box;border:1.8px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dsh-po-spin .8s linear infinite;vertical-align:-2px}\n@keyframes dsh-po-spin{to{transform:rotate(360deg)}}\n@media (prefers-reduced-motion:reduce){.dsh-po-spinner{animation-duration:1.8s}.dsh-po-auto-track,.dsh-po-auto-thumb,.dsh-po-action,.dsh-po-auto{transition:none}}\n.dsh-po-settings-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 11px;border-radius:8px;border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-layer-1,transparent);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,opacity .15s ease}\n.dsh-po-settings-btn.is-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff}\n@media (hover:hover){.dsh-po-settings-btn:not(:disabled):not(.is-primary):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}.dsh-po-settings-btn.is-primary:not(:disabled):hover{filter:brightness(1.08)}}\n\n@media (hover:hover){}\n.dsh-po-settings{display:flex;flex-direction:column;gap:14px;width:100%;max-width:760px;color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:20px}\n.dsh-po-settings h3{margin:0;font-size:15px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}\n.dsh-po-settings p{margin:0;font-size:12.5px;line-height:19px;color:var(--dsw-alias-label-secondary,#6b7280)}\n.dsh-po-settings-card{display:flex;flex-direction:column;gap:8px;padding:12px;border:0.5px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24));border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.045))}\n.dsh-po-settings-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}\n.dsh-po-settings-row-text{display:flex;flex-direction:column;gap:2px;min-width:0}\n.dsh-po-settings-row-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary,inherit)}\n.dsh-po-settings-switch{flex:none;height:30px;border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));background:var(--dsw-alias-bg-base,transparent);padding:0 10px}\n.dsh-po-settings-label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary,inherit)}\n.dsh-po-settings-count{font-size:11.5px;font-weight:400;color:var(--dsw-alias-label-tertiary,#8b8f98);font-variant-numeric:tabular-nums}\n.dsh-po-settings-textarea{box-sizing:border-box;display:block;width:100%;min-height:280px;resize:vertical;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:var(--dsw-radius-md,10px);background:var(--dsw-alias-bg-base,#16161a);color:var(--dsw-alias-label-primary,inherit);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12.5px;line-height:1.65;outline:none;tab-size:2}\n.dsh-po-settings-textarea:focus{border-color:var(--dsw-alias-state-business-primary,#4d6bfe)}\n.dsh-po-settings-textarea:disabled{opacity:.65;cursor:not-allowed}\n.dsh-po-settings-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}\n.dsh-po-settings-buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.dsh-po-settings-dirty{font-size:12px;color:var(--dsw-alias-label-tertiary,#8b8f98)}\n.dsh-po-settings-feedback{flex:1 1 100%;min-height:0;font-size:12px;line-height:18px;overflow-wrap:anywhere}\n.dsh-po-settings-feedback.is-success{color:var(--dsw-alias-state-success-primary,#16a34a)}\n.dsh-po-settings-feedback.is-error{color:var(--dsw-alias-state-error-primary,#dc2626)}\n.dsh-po-settings-feedback.is-info{color:var(--dsw-alias-label-secondary,#6b7280)}\n.dsh-po-settings-placeholder{font-size:12.5px;color:var(--dsw-alias-label-secondary,#6b7280)}\n.dsh-po-action{width:28px;height:28px;padding:0;flex:none}\n.dsh-po-group{appearance:auto;-webkit-appearance:auto;box-sizing:border-box;flex:none;max-width:120px;height:28px;margin:0;padding:0 2px;border:0;border-radius:7px;background-color:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease;color-scheme:inherit}\n.dsh-po-group:disabled{opacity:.45;cursor:not-allowed}\n@media (hover:hover){.dsh-po-group:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}}\n.dsh-po-group option,.dsh-po-settings-select option{background-color:var(--dsw-alias-bg-base,#1f1f24);color:var(--dsw-alias-label-primary,#eee)}\n.dsh-po-settings-select{box-sizing:border-box;height:32px;min-width:0;padding:0 9px;border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:8px;background-color:var(--dsw-alias-bg-base,#16161a);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12.5px;line-height:20px;outline:none;cursor:pointer;color-scheme:inherit}\n.dsh-po-settings-select:focus-visible,.dsh-po-settings-input:focus-visible{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:1px}\n.dsh-po-settings-select:disabled,.dsh-po-settings-input:disabled{opacity:.6;cursor:not-allowed}\n.dsh-po-settings-input{box-sizing:border-box;display:block;width:100%;height:32px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:8px;background:var(--dsw-alias-bg-base,#16161a);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12.5px;line-height:20px;outline:none}\n.dsh-po-settings-input::placeholder,.dsh-po-settings-textarea::placeholder{color:var(--dsw-alias-label-tertiary,#8b8f98);opacity:.8}\n.dsh-po-settings-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:10px}\n.dsh-po-settings-field{display:flex;flex-direction:column;gap:5px;min-width:0}\n.dsh-po-settings-textarea.is-compact{min-height:150px;font-family:inherit;font-size:12.5px;line-height:1.65}\n.dsh-po-settings-row .dsh-po-settings-btn{flex:none}\n.dsh-po-settings-btn.is-danger{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 35%,transparent)}\n@media (hover:hover){.dsh-po-settings-btn.is-danger:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 10%,transparent)}}\n@media (max-width:640px){.dsh-po-settings-row{flex-wrap:wrap}.dsh-po-settings-grid{grid-template-columns:minmax(0,1fr)}}\n\n.dsh-po-toolbar-auto{padding:0 6px;flex:none}\n.dsh-po-scene-guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px;margin:8px 0 12px;padding:0;list-style:none;color:var(--dsw-alias-label-secondary,#6b7280);font-size:12px;line-height:1.5}\n.dsh-po-scene-guide strong{color:var(--dsw-alias-label-primary,#111827);font-weight:600}\n\n.dsh-po-action.is-retry{color:var(--dsw-alias-state-error-primary,#dc2626)}\n\n/* Automatic-send wait: the overlay lives inside [data-composer-card] and takes over its whole surface. */\n.dsh-po-lock-anchor{position:absolute;inset:0;height:auto;pointer-events:auto;z-index:30}\n.dsh-po-busy{position:absolute;inset:0;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;min-width:0;padding:18px 22px;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,#1c1c20);color:var(--dsw-alias-label-primary,inherit);cursor:progress;outline:none}\n.dsh-po-busy:focus-visible{box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary,#4d6bfe)}\n.dsh-po-busy-spinner{display:inline-block;flex:none;width:20px;height:20px;box-sizing:border-box;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 24%,transparent);border-top-color:var(--dsw-alias-state-business-primary,#4d6bfe);border-right-color:var(--dsw-alias-state-business-primary,#4d6bfe);border-radius:50%;color:var(--dsw-alias-state-business-primary,#4d6bfe);animation:dsh-po-spin .8s linear infinite}\n.dsh-po-busy-copy{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:18px}\n.dsh-po-busy-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);white-space:nowrap}\n.dsh-po-busy-meta{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-tertiary,#8b8f98);white-space:nowrap;font-variant-numeric:tabular-nums}\n.dsh-po-busy-dot{opacity:.65}\n.dsh-po-busy-cancel{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 14px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}\n.dsh-po-busy-cancel:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}\n.dsh-po-busy-cancel:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}\n.dsh-po-busy-cancel:disabled{opacity:.45;cursor:not-allowed}\n@media (max-width:560px){.dsh-po-busy{gap:8px 10px;padding:14px 16px;flex-wrap:wrap}.dsh-po-busy-copy{flex:1 1 170px}.dsh-po-busy-cancel{height:28px;padding:0 12px}}\n@media (prefers-reduced-motion:reduce){.dsh-po-busy-spinner{animation-duration:2.4s}.dsh-po-busy-cancel{transition:none}}\n";
+var CSS = `
+/* Toolbar and shared auto-optimize switch (composer surface stays untouched). */
+.dsh-po-toolbar{display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
+.dsh-po-action,.dsh-po-auto{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease}
+.dsh-po-action:focus-visible,.dsh-po-auto:focus-visible,.dsh-po-group:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+@media (hover:hover){
+.dsh-po-action:not(:disabled):hover,.dsh-po-auto:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
+}
+.dsh-po-action:disabled,.dsh-po-auto:disabled,.dsh-po-settings button:disabled{opacity:.45;cursor:not-allowed}
+.dsh-po-action svg,.dsh-po-auto svg{display:block;flex:none}
+.dsh-po-action{width:28px;height:28px;padding:0;flex:none}
+.dsh-po-action.is-retry{color:var(--dsw-alias-state-error-primary,#dc2626)}
+.dsh-po-auto-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(127,127,127,.38));transition:background .16s ease}
+.dsh-po-auto-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .16s ease}
+.dsh-po-auto.is-on{color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-auto.is-on .dsh-po-auto-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-auto.is-on .dsh-po-auto-thumb{transform:translateX(10px)}
+.dsh-po-toolbar-auto{padding:0 6px;flex:none}
+.dsh-po-toolbar-error{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border-radius:50%;background:var(--dsw-alias-state-error-primary,#dc2626);color:#fff;font-size:11px;font-weight:700;line-height:16px}
+.dsh-po-spinner{display:inline-block;flex:none;width:13px;height:13px;box-sizing:border-box;border:1.8px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dsh-po-spin .8s linear infinite;vertical-align:-2px}
+@keyframes dsh-po-spin{to{transform:rotate(360deg)}}
+.dsh-po-group{appearance:auto;-webkit-appearance:auto;box-sizing:border-box;flex:none;max-width:120px;height:28px;margin:0;padding:0 2px;border:0;border-radius:7px;background-color:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease;color-scheme:inherit}
+.dsh-po-group:disabled{opacity:.45;cursor:not-allowed}
+@media (hover:hover){
+.dsh-po-group:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
+}
+.dsh-po-group option,.dsh-po-settings-select option{background-color:var(--dsw-alias-bg-base,#1f1f24);color:var(--dsw-alias-label-primary,#eee)}
+@media (prefers-reduced-motion:reduce){
+.dsh-po-spinner{animation-duration:1.8s}
+.dsh-po-auto-track,.dsh-po-auto-thumb,.dsh-po-action,.dsh-po-auto,.dsh-po-settings-btn,.dsh-po-settings-select,.dsh-po-settings-input,.dsh-po-settings-textarea,.dsh-po-scene-card,.dsh-po-view-switch button{transition:none}
+}
+
+/* Settings: buttons. */
+.dsh-po-settings-btn{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:32px;padding:0 14px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.32));background:transparent;color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease,filter .15s ease,opacity .15s ease}
+.dsh-po-settings-btn.is-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;font-weight:600}
+.dsh-po-settings-btn.is-accent{color:var(--dsw-alias-state-business-primary,#4d6bfe);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 34%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 8%,transparent)}
+.dsh-po-settings-btn.is-danger{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 32%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 6%,transparent)}
+.dsh-po-settings-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+@media (hover:hover){
+.dsh-po-settings-btn:not(:disabled):not(.is-primary):not(.is-accent):not(.is-danger):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}
+.dsh-po-settings-btn.is-primary:not(:disabled):hover{filter:brightness(1.08)}
+.dsh-po-settings-btn.is-accent:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 15%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 48%,transparent)}
+.dsh-po-settings-btn.is-danger:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 12%,transparent)}
+}
+
+/* Settings: page rhythm, hero and section headers. */
+.dsh-po-settings{display:flex;flex-direction:column;gap:16px;width:100%;max-width:820px;color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:20px}
+.dsh-po-settings *,.dsh-po-settings *::before,.dsh-po-settings *::after{box-sizing:border-box}
+.dsh-po-settings h3{margin:0;font-size:18px;line-height:26px;font-weight:600;letter-spacing:-.01em;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-settings h4{margin:0}
+.dsh-po-settings p{margin:0}
+.dsh-po-settings-hero{display:flex;flex-direction:column;gap:6px}
+.dsh-po-settings-hero h3{display:flex;align-items:center;gap:9px}
+.dsh-po-settings-hero h3::before{content:"";flex:none;width:3px;height:16px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-settings-lead{max-width:72ch;font-size:13px;line-height:1.7;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-settings-card{display:flex;flex-direction:column;gap:14px;padding:18px 20px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24));border-radius:var(--dsw-radius-lg,14px);background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.045))}
+.dsh-po-scenes{display:flex;flex-direction:column;gap:12px}
+.dsh-po-section-head{display:flex;align-items:flex-start;gap:12px}
+.dsh-po-section-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 13%,transparent);color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-section-icon svg{display:block}
+.dsh-po-section-copy{display:flex;flex-direction:column;gap:5px;flex:1 1 auto;min-width:0}
+.dsh-po-section-title-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:34px}
+.dsh-po-section-title{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-section-title label{cursor:pointer}
+.dsh-po-section-head>.dsh-po-settings-btn{margin-left:auto}
+.dsh-po-section-desc{max-width:70ch;font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-settings-count{font-size:11.5px;font-weight:400;line-height:17px;color:var(--dsw-alias-label-tertiary,#8b8f98);font-variant-numeric:tabular-nums}
+.dsh-po-count-pill{padding:1px 8px;border-radius:999px;background:rgba(127,127,127,.12);color:var(--dsw-alias-label-secondary,#6b7280);font-weight:500}
+
+/* Settings: automatic optimization row. */
+.dsh-po-behavior-card{gap:10px;padding:16px 20px}
+.dsh-po-behavior-row{display:flex;align-items:center;gap:12px}
+.dsh-po-behavior-copy{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.dsh-po-behavior-desc{font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-settings-switch{flex:none;height:34px;padding:0 12px 0 10px;gap:8px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.3));border-radius:999px;background:var(--dsw-alias-bg-base,transparent);font-size:12px;line-height:18px}
+.dsh-po-settings-switch .dsh-po-auto-track{width:30px;height:18px}
+.dsh-po-settings-switch .dsh-po-auto-thumb{top:2px;left:2px;width:14px;height:14px}
+.dsh-po-settings-switch.is-on{color:var(--dsw-alias-label-primary,inherit);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 46%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 12%,transparent)}
+.dsh-po-settings-switch.is-on .dsh-po-auto-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-settings-switch.is-on .dsh-po-auto-thumb{transform:translateX(12px)}
+@media (hover:hover){
+.dsh-po-auto.dsh-po-settings-switch:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-auto.dsh-po-settings-switch.is-on:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 17%,transparent)}
+}
+
+/* Settings: compact scene directory. Each card is the collapsed edit trigger; triggers and prompts live only in the editor. */
+.dsh-po-scene-guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 10px;margin:0;padding:0;list-style:none}
+.dsh-po-scene-entry{display:flex;min-width:0}
+.dsh-po-scene-card{appearance:none;-webkit-appearance:none;display:flex;align-items:center;gap:7px;width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid transparent;border-radius:10px;background:rgba(127,127,127,.065);color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer;transition:background .15s ease,border-color .15s ease,box-shadow .15s ease}
+.dsh-po-scene-card:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-scene-card:disabled{opacity:.55;cursor:not-allowed}
+.dsh-po-scene-card.is-current{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 30%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 8%,transparent)}
+.dsh-po-scene-card.is-editing{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 48%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 11%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 16%,transparent)}
+.dsh-po-scene-card-label{display:inline-flex;align-items:center;gap:6px;flex:none}
+.dsh-po-scene-card-label strong{font-size:12.5px;font-weight:600;line-height:18px;color:var(--dsw-alias-label-primary,inherit);white-space:nowrap}
+.dsh-po-scene-card-flag{flex:none;padding:0 6px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 18%,transparent);color:var(--dsw-alias-label-primary,inherit);font-size:11px;font-weight:600;line-height:17px}
+.dsh-po-scene-card-desc{flex:1 1 auto;min-width:0;color:var(--dsw-alias-label-secondary,#6b7280);font-size:12px;font-weight:400;line-height:18px;overflow-wrap:anywhere}
+@media (hover:hover){
+.dsh-po-scene-card:not(:disabled):hover{border-color:var(--dsw-alias-border-l2,rgba(127,127,127,.32));background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}
+}
+
+/* Settings: scene picker and form controls. */
+.dsh-po-scene-editor{gap:14px}
+.dsh-po-settings-picker{display:flex;flex-direction:column;gap:7px;padding-bottom:14px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
+.dsh-po-editor-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px}
+.dsh-po-settings-picker .dsh-po-settings-label{font-size:13px;font-weight:600;line-height:20px}
+.dsh-po-settings-btn.is-small{height:28px;padding:0 10px;border-radius:8px;font-size:12px}
+.dsh-po-settings-form{display:flex;flex-direction:column;gap:14px}
+.dsh-po-settings-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:14px 12px}
+.dsh-po-settings-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dsh-po-settings-label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;font-weight:500;line-height:19px;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-settings-select,.dsh-po-settings-input,.dsh-po-settings-textarea{box-sizing:border-box;width:100%;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:9px;background:var(--dsw-alias-bg-base,#16161a);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:13px;line-height:20px;outline:none;transition:border-color .15s ease,box-shadow .15s ease,opacity .15s ease}
+.dsh-po-settings-select,.dsh-po-settings-input{height:36px}
+.dsh-po-settings-input{display:block;padding:0 11px}
+.dsh-po-settings-select{display:block;min-width:0;padding:0 9px;cursor:pointer;color-scheme:inherit}
+.dsh-po-settings-input::placeholder,.dsh-po-settings-textarea::placeholder{color:var(--dsw-alias-label-tertiary,#8b8f98);opacity:.8}
+.dsh-po-settings-textarea{display:block;min-height:280px;padding:11px 12px;resize:vertical;background:var(--dsw-alias-bg-base,#16161a);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:13px;line-height:1.7;tab-size:2}
+.dsh-po-settings-textarea.is-compact{min-height:156px;font-family:inherit;font-size:13px;line-height:1.7}
+.dsh-po-settings-textarea.is-triggers{min-height:96px;font-family:inherit;font-size:13px;line-height:1.7}
+.dsh-po-settings-select:disabled,.dsh-po-settings-input:disabled,.dsh-po-settings-textarea:disabled{opacity:.6;cursor:not-allowed}
+.dsh-po-settings-input[aria-invalid="true"],.dsh-po-settings-textarea[aria-invalid="true"]{border-color:var(--dsw-alias-state-error-primary,#dc2626)}
+.dsh-po-settings-select:focus-visible,.dsh-po-settings-input:focus-visible,.dsh-po-settings-textarea:focus-visible{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 22%,transparent)}
+
+/* Settings: shared prompt standard. */
+.dsh-po-standard-card{gap:14px}
+.dsh-po-standard-status{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-standard-status::before{content:"";flex:none;width:6px;height:6px;margin-top:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#16a34a)}
+.dsh-po-standard-status.is-custom::before{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-standard-editor{display:flex;flex-direction:column;gap:10px}
+.dsh-po-settings-help{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
+
+/* Settings: smart-mode merged prompt preview. */
+.dsh-po-preview-card{gap:14px}
+.dsh-po-preview-total{display:inline-flex;align-items:center;padding:1px 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 30%,transparent);border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 12%,transparent);color:var(--dsw-alias-label-primary,inherit);font-size:11.5px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsh-po-preview-breakdown{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280);font-variant-numeric:tabular-nums}
+.dsh-po-preview-card .dsh-po-view-switch{margin-left:auto}
+.dsh-po-view-switch{display:inline-flex;align-items:center;gap:2px;flex:none;padding:2px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24));border-radius:9px;background:rgba(127,127,127,.08)}
+.dsh-po-view-switch button{appearance:none;-webkit-appearance:none;height:26px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:11.5px;line-height:18px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease}
+.dsh-po-view-switch button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-view-switch button[aria-pressed="true"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 16%,transparent);color:var(--dsw-alias-label-primary,inherit);font-weight:600}
+@media (hover:hover){
+.dsh-po-view-switch button[aria-pressed="false"]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
+}
+.dsh-po-preview-body{max-height:420px;overflow:auto;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24));border-radius:10px;background:var(--dsw-alias-bg-base,#16161a);color:var(--dsw-alias-label-primary,inherit);font-size:13px;line-height:1.75;overscroll-behavior:contain}
+.dsh-po-preview-body:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-readable{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dsh-po-readable-heading{margin:4px 0 0;font-size:13px;font-weight:600;line-height:1.6;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-readable-heading:first-child{margin-top:0}
+.dsh-po-readable-heading.is-scene{margin-top:8px;font-size:13px;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-readable-heading.is-quoted{margin:0;font-size:12.5px;line-height:1.65;font-weight:600;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-readable-p{margin:0;color:var(--dsw-alias-label-primary,inherit);white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-po-readable-p.is-label{font-size:12px;font-weight:500;line-height:1.6;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-readable-list{display:flex;flex-direction:column;gap:4px;margin:0;padding-left:22px;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-readable-list.is-ordered{list-style:decimal}
+.dsh-po-readable-list:not(.is-ordered){list-style:disc}
+.dsh-po-readable-list li{padding-left:2px;white-space:pre-wrap;overflow-wrap:anywhere}
+.dsh-po-readable-list li::marker{color:var(--dsw-alias-label-tertiary,#8b8f98);font-size:12px;font-variant-numeric:tabular-nums}
+.dsh-po-readable-quote{display:flex;flex-direction:column;gap:5px;margin:1px 0 3px;padding:8px 12px;border-left:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 48%,transparent);border-radius:0 8px 8px 0;background:rgba(127,127,127,.06)}
+.dsh-po-readable-quote .dsh-po-readable-p{font-size:12.5px;line-height:1.7;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-preview-raw{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary,#6b7280);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12.5px;line-height:1.7;tab-size:2}
+
+/* Settings: action footers, dirty indicators and feedback. */
+.dsh-po-settings-actions{display:flex;align-items:center;justify-content:space-between;gap:10px 12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24))}
+.dsh-po-settings-buttons{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-left:auto}
+.dsh-po-settings-dirty{display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,#8b8f98)}
+.dsh-po-settings-dirty::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-border-l3,rgba(127,127,127,.38))}
+.dsh-po-settings-dirty.is-dirty{color:var(--dsw-alias-label-primary,inherit);font-weight:500}
+.dsh-po-settings-dirty.is-dirty::before{background:var(--dsw-alias-state-business-primary,#4d6bfe);box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 20%,transparent)}
+.dsh-po-settings-feedback{min-height:0;margin:0;padding:8px 10px;border-radius:8px;font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.dsh-po-settings-actions .dsh-po-settings-feedback{flex:1 1 100%}
+.dsh-po-settings-feedback.is-success{color:var(--dsw-alias-state-success-primary,#16a34a);background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#16a34a) 10%,transparent)}
+.dsh-po-settings-feedback.is-error{color:var(--dsw-alias-state-error-primary,#dc2626);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 10%,transparent)}
+.dsh-po-settings-feedback.is-info{color:var(--dsw-alias-label-secondary,#6b7280);background:rgba(127,127,127,.1)}
+.dsh-po-settings-placeholder{font-size:12.5px;line-height:1.65;color:var(--dsw-alias-label-secondary,#6b7280)}
+
+/* Settings: narrow layout keeps labels above controls and actions readable. */
+@media (max-width:640px){
+.dsh-po-settings{gap:14px}
+.dsh-po-settings-card{padding:16px}
+.dsh-po-behavior-card{padding:14px 16px}
+.dsh-po-section-head{flex-wrap:wrap}
+.dsh-po-section-copy{flex-basis:calc(100% - 46px)}
+.dsh-po-section-head>.dsh-po-settings-btn{margin-left:46px}
+.dsh-po-behavior-row{flex-wrap:wrap}
+.dsh-po-behavior-copy{flex-basis:calc(100% - 46px)}
+.dsh-po-settings-switch{margin-left:46px}
+.dsh-po-settings-grid{grid-template-columns:minmax(0,1fr)}
+.dsh-po-settings-buttons{width:100%}
+.dsh-po-preview-card .dsh-po-view-switch{margin-left:46px}
+.dsh-po-preview-body{max-height:360px;padding:12px}
+}
+
+/* Automatic-send wait: the overlay lives inside [data-composer-card] and takes over its whole surface. */
+.dsh-po-lock-anchor{position:absolute;inset:0;height:auto;pointer-events:auto;z-index:30}
+.dsh-po-busy{position:absolute;inset:0;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:12px;min-width:0;padding:18px 22px;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,#1c1c20);color:var(--dsw-alias-label-primary,inherit);cursor:progress;outline:none}
+.dsh-po-busy:focus-visible{box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-busy-spinner{display:inline-block;flex:none;width:20px;height:20px;box-sizing:border-box;border:2px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 24%,transparent);border-top-color:var(--dsw-alias-state-business-primary,#4d6bfe);border-right-color:var(--dsw-alias-state-business-primary,#4d6bfe);border-radius:50%;color:var(--dsw-alias-state-business-primary,#4d6bfe);animation:dsh-po-spin .8s linear infinite}
+.dsh-po-busy-copy{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:18px}
+.dsh-po-busy-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);white-space:nowrap}
+.dsh-po-busy-meta{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-tertiary,#8b8f98);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dsh-po-busy-dot{opacity:.65}
+.dsh-po-busy-cancel{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 14px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.dsh-po-busy-cancel:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-busy-cancel:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-busy-cancel:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:560px){
+.dsh-po-busy{gap:8px 10px;padding:14px 16px;flex-wrap:wrap}
+.dsh-po-busy-copy{flex:1 1 170px}
+.dsh-po-busy-cancel{height:28px;padding:0 12px}
+}
+@media (prefers-reduced-motion:reduce){
+.dsh-po-busy-spinner{animation-duration:2.4s}
+.dsh-po-busy-cancel{transition:none}
+}
+`;
 
 // src/client/index.jsx
 var inject = ["slots", "configForms", "conversation", "sessions"];
