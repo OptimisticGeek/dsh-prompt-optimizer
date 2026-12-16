@@ -59,8 +59,8 @@ test('Config exposes base prompt, auto-optimize default off, scene selection and
   assert.equal(enabled.selectedGroupId.get(), 'dev')
 })
 
-test('one model call receives base plus all scenes as system and selected-scene instruction before raw input', async () => {
-  const { ctx, seen } = harness(textTurn('优化后的**纯文本**'))
+test('one model call receives base plus scenes, appends quoted original input, and returns rewritten text directly', async () => {
+  const { ctx, seen } = harness(textTurn('优化后的提示词正文'))
   const systemPrompt = buildOptimizationSystemPrompt({ basePrompt: '基础规则', groups: getBuiltinPromptGroups() })
   const result = await runOptimization({ llm: ctx.llm, route: { provider: 'session-provider', model: 'session-model' }, systemPrompt, text: '写个脚本', smart: false, sceneLabel: '代码开发' })
   assert.equal(seen.length, 1)
@@ -68,73 +68,25 @@ test('one model call receives base plus all scenes as system and selected-scene 
   assert.equal(seen[0].messages.length, 1)
   assert.equal(seen[0].messages[0].role, 'user')
   assert.deepEqual(seen[0].messages[0].content, [{ type: 'text', text: buildOptimizationUserPrompt('写个脚本', { smart: false, sceneLabel: '代码开发' }) }])
-  assert.equal(result.optimizedText, '优化后的纯文本')
+  assert.ok(seen[0].messages[0].content[0].text.endsWith('\n"写个脚本"'), 'input appends the user original inside straight double quotes')
+  assert.equal(result.optimizedText, '优化后的提示词正文')
+  assert.equal(result.appendedText, undefined, 'result is the rewritten prompt only, not original plus supplement')
+  assert.equal(result.repairAttempted, undefined, 'no repair-call metadata exists')
   assert.equal(result.reasoningEffort, null)
   assert.equal(seen[0].temperature, 0)
 })
 
-test('runOptimization makes one corrective call when the first answer asks the user to confirm before writing', async () => {
+test('runOptimization makes one call and returns model text trimmed without regex sanitizing or correction calls', async () => {
+  const raw = '  # 优化后的提示词\n\n**核心要求**：说明结果。\n\n'
   const seen = []
-  const turns = [
-    '先确认这个车载机器人主要用在什么场景，确认后我再给出完整提示词。',
-    '请帮我写一份车载机器人的系统提示词，覆盖角色定位、能力范围、安全边界和回答风格，直接输出可用正文。',
-  ]
-  const llm = {
-    stream(options) {
-      seen.push(options)
-      return chunkStream(textTurn(turns[seen.length - 1]))
-    },
-  }
-  const result = await runOptimization({
-    llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则',
-    text: '我需要写一个车载机器人的提示词，你帮我写下',
-  })
-  assert.equal(seen.length, 2)
-  assert.equal(seen[0].temperature, 0)
-  assert.equal(seen[1].temperature, 0)
-  assert.match(seen[1].system, /【最后一次检查】/)
-  assert.match(seen[1].system, /把确认或补充信息放到了交付之前/)
-  assert.match(seen[1].system, /不把确认或补充信息设为开始条件/)
-  assert.equal(result.optimizedText, turns[1])
-  assert.equal(result.repairAttempted, true)
-  assert.equal(result.repairSucceeded, true)
+  const llm = { stream(options) { seen.push(options); return chunkStream(textTurn(raw)) } }
+  const result = await runOptimization({ llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '客户说："先看看"，帮我回复' })
+  assert.equal(seen.length, 1, 'clarification phrases, Markdown and placeholders never trigger hidden repair logic')
+  assert.equal(result.optimizedText, raw.trim(), 'only outer whitespace is trimmed; model output is returned directly')
+  assert.equal(Object.hasOwn(result, 'repairAttempted'), false)
 })
 
-test('runOptimization falls back to the original when the corrective call still withholds the prompt', async () => {
-  const seen = []
-  const input = '我需要写一个车载机器人的提示词，你帮我写下'
-  const llm = {
-    stream(options) {
-      seen.push(options)
-      return chunkStream(textTurn('信息明确后再给出可直接使用的完整提示词。'))
-    },
-  }
-  const result = await runOptimization({
-    llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: input,
-  })
-  assert.equal(seen.length, 2, 'a clarification-only answer must not loop more than one repair')
-  assert.equal(result.optimizedText, input)
-  assert.equal(result.repairAttempted, true)
-  assert.equal(result.repairSucceeded, false)
-})
-
-test('a complete prompt containing ordinary safety confirmation is not sent to repair', async () => {
-  const seen = []
-  const llm = {
-    stream(options) {
-      seen.push(options)
-      return chunkStream(textTurn('写一份车载语音助手提示词；驾驶中涉及有风险的车控，先确认再执行。'))
-    },
-  }
-  const result = await runOptimization({
-    llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '写个车载语音助手提示词',
-  })
-  assert.equal(seen.length, 1)
-  assert.equal(result.repairAttempted, false)
-  assert.equal(result.repairSucceeded, false)
-})
-
-test('runOptimization collects visible text only, accepts block-end text, and strips Markdown from model output', async () => {
+test('runOptimization collects visible text only, accepts block-end text, and returns it unchanged', async () => {
   const chunks = [
     { type: 'block-start', index: 0, blockType: 'reasoning' }, { type: 'reasoning-delta', index: 0, text: 'private reasoning' }, { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'private reasoning' } },
     { type: 'block-start', index: 1, blockType: 'text' }, { type: 'text-delta', index: 1, text: '# 标题\n\n- **重点**：' }, { type: 'block-end', index: 1, block: { type: 'text', text: '# 标题\n\n- **重点**：内容' } },
@@ -142,7 +94,8 @@ test('runOptimization collects visible text only, accepts block-end text, and st
   ]
   const { ctx, seen } = harness(chunks)
   const result = await runOptimization({ llm: ctx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' })
-  assert.equal(result.optimizedText, '标题\n\n• 重点：内容')
+  assert.equal(result.optimizedText, '# 标题\n\n- **重点**：内容')
+  assert.equal(Object.hasOwn(result, 'appendedText'), false)
   assert.deepEqual(result.usage, { inputTokens: 10, outputTokens: 5 })
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('原文'))
 })
@@ -215,7 +168,8 @@ test('handleOptimizeRequest default smart sends exactly one model request with a
   assert.equal(response.status, 200)
   const payload = await response.json()
   assert.equal(payload.ok, true)
-  assert.equal(payload.optimizedText, '请给我一份清晰的需求说明。')
+  assert.equal(payload.optimizedText, '请给我一份**清晰**的需求说明。')
+  assert.equal('appendedText' in payload, false, 'API returns only the rewritten prompt')
   assert.equal(seen.length, 1, 'smart mode must never issue a second routing request')
   assert.equal(payload.model.provider, 'session-provider')
   assert.equal(payload.model.model, 'session-model')

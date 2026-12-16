@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   DEFAULT_PROMPT_GROUPS, DEFAULT_SYSTEM_PROMPT, buildOptimizationSystemPrompt,
-  buildOptimizationUserPrompt, getBuiltinPromptGroups, sanitizeOptimizedText,
+  buildOptimizationUserPrompt, getBuiltinPromptGroups,
 } from '../src/shared/prompt.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -81,7 +81,7 @@ async function optimize(record) {
   }
   const choice = payload?.choices?.[0]
   const rawText = choice?.message?.content ?? ''
-  const output = sanitizeOptimizedText(typeof rawText === 'string' ? rawText : '')
+  const output = typeof rawText === 'string' ? rawText.trim() : ''
   return {
     ...baseResult(record, group, system),
     ok: typeof output === 'string' && output.trim() !== '',

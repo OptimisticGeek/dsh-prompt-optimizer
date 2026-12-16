@@ -88,7 +88,7 @@ async function optimize(variant, record) {
   }
   const choice = payload?.choices?.[0]
   const rawText = typeof choice?.message?.content === 'string' ? choice.message.content : ''
-  const output = profile.module.sanitizeOptimizedText(rawText)
+  const output = String(rawText ?? '').trim()
   return {
     variant,
     caseId: record.id,
