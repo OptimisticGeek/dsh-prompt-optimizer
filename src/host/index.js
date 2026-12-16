@@ -10,19 +10,20 @@ import {
   OptimizerError, publicMessageForCode, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'
 import { collectPtaskContext } from './ptask.js'
+import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 
 export const name = PLUGIN_ID
 export const inject = ['llm']
 
 /** Editable, live plugin settings. Values persist through the DSH settings service. */
 export const Config = z.object({
-  /** Shared quality standard (system prompt) prepended to every group. */
+  /** Shared quality standard; legacy defaults are migrated on read, never inside the config schema. */
   systemPrompt: z.string().default(DEFAULT_SYSTEM_PROMPT).volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: z.boolean().default(false).volatile(),
-  /** Composer scene selection: 'smart' appends the intelligent-optimization instruction; any other id names that concrete scene. */
+  /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
-  /** Editable groups as a JSON array string: [{ id, label, description, prompt }]. */
+  /** Editable groups as a JSON array string; legacy defaults are migrated on read, never inside the config schema. */
   groupsJson: z.string().default(DEFAULT_PROMPT_GROUPS_JSON).volatile(),
 })
 
@@ -49,15 +50,18 @@ function statusForPublicError(code) {
 /** Read the accepted system prompt at request time so unsaved drafts never leak into calls. */
 export function currentSystemPrompt(config) {
   const raw = readConfigValue(config?.systemPrompt, DEFAULT_SYSTEM_PROMPT)
-  const prompt = normalizeSystemPrompt(raw)
+  const prompt = normalizeSystemPrompt(migrateLegacySystemPrompt(raw))
   if (prompt === '' || prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw new OptimizerError('EMPTY_SYSTEM_PROMPT', publicMessageForCode('EMPTY_SYSTEM_PROMPT'), 400)
   return prompt
 }
 
-/** Resolve selected scene once: smart is only an instruction, never a classifier call. */
+/**
+ * Resolve the request's scene selection once: smart is the one mode that
+ * injects every scene, while a concrete choice injects just that scene.
+ */
 export function currentOptimizationProfile(config, requestedGroupId) {
   const basePrompt = currentSystemPrompt(config)
-  const groups = parsePromptGroups(readConfigValue(config?.groupsJson, DEFAULT_PROMPT_GROUPS_JSON))
+  const groups = parsePromptGroups(migrateLegacyGroupsJson(readConfigValue(config?.groupsJson, DEFAULT_PROMPT_GROUPS_JSON)))
   const selectedGroupId = readConfigValue(config?.selectedGroupId, DEFAULT_SELECTED_GROUP_ID)
   const preferredId = typeof requestedGroupId === 'string' && requestedGroupId !== '' ? requestedGroupId : selectedGroupId
   const smart = isSmartGroupId(preferredId)

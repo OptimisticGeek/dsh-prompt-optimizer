@@ -111,7 +111,7 @@ export class PromptOptimizerController {
     return await this.writeSetting('optimizeBeforeSend', Boolean(enabled), '自动优化开关保存被拒绝，请检查插件配置权限后重试。', '自动优化开关保存失败，请检查与 DSH Host 的连接后重试。')
   }
 
-  /** Persist the composer selection: 'smart' for model-chosen scene guidance or a real group id for a fixed scene. */
+  /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
     if (id === '') throw new Error('请选择有效的场景。')
@@ -171,7 +171,7 @@ export class PromptOptimizerController {
     let original = text
     if (original === undefined) original = this.readDraft(sessionId, actions)
     if (typeof original !== 'string' || original.trim() === '') return
-    // Smart mode sends the virtual 'smart' selection; Host appends the intelligent-scene instruction to one optimization call.
+    // Smart sends the virtual 'smart' selection; Host injects all scenes for routing in the same single call. A real id sends only itself.
     const group = resolveSelectedGroup(this.groups, this.selectedGroupId)
     // Do not re-optimize the same text for the same scene; edits, an undo, or an explicit scene change unlock it.
     const prior = this.states.get(sessionId)

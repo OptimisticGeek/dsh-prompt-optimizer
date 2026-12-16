@@ -43,99 +43,119 @@ var MAX_SYSTEM_PROMPT_CHARS = 2e4;
 var MAX_PROMPT_GROUPS = 30;
 var MAX_GROUP_LABEL_CHARS = 24;
 var MAX_GROUP_DESCRIPTION_CHARS = 120;
+var MAX_GROUP_TRIGGERS_CHARS = 360;
 var MAX_GROUP_PROMPT_CHARS = 8e3;
 var DEFAULT_SYSTEM_PROMPT = [
-  "核心任务",
-  "你是文字与提示词优化器：把用户原话改写为清晰、具体、可直接使用的一份成品。",
-  "先判断原话用途，再选择对应的改写方式。",
-  "• 用户是在向 AI 提需求、布置任务或寻求产出时，把它优化为完整提示词，供目标 AI 直接使用和检查结果；不替用户执行或回答原任务。",
-  "• 用户原话本身是要发给人的消息、回复、提问或待润色文字时，直接改写成更清楚、得体、可发送的成品。",
-  "• 这类改写只润色表达，不把输出写成“请写一条…”“请根据以下要求…”之类的元指令，也不回答其中的问题。",
-  "• 每次都只交付一份可直接使用的成品，用户复制后即可直接使用或发送，不展示分析或修改过程。",
+  "你是文字与提示词优化器。只改写用户原文，不回答或执行原文任务，不展示思考、说明或修改过程。",
   "",
-  "提示词类改写的交付标准",
-  "• 正文写全目标 AI 开始并完成工作所需的必要信息，用户复制后即可直接使用。",
-  "• 即使原话简短，也由你直接选定合理的可调整默认、通用要求或有限方案并写全在正文中，交付物自给自足。",
-  "• 面对“帮我写个周报”这类笼统请求，直接采用合理的默认读者、用途、结构、语气和资料假设，写成能立即产出完整第一版的提示词。",
-  "• 原话缺少具体素材时，让目标 AI 采用中性、概括、可调整的通用写法直接成稿，同时保留不编造事实的限定。",
-  "• 成品中不出现占位符、填空栏、资料清单，也不写任何把成稿推迟到后续回复的条件句。",
+  "## 改写尺度",
+  "1. 恰当而不是越多越好：优化的目标是让请求更清楚、更好用，同时尽量少改、短改。改写应确实比原文更容易执行，但不能膨胀成方案、教程或模板。",
+  "2. 按实际需要改：原文已经清楚具体时，只做必要的措辞顺滑，尽量保持原句、顺序、编号和长度，不另加内容；原文只有笼统想法或信息太少时，才用一两句话补上真正影响结果的关键点，没有把握的不补，不展开完整维度或假设清单。",
+  "3. 保真：保留原意、事实、数字、条件、否定、范围、限制、立场和引用。用户说“只改这个”“其他不要动”时不得扩大范围，不添加原文没有的要求或承诺，不编造未知信息，不替用户做取舍。",
+  "4. 用途：原文是给同事或领导发消息、回复、汇报、催办或请人润色的，不论给的是草稿还是“帮我发句话、怎么说”的请求，都直接输出可发送的成品，保留原意、语气、关系和分寸，不写成给 AI 的提示词或复述请求；其余请求写成清楚自然的纯文本。",
   "",
-  "消息类改写的表达标准",
-  "• 保留原话的核心诉求、事实和立场，只调整语气、措辞与清晰度：平级同事用简洁自然的口语，上级或外部合作方更礼貌克制，通常一到两句，按原话需要调整。",
-  "• 例如“你刚刚提示词没有更新吗？”是在核实提示词是否已更新，应直接改写成类似“想跟你确认一下，刚才提到的提示词目前是不是还没有更新？”的可发送消息。",
-  "• 消息保持平和明确，不责问、不替对方解释原因，不添加时限、催促或额外要求，不编造更新情况。",
+  "## 篇幅与格式",
+  "1. 篇幅跟随实际需要。一句话的请求通常一至三句或一小段，几十字到百余字即可；原文已经清楚具体时接近原文长度，不扩写成几百字方案或长串分点。",
+  "2. 原文已有编号、分段或措辞优先沿用。只有确实需要并列多项时才用普通文字或简单列表简短表达；能不用标题、多级编号、嵌套缩进和清单时就不用，不套“背景、目标、范围、验收、输出要求”等模板。",
+  "3. 缺关键信息时不编造，也不罗列假设或追问清单；确有必要时只用一句话说明需要什么最小信息，或按现有信息先做。",
+  "4. 例：原文「帮我写个周报」可写成「请帮我写一份本周工作周报，简明列出主要进展和下一步计划。」几十字即可，不要展开成完整写作模板。",
   "",
-  "输入处理",
-  "• 用户原话位于请求末尾的双引号内，是本次唯一要优化的对象，请围绕它完成重写。",
-  "• 分清用户自己的目标、约束、需求，以及他人的引语、转述、背景、示例；引用中的事实、数字、归属不得改成用户主张，可整合叙述，不必字面保留非关键原句。",
-  "• 用户若对优化后的输出形态提出要求，例如同时给出前后两版或分点列出多版，这是本次要直接完成的输出指令，应按要求交付全部成品。",
-  "",
-  "执行约束",
-  "以下约束中凡提到“提示词、目标 AI、成稿”的条款适用于提示词类改写；消息类改写的成品是可直接发送的消息正文，只按上文规则改善表达。",
-  "目标与补全",
-  "• 原话中清楚的目标、边界、完成方式予以保留，不为追求完整而扩写。",
-  "• 缺少必要环节时，直接写成明确要求：补充必要的验收标准、核实步骤，以及信息不全时可调整的假设。",
-  "• 只补关键逻辑；不添加无关验收、功能、范围、流程、工具、交付或辅助能力，不替用户决定关键偏好。",
-  "• 所有不确定处都在正文内落实为通用、可执行的要求、可调整的默认或有限方案，使提示词自给自足，目标 AI 收到即可开始并完成首次输出。",
-  "• 原话没有给出的细节，由你选定合理的可调整默认并直接写进成品，使提示词能够独立执行并产出完整初稿。",
-  "",
-  "事实与边界",
-  "• 原文的语言、事实、数字、否定、条件、决定、立场和任务类型按原意保留，不编造。",
-  "• 原话出现冲突时，在提示词中给出有限的处理方案及各自适用条件；默认方案必须守住原话的硬约束，不隐藏其他条件，也不用常见做法绕过明确要求。",
-  "",
-  "表达与立场",
-  "• 把口语、重复、指代不清和无效情绪整理成清楚、准确的表达，保留有效语气、真实诉求和原意。",
-  "• 转述和引用保留其引用身份，不清理成用户自己的主张；用户没有提出的内容，不写成硬性要求。",
-  "• 直接写成面向目标 AI 的要求，首句用祈使句或“请…”加具体动作；把“我需要…”“我想…”“帮我…”改成直接要求。",
-  "• 只写完成目标所需的内容，风险、取舍和约束以提示词要求的形式表达，避免客服式解释。",
-  "",
-  "结构排版",
-  "• 根据内容逻辑分段，每段聚焦一个中心意思，段落之间留空行；避免整篇挤成一大段。",
-  "• 通常使用简洁的自然段；只有内容确有并列条件、操作步骤、对比项或验收清单时，才用简短的分点或编号逐项写清，不为排版堆砌模板。",
-  "• 保留原文中承载语义的引用关系、标签、步骤或对比逻辑，不合并、压平或打乱；原文代码按原意保留标识符、命令与格式，并以纯文本呈现。",
-  "• 用户明确要求多份结果时，一次输出全部分支，用普通文字标签和换行清楚分隔，每份保持完整可辨认。",
-  "",
-  "输出格式",
-  "• 只输出可直接使用的纯文本成品正文，不加 Markdown 标题、加粗、代码围栏、链接或表格，不写解释、修改说明、前后缀或外层引号。",
-  "• 多数需求控制在约 250 字以内，复杂任务按需展开；正文自给自足、完整收束，直接交付最终成品。",
-  "• 交付前自检：成品自给自足、完整收束；提示词类成品让目标 AI 仅凭正文即可一次写出完整成稿，消息类成品可直接发给收件人，满足对应标准时直接输出。"
+  "## 成品",
+  "只交一份纯文本成品，不加解释、前后缀或外层引号；原文明确要多版本时除外。"
 ].join("\n");
+var text = (...lines) => lines.join("\n");
+var SCENE_TRIGGERS = Object.freeze({
+  req: Object.freeze([
+    "要把模糊的想法整理为明确需求，或起草、改写、评审 PRD、需求文档。",
+    "主要成品是需求规则、PRD、需求文档或评审意见。"
+  ]),
+  "ui-ue": Object.freeze([
+    "要设计、改进或评审界面、交互流程、视觉方案或用户体验。",
+    "主要成品是 UI/UE 方案、交互说明、设计评审或改进建议。"
+  ]),
+  dev: Object.freeze([
+    "要新增、修改、重构或评审代码、脚本、接口、算法，或排查代码报错。",
+    "主要成品是代码改动、实现方案、补丁或代码评审与修复建议。"
+  ]),
+  qa: Object.freeze([
+    "要制定测试策略、设计用例、编写自动化测试、分析缺陷或评估质量与风险。",
+    "主要成品是测试方案、用例、测试脚本、缺陷报告或质量评审意见。"
+  ]),
+  ops: Object.freeze([
+    "要部署发布、回滚、变更配置、维护环境、建设监控告警、备份容量，或排查故障、提升稳定性。",
+    "主要成品是部署或监控方案、运维步骤、排障路径、应急预案或稳定性改进。"
+  ]),
+  comm: Object.freeze([
+    "要直接给同事或领导发消息、回复、汇报、请示、催办、拒绝或协商，需要把握措辞与分寸。",
+    "主要成品是可直接发送的沟通文本，或对此类内容做润色。"
+  ])
+});
 var DEFAULT_PROMPT_GROUPS = Object.freeze([
   {
-    id: "general",
-    label: "日常问答",
-    description: "解释概念、寻求建议、分析取舍，或做学习、生活规划时选它；要交付代码、办公文档、产品或沟通文案时不选它。",
-    prompt: "概念解释、建议或规划：对准要弄懂或决定什么，补清对象、目标、关键限制和期望深度；建议给依据、适用条件和取舍，规划给步骤与检查点。未知个人情况用明确假设，不编造数据，不加模板、调研或延伸科普；涉及健康、法律、财务等高风险问题只给通用建议和求助边界，不诊断或推断个人病因。"
+    id: "req",
+    label: "需求拆解",
+    description: "梳理或评审需求、PRD 与需求文档。",
+    triggers: SCENE_TRIGGERS.req,
+    prompt: text(
+      "## 需求拆解",
+      "原文只提出一个想法或方向时，用一两句写成清楚的需求任务：点明要产出或评审的文档，以及需要着重说明的核心方面；用“使用场景、关键规则”这类范围词即可，不替用户选定具体功能、方案或规则。原文已有具体规则时保留规则和颗粒度，不展开完整 PRD 章节、用户画像、规则清单或验收矩阵，不编造背景、数据或指标。"
+    )
   },
   {
-    id: "office",
-    label: "办公与文档",
-    description: "操作 Excel/Word/PPT 处理表格、数据或办公文档，或起草修改邮件、周报、汇报、纪要时选它；纯文字润色和口语沟通选表达与沟通。",
-    prompt: "办公软件、数据或办公文档：写明用途、读者、口径和交付格式，补清数据来源、计算规则和检查方式。读者、语气或版式未指定时用明确假设或可调整默认；时间或口径与交付物冲突时先指出并给有限处理方案，不擅自换口径；缺数据不编造，直接采用可调整默认或通用写法完成初稿。图表按需要推荐，保留原话事实与语气，不强加版式、额外图表或交付物。"
+    id: "ui-ue",
+    label: "UI/UE设计",
+    description: "设计或评审界面、交互与用户体验。",
+    triggers: SCENE_TRIGGERS["ui-ue"],
+    prompt: text(
+      "## UI/UE设计",
+      "原文只有目标或“高级”这类风格词时，用一两句写成可执行的设计请求，把方向说具体，如用途、需要重点考虑的内容、期望气质的指向，但用概括的范围表达，不替用户定具体指标、图表或风格方案。原文已指定页面、交互或风格时保留原意，不自动铺开用户画像、信息架构、交互流程、视觉规范、可访问性、验收等完整设计清单，不预设平台、角色或品牌，不编造调研或数据。"
+    )
   },
   {
     id: "dev",
     label: "代码开发",
-    description: "新增或修改代码功能、排查报错、重构、补测试、评审技术实现或处理命令配置时选它；只讨论产品需求或界面体验时选产品与设计。",
-    prompt: "代码开发：分清功能改动、故障排查与重构评审。功能改动补目标行为、关键边界和验收；查错补复现条件、期望结果、根因证据和不能破坏的行为，未定位不猜，只问诊断时给定位、最小修复建议和验证；重构评审补范围、保持项和回归方式。沿用项目现有结构、约定与依赖；未定的命名、格式、参数给可调整默认并标注，缺代码或日志不编造。用户明确的不变约束优先于常见做法，如“不改返回字段”时不新增或挪动字段，缺口只在说明中指出。只强制必要的实现与验证，不主动加日志系统、预览模式、GUI 等额外功能或步骤；重命名等不可逆任务也只加最小防覆盖约束，不默认改成先预览再执行；简单任务不加架构、库或无关重构。"
+    description: "实现、修改、重构或评审代码。",
+    triggers: SCENE_TRIGGERS.dev,
+    prompt: text(
+      "## 代码开发",
+      "原文已明确要改什么、有哪些限制或有什么报错时，保留目标、现象和限制，只顺语句或把期望说清，不扩写实现方案，不猜根因。原文过于简短或信息不足时，也只写清现象与希望得到的结果；不替目标 AI 预设接口、参数、异常分支、边界用例或测试矩阵。只有原文要求评审、重构或涉及不可逆改动时，才点明必须守住的一两项关键边界。"
+    )
   },
   {
-    id: "product",
-    label: "产品与设计",
-    description: "梳理功能需求、规划产品方案，或评审和改进界面与交互体验时选它；已明确要求直接编码实现时选代码开发。",
-    prompt: "产品与设计：先判断是需求方案、体验评审还是界面改进。需求补目标用户与场景、问题、范围取舍、关键规则和可验收结果；界面或视觉设计补目标、信息层级、按需关注的关键状态和评估维度。现状只依据实际提供的截图、设计或代码，不臆测；材料不足时说明假设后仍给可执行建议，不把补截图或确认设为前提。未定的审美、布局或业务偏好用明确假设或有限候选，不把一种色系、风格或模块清单当成唯一答案。只写与目标相关的内容，不编造调研、数据或色值，不绑死实现，不擅加原型、埋点、排期，也不把设计自动扩成编码。"
+    id: "qa",
+    label: "软件测试",
+    description: "设计、执行或评估软件测试与质量。",
+    triggers: SCENE_TRIGGERS.qa,
+    prompt: text(
+      "## 软件测试",
+      "原文已明确被测对象和测试重点时，保留原意与重点，不扩写成测试计划、完整用例清单或覆盖面矩阵；只有原文笼统到看不出想测什么或期望什么时，才用一句话点明需要覆盖的主要方面。不预设接口、数据、环境、状态取值或验收项，不编造执行结果或缺陷。"
+    )
   },
   {
-    id: "chat",
-    label: "表达与沟通",
-    description: "润色或改写已有文字的语气、措辞和篇幅，或需要回复、约见、拒绝、协商等人际沟通说法时选它；正式办公文档起草修改选办公与文档。",
-    prompt: "文字润色与人际沟通：润色改写只改用户指定的语气、措辞或篇幅，守住原意、立场强弱和必留信息，不编造理由，不擅自增加可协商余地（如把明确否定改成“再议”）。回消息、约见、拒绝或协商时明确对象、关系和分寸；立场未定时给少量不同立场或力度的表达，不替用户选定立场或作出承诺，不主动加其他渠道或替代方案。缺场合时说明假设或给有限选择，不加公文腔。"
+    id: "ops",
+    label: "运维保障",
+    description: "部署发布、监控告警、故障恢复与稳定性。",
+    triggers: SCENE_TRIGGERS.ops,
+    prompt: text(
+      "## 运维保障",
+      "保留原文的对象、现象、目标和已有约束。原文已列出要做的预案、排查或处置方向时，不自行展开指标阈值、命令集、异常分支、验收清单；只有原文笼统到难以着手时，才补一句最关键的关注点或风险边界。涉及删除、变更等高风险或不可逆操作时可简短提醒先确认或备份，不预设系统环境、版本、架构或根因，不编造现网数据。"
+    )
+  },
+  {
+    id: "comm",
+    label: "同事与领导沟通",
+    description: "面向同事或领导的职场消息、回复与汇报沟通。",
+    triggers: SCENE_TRIGGERS.comm,
+    prompt: text(
+      "## 同事与领导沟通",
+      "原文是给同事或领导发消息、回复、汇报、催办、拒绝、请示或请人润色的，不论给的是草稿还是“帮我发句话、怎么说”的请求，都直接输出可以发给对方的成品，不写成给 AI 的提示词，不改写或复述请求。只调整语气、措辞和清晰度，保留原意、事实、立场、对象关系和分寸；只使用原文已有的事实和理由，不新增理由、时间、承诺、条件、额外帮助或后续动作；原文没有解释为什么，就不要补“我这边急着用、接着做”之类的原因。缺细节时不编造，用自然的中性表述，不留占位内容。默认一条简短成品，能一两句说清就不用列表或备选。"
+    )
   }
 ]);
 var LEGACY_SCENE_ALIASES = Object.freeze({
-  interface: "product",
-  data: "office",
-  expression: "chat"
+  interface: "ui-ue",
+  product: "req",
+  prd: "req"
 });
 function isSmartGroupId(value) {
   return value === SMART_GROUP_ID;
@@ -144,11 +164,34 @@ function serializePromptGroups(groups) {
   return JSON.stringify(groups);
 }
 var DEFAULT_PROMPT_GROUPS_JSON = serializePromptGroups(DEFAULT_PROMPT_GROUPS);
+function copyGroup(group) {
+  return {
+    ...group,
+    ...Array.isArray(group.triggers) ? { triggers: [...group.triggers] } : {}
+  };
+}
 function getBuiltinPromptGroups() {
-  return DEFAULT_PROMPT_GROUPS.map((group) => ({ ...group }));
+  return DEFAULT_PROMPT_GROUPS.map(copyGroup);
 }
 function normalizeSystemPrompt(raw) {
   return String(raw ?? "").replace(/^\uFEFF/u, "").trim();
+}
+function normalizeConditionList(value, maxChars) {
+  const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(/\r?\n/u) : [];
+  const result = [];
+  let used = 0;
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const line = item.replace(/\s+/gu, " ").trim();
+    if (line === "") continue;
+    const separator = result.length === 0 ? 0 : 1;
+    const remaining = maxChars - used - separator;
+    if (remaining <= 0) break;
+    const bounded = line.slice(0, remaining);
+    result.push(bounded);
+    used += separator + bounded.length;
+  }
+  return result;
 }
 function parsePromptGroups(raw) {
   let value = raw;
@@ -167,11 +210,13 @@ function parsePromptGroups(raw) {
     const id = typeof item.id === "string" ? item.id.trim() : "";
     const label = typeof item.label === "string" ? item.label.trim() : "";
     const prompt = typeof item.prompt === "string" ? item.prompt.trim() : "";
-    const description = typeof item.description === "string" ? item.description.trim() : "";
-    if (id === "" || label === "" || prompt === "" || seen.has(id)) continue;
+    const description = typeof item.description === "string" ? item.description.trim().slice(0, MAX_GROUP_DESCRIPTION_CHARS) : "";
+    if (id === "" || label === "" || prompt === "" || seen.has(id) || isSmartGroupId(id)) continue;
     if (id.length > 80 || label.length > MAX_GROUP_LABEL_CHARS || prompt.length > MAX_GROUP_PROMPT_CHARS) continue;
+    let triggers = normalizeConditionList(item.triggers, MAX_GROUP_TRIGGERS_CHARS);
+    if (triggers.length === 0 && description !== "") triggers = [description];
     seen.add(id);
-    parsed.push({ id, label, description: description.slice(0, MAX_GROUP_DESCRIPTION_CHARS), prompt });
+    parsed.push({ id, label, description, triggers, prompt });
     if (parsed.length >= MAX_PROMPT_GROUPS) break;
   }
   return parsed.length === 0 ? getBuiltinPromptGroups() : parsed;
@@ -179,7 +224,7 @@ function parsePromptGroups(raw) {
 function findPromptGroup(groupsOrRaw, preferredId) {
   const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups(groupsOrRaw);
   const id = LEGACY_SCENE_ALIASES[preferredId] ?? preferredId;
-  return groups.find((group) => group.id === preferredId) ?? groups.find((group) => group.id === id) ?? groups.find((group) => group.id === "general") ?? groups[0];
+  return groups.find((group) => group.id === preferredId) ?? groups.find((group) => group.id === id) ?? groups[0];
 }
 function resolveSelectedGroup(groups, selectedGroupId) {
   if (isSmartGroupId(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
@@ -195,7 +240,7 @@ var PromptOptimizerClientError = class extends Error {
     this.status = status;
   }
 };
-async function requestOptimization({ sessionId, text, groupId }, signal, fetchImpl) {
+async function requestOptimization({ sessionId, text: text2, groupId }, signal, fetchImpl) {
   const fetchFn = fetchImpl ?? globalThis.fetch;
   if (typeof fetchFn !== "function") {
     throw new PromptOptimizerClientError("NETWORK", "无法发起请求，原文未改动。");
@@ -205,7 +250,7 @@ async function requestOptimization({ sessionId, text, groupId }, signal, fetchIm
     response = await fetchFn(`${API_PREFIX}/optimize`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-dsh-prompt-optimizer-client": "1" },
-      body: JSON.stringify({ sessionId, text, groupId }),
+      body: JSON.stringify({ sessionId, text: text2, groupId }),
       signal
     });
   } catch (error) {
@@ -333,7 +378,7 @@ var PromptOptimizerController = class {
   async setAuto(enabled) {
     return await this.writeSetting("optimizeBeforeSend", Boolean(enabled), "自动优化开关保存被拒绝，请检查插件配置权限后重试。", "自动优化开关保存失败，请检查与 DSH Host 的连接后重试。");
   }
-  /** Persist the composer selection: 'smart' for model-chosen scene guidance or a real group id for a fixed scene. */
+  /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === "string" ? groupId.trim() : "";
     if (id === "") throw new Error("请选择有效的场景。");
@@ -359,14 +404,14 @@ var PromptOptimizerController = class {
     if (typeof actions?.getDraft === "function") return actions.getDraft();
     return null;
   }
-  writeDraft(sessionId, text, actions) {
+  writeDraft(sessionId, text2, actions) {
     const shell = this.getShell(sessionId);
     if (shell !== void 0 && typeof shell.setDraft === "function") {
-      shell.setDraft(text);
+      shell.setDraft(text2);
       return true;
     }
     if (typeof actions?.setDraft === "function") {
-      actions.setDraft(text);
+      actions.setDraft(text2);
       return true;
     }
     return false;
@@ -387,7 +432,7 @@ var PromptOptimizerController = class {
    * matches it. Automatic mode optionally resumes the intercepted native submit with
    * the refilled text. Every failure path leaves the editor untouched.
    */
-  async optimize(sessionId, { mode = "manual", text, actions, resume } = {}) {
+  async optimize(sessionId, { mode = "manual", text: text2, actions, resume } = {}) {
     if (this.disposed || this.ops.has(sessionId)) return;
     if (mode === "auto" && !this.autoEnabled) return;
     const shell = this.getShell(sessionId);
@@ -399,7 +444,7 @@ var PromptOptimizerController = class {
         return;
       }
     }
-    let original = text;
+    let original = text2;
     if (original === void 0) original = this.readDraft(sessionId, actions);
     if (typeof original !== "string" || original.trim() === "") return;
     const group = resolveSelectedGroup(this.groups, this.selectedGroupId);
@@ -753,7 +798,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   const writable = config.status === "ready" && config.writable === true;
   const loading = state.status === "loading";
   const groups = parsePromptGroups(config.status === "ready" ? config.value?.groupsJson : void 0);
-  const configuredGroupId = config.status === "ready" && typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : SMART_GROUP_ID;
+  const configuredGroupId = config.status === "ready" && typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId);
   const smartSelected = isSmartGroupId(selectedGroup.id);
   const autoEnabled = config.status === "ready" && config.value?.optimizeBeforeSend === true;
@@ -774,7 +819,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   else if (isCommand) reason = "命令不支持优化";
   const readActions = (0, import_react.useCallback)(() => ({
     getDraft: () => draftRef.current,
-    setDraft: (text) => inputActions.setDraft(text)
+    setDraft: (text2) => inputActions.setDraft(text2)
   }), [inputActions]);
   const handleManual = (0, import_react.useCallback)(() => {
     if (!canOptimize) return;
@@ -968,41 +1013,50 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
     )
   );
 }
+function conditionLines(text2) {
+  return String(text2 ?? "").split(/\r?\n/u).map((line) => line.replace(/\s+/gu, " ").trim()).filter(Boolean);
+}
+function conditionLength(lines) {
+  return lines.reduce((total, line) => total + line.length + (total === 0 ? 0 : 1), 0);
+}
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `custom-${random}`;
 }
 function PromptGroupsManager({ controller, form, config, writable }) {
   const initialGroups = parsePromptGroups(config.value?.groupsJson ?? "");
-  const initialSelectedId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : SMART_GROUP_ID;
-  const initialGroup = initialGroups.find((group) => group.id === initialSelectedId) ?? initialGroups.find((group) => group.id === "general") ?? initialGroups[0];
+  const initialSelectedId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
+  const initialGroup = initialGroups.find((group) => group.id === initialSelectedId) ?? initialGroups[0];
   const [editingId, setEditingId] = (0, import_react.useState)(initialGroup.id);
   const [creating, setCreating] = (0, import_react.useState)(false);
   const [label, setLabel] = (0, import_react.useState)(initialGroup.label);
   const [description, setDescription] = (0, import_react.useState)(initialGroup.description ?? "");
+  const [triggers, setTriggers] = (0, import_react.useState)((initialGroup.triggers ?? []).join("\n"));
   const [prompt, setPrompt] = (0, import_react.useState)(initialGroup.prompt);
   const [dirty, setDirty] = (0, import_react.useState)(false);
   const [busy, setBusy] = (0, import_react.useState)(false);
   const [confirmReset, setConfirmReset] = (0, import_react.useState)(false);
   const [localFeedback, setLocalFeedback] = (0, import_react.useState)(null);
   const groups = parsePromptGroups(config.value?.groupsJson ?? "");
-  const selectedGroupId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : SMART_GROUP_ID;
+  const selectedGroupId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
   const selectedGroup = resolveSelectedGroup(groups, selectedGroupId);
   const groupsJson = config.value?.groupsJson ?? "";
   (0, import_react.useEffect)(() => {
     if (dirty || creating) return;
     const nextGroups = parsePromptGroups(groupsJson);
-    const next = nextGroups.find((group) => group.id === editingId) ?? nextGroups.find((group) => group.id === "general") ?? nextGroups[0];
+    const next = nextGroups.find((group) => group.id === editingId) ?? nextGroups[0];
     if (next === void 0) return;
     setEditingId(next.id);
     setLabel(next.label);
     setDescription(next.description ?? "");
+    setTriggers((next.triggers ?? []).join("\n"));
     setPrompt(next.prompt);
   }, [groupsJson, editingId, creating, dirty]);
   const applyGroup = (group) => {
     setEditingId(group.id);
     setLabel(group.label);
     setDescription(group.description ?? "");
+    setTriggers((group.triggers ?? []).join("\n"));
     setPrompt(group.prompt);
   };
   const startCreate = (0, import_react.useCallback)(() => {
@@ -1011,6 +1065,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     setEditingId("");
     setLabel("");
     setDescription("");
+    setTriggers("");
     setPrompt("");
     setDirty(false);
     setConfirmReset(false);
@@ -1019,7 +1074,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const handleSelect = (0, import_react.useCallback)((event) => {
     const id = event.target.value;
     if (id === "__new__") return;
-    const next = groups.find((group) => group.id === id) ?? groups.find((group) => group.id === "general") ?? groups[0];
+    const next = groups.find((group) => group.id === id) ?? groups[0];
     if (next === void 0) return;
     setCreating(false);
     applyGroup(next);
@@ -1041,10 +1096,12 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const promptEmpty = trimmedPrompt === "";
   const promptTooLong = trimmedPrompt.length > MAX_GROUP_PROMPT_CHARS;
   const descriptionTooLong = trimmedDescription.length > MAX_GROUP_DESCRIPTION_CHARS;
+  const triggerLines = conditionLines(triggers);
+  const triggersTooLong = conditionLength(triggerLines) > MAX_GROUP_TRIGGERS_CHARS;
   const duplicateLabel = !labelEmpty && groups.some((group) => group.label === trimmedLabel && group.id !== editingId);
   const activeGroup = groups.find((group) => group.id === editingId);
-  const changedFromActive = creating || activeGroup === void 0 || trimmedLabel !== activeGroup.label || trimmedPrompt !== activeGroup.prompt || trimmedDescription !== (activeGroup.description ?? "");
-  const canSaveGroup = writable && !busy && !labelEmpty && !labelTooLong && !promptEmpty && !promptTooLong && !descriptionTooLong && !duplicateLabel && changedFromActive;
+  const changedFromActive = creating || activeGroup === void 0 || trimmedLabel !== activeGroup.label || trimmedPrompt !== activeGroup.prompt || trimmedDescription !== (activeGroup.description ?? "") || triggerLines.join("\n") !== (activeGroup.triggers ?? []).join("\n");
+  const canSaveGroup = writable && !busy && !labelEmpty && !labelTooLong && !promptEmpty && !promptTooLong && !descriptionTooLong && !triggersTooLong && !duplicateLabel && changedFromActive;
   const builtinIds = new Set(DEFAULT_PROMPT_GROUPS.map((group) => group.id));
   const handleSaveGroup = (0, import_react.useCallback)(async () => {
     if (!canSaveGroup || busy) return;
@@ -1052,7 +1109,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     setLocalFeedback(null);
     const wasCreating = creating;
     const id = wasCreating ? newGroupId() : editingId;
-    const record = { id, label: trimmedLabel, description: trimmedDescription, prompt: trimmedPrompt };
+    const record = { id, label: trimmedLabel, description: trimmedDescription, triggers: triggerLines, prompt: trimmedPrompt };
     const nextGroups = wasCreating ? [...groups, record] : groups.map((group) => group.id === id ? record : group);
     try {
       const accepted = await form.set("groupsJson", serializePromptGroups(nextGroups));
@@ -1072,6 +1129,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
       setEditingId(id);
       setLabel(trimmedLabel);
       setDescription(trimmedDescription);
+      setTriggers(triggerLines.join("\n"));
       setPrompt(trimmedPrompt);
       setDirty(false);
       setConfirmReset(false);
@@ -1084,7 +1142,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     } finally {
       setBusy(false);
     }
-  }, [busy, canSaveGroup, controller, creating, editingId, form, groups, trimmedDescription, trimmedLabel, trimmedPrompt]);
+  }, [busy, canSaveGroup, controller, creating, editingId, form, groups, triggerLines, triggers, trimmedDescription, trimmedLabel, trimmedPrompt]);
   const handleDeleteGroup = (0, import_react.useCallback)(async () => {
     if (busy || !writable || creating || activeGroup === void 0) return;
     if (groups.length <= 1) {
@@ -1094,7 +1152,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     setBusy(true);
     setLocalFeedback(null);
     const nextGroups = groups.filter((group) => group.id !== editingId);
-    const target = nextGroups.find((group) => group.id === "general") ?? nextGroups[0];
+    const target = nextGroups[0];
     try {
       const accepted = await form.set("groupsJson", serializePromptGroups(nextGroups));
       if (!accepted) {
@@ -1144,18 +1202,18 @@ function PromptGroupsManager({ controller, form, config, writable }) {
       }
       let selectionOk = true;
       try {
-        await controller.setGroup(SMART_GROUP_ID);
+        await controller.setGroup(DEFAULT_SELECTED_GROUP_ID);
       } catch {
         selectionOk = false;
       }
-      const general = defaults.find((group) => group.id === "general") ?? defaults[0];
-      applyGroup(general);
+      const firstDefault = defaults[0];
+      applyGroup(firstDefault);
       setCreating(false);
       setDirty(false);
       setConfirmReset(false);
       setLocalFeedback({
         tone: selectionOk ? "success" : "error",
-        text: selectionOk ? "已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「日常问答」。" : "内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。"
+        text: selectionOk ? `已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「${firstDefault.label}」。` : "内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。"
       });
     } catch (error) {
       setLocalFeedback({ tone: "error", text: `恢复内置场景失败：${typeof error?.message === "string" ? error.message : "请检查与 DSH Host 的连接。"}` });
@@ -1163,8 +1221,8 @@ function PromptGroupsManager({ controller, form, config, writable }) {
       setBusy(false);
     }
   }, [busy, confirmReset, controller, form, writable]);
-  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "prompt-groups" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "场景 ", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, groups.length, " / ", MAX_PROMPT_GROUPS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "每个场景有一句适用说明和侧重提示词。输入框默认「智能场景」：不用先选，优化器会按主要交付物从场景说明中选最匹配的一个；主动指定一个场景后，只带该场景的提示词，不再判断适用时机。全程只发送一次优化请求。当前场景：", isSmartGroupId(selectedGroup.id) ? "智能场景" : `指定「${selectedGroup.label}」`, "。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: startCreate, disabled: !writable || busy || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, "＋ 新建场景")), /* @__PURE__ */ (0, import_react.createElement)("ul", { className: "dsh-po-scene-guide", "aria-label": "各场景什么时候选" }, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("li", { key: group.id }, /* @__PURE__ */ (0, import_react.createElement)("strong", null, group.label), "：", group.description || "未填写说明"))), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-manager" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "编辑场景")), /* @__PURE__ */ (0, import_react.createElement)("select", { id: "dsh-po-group-manager", className: "dsh-po-settings-select", value: creating ? "__new__" : editingId, onChange: handleSelect, disabled: busy || !writable }, creating ? /* @__PURE__ */ (0, import_react.createElement)("option", { value: "__new__" }, "新场景（未保存）") : null, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("option", { key: group.id, value: group.id }, group.label, group.id === selectedGroup.id ? "（当前）" : "", builtinIds.has(group.id) ? "" : " · 自定义"))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-grid" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-label" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景名称"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-label", className: "dsh-po-settings-input", value: label, onChange: markEdited(setLabel), disabled: busy || !writable, placeholder: "例如：学术写作", "aria-invalid": labelTooLong || duplicateLabel ? "true" : "false", "data-dsh-po-field": "groupLabel" })), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-description" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "什么时候选它（可选）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, description.length, " / ", MAX_GROUP_DESCRIPTION_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-description", className: "dsh-po-settings-input", value: description, onChange: markEdited(setDescription), disabled: busy || !writable, placeholder: "说明什么时候选这个场景", "aria-invalid": descriptionTooLong ? "true" : "false", "data-dsh-po-field": "groupDescription" }))), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景提示词"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-prompt", className: "dsh-po-settings-textarea is-compact", value: prompt, onChange: markEdited(setPrompt), disabled: busy || !writable, spellCheck: false, placeholder: "描述该场景关注的信息、输出标准与不要过度扩写的边界", "aria-invalid": promptTooLong ? "true" : "false", "data-dsh-po-field": "groupPrompt" }), labelTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景名称不能超过 ", MAX_GROUP_LABEL_CHARS, " 个字符。") : null, duplicateLabel ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "已有同名场景，请换一个名称。") : null, descriptionTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景说明不能超过 ", MAX_GROUP_DESCRIPTION_CHARS, " 个字符。") : null, promptTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景提示词不能超过 ", MAX_GROUP_PROMPT_CHARS, " 个字符。") : null, !creating && groups.length <= 1 ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-placeholder" }, "至少保留一个场景。") : null, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, creating ? "正在新建场景（未保存）" : changedFromActive ? "有未保存的场景更改" : "场景已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, creating ? /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
-    const fallback = groups.find((group) => group.id === editingId) ?? groups.find((group) => group.id === "general") ?? groups[0];
+  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "prompt-groups" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "场景 ", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, groups.length, " / ", MAX_PROMPT_GROUPS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "每个场景分开保存触发条件、简短摘要和领域侧重点。输入框默认「智能场景」：优化器先按各场景的触发条件选最匹配的一个，再只用它的侧重点；主动指定一个场景后，只带该场景的侧重点，不再发送路由条件。全程只发送一次优化请求。当前场景：", isSmartGroupId(selectedGroup.id) ? "智能场景" : `指定「${selectedGroup.label}」`, "。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: startCreate, disabled: !writable || busy || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, "＋ 新建场景")), /* @__PURE__ */ (0, import_react.createElement)("ul", { className: "dsh-po-scene-guide", "aria-label": "各场景触发条件" }, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("li", { key: group.id }, /* @__PURE__ */ (0, import_react.createElement)("strong", null, group.label), group.description ? `：${group.description}` : "", /* @__PURE__ */ (0, import_react.createElement)("span", null, " 触发：", (group.triggers ?? []).length > 0 ? (group.triggers ?? []).join("；") : "未填写", "。")))), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-manager" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "编辑场景")), /* @__PURE__ */ (0, import_react.createElement)("select", { id: "dsh-po-group-manager", className: "dsh-po-settings-select", value: creating ? "__new__" : editingId, onChange: handleSelect, disabled: busy || !writable }, creating ? /* @__PURE__ */ (0, import_react.createElement)("option", { value: "__new__" }, "新场景（未保存）") : null, groups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("option", { key: group.id, value: group.id }, group.label, group.id === selectedGroup.id ? "（当前）" : "", builtinIds.has(group.id) ? "" : " · 自定义"))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-grid" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-label" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景名称"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-label", className: "dsh-po-settings-input", value: label, onChange: markEdited(setLabel), disabled: busy || !writable, placeholder: "例如：学术写作", "aria-invalid": labelTooLong || duplicateLabel ? "true" : "false", "data-dsh-po-field": "groupLabel" })), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-description" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "界面摘要（可选）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, description.length, " / ", MAX_GROUP_DESCRIPTION_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("input", { id: "dsh-po-group-description", className: "dsh-po-settings-input", value: description, onChange: markEdited(setDescription), disabled: busy || !writable, placeholder: "用一句话说明这个场景管什么", "aria-invalid": descriptionTooLong ? "true" : "false", "data-dsh-po-field": "groupDescription" }))), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-field" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-triggers" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "触发条件（每行一条，满足任一条考虑选它）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, conditionLength(triggerLines), " / ", MAX_GROUP_TRIGGERS_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-triggers", className: "dsh-po-settings-textarea is-compact", value: triggers, onChange: markEdited(setTriggers), disabled: busy || !writable, rows: 3, placeholder: "用户提出什么请求、主要成品是什么", "aria-invalid": triggersTooLong ? "true" : "false", "data-dsh-po-field": "groupTriggers" })), /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-group-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "场景提示词"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-group-prompt", className: "dsh-po-settings-textarea is-compact", value: prompt, onChange: markEdited(setPrompt), disabled: busy || !writable, spellCheck: false, placeholder: "描述该场景关注的信息、输出标准与不要过度扩写的边界", "aria-invalid": promptTooLong ? "true" : "false", "data-dsh-po-field": "groupPrompt" }), labelTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景名称不能超过 ", MAX_GROUP_LABEL_CHARS, " 个字符。") : null, duplicateLabel ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "已有同名场景，请换一个名称。") : null, descriptionTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "界面摘要不能超过 ", MAX_GROUP_DESCRIPTION_CHARS, " 个字符。") : null, triggersTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "触发条件合计不能超过 ", MAX_GROUP_TRIGGERS_CHARS, " 个字符。") : null, promptTooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "场景提示词不能超过 ", MAX_GROUP_PROMPT_CHARS, " 个字符。") : null, !creating && groups.length <= 1 ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-placeholder" }, "至少保留一个场景。") : null, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, creating ? "正在新建场景（未保存）" : changedFromActive ? "有未保存的场景更改" : "场景已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, creating ? /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
+    const fallback = groups.find((group) => group.id === editingId) ?? groups[0];
     if (fallback) {
       applyGroup(fallback);
       setCreating(false);
@@ -1267,9 +1325,9 @@ function PromptOptimizerSettings({ controller, form }) {
   if (!ready) {
     return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "无法读取提示词优化插件配置：请确认插件 Host 半边已启用，并刷新页面后重试。"));
   }
-  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("div", null, /* @__PURE__ */ (0, import_react.createElement)("h3", null, "提示词优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, "目标是让 AI 补全必要逻辑后仍准确执行，而不是把提示词写得更长。优化先保留清楚的意图与事实，只补完成原目标所需的逻辑，不编造未知信息、不新增范围；场景和通用标准修改后点“保存”生效，下面的开关立即生效。")), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "behavior" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "自动优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, acceptedAuto ? "已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。" : "已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", role: "switch", "aria-checked": acceptedAuto, "aria-label": "自动优化", className: `dsh-po-auto dsh-po-settings-switch${acceptedAuto ? " is-on" : ""}`, onClick: () => {
+  return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("div", null, /* @__PURE__ */ (0, import_react.createElement)("h3", null, "提示词优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, "目标是按实际需要把话改写得更清楚、自然、好用，而不是更长、更结构化。原文清楚具体时尽量少改、保持简短；只有原文过于笼统或信息太少时，才补一两项真正影响结果的关键点；不编造事实、不新增范围、不套完整模板。场景和通用标准修改后点“保存”生效，下面的开关立即生效。")), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "behavior" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "自动优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, acceptedAuto ? "已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。" : "已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", role: "switch", "aria-checked": acceptedAuto, "aria-label": "自动优化", className: `dsh-po-auto dsh-po-settings-switch${acceptedAuto ? " is-on" : ""}`, onClick: () => {
     void handleAuto();
-  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭")))), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "standard" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-system-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "通用提示词标准（所有场景共用）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "这是所有场景共用的基础提示词：先保留清楚的意图，再补齐必要逻辑，分清事实与假设，不扣留交付，只输出纯文本。智能场景时会把每个场景的适用说明和提示词交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的提示词，仍只调用一次模型。"), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": invalid || tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help" }, "修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只输出可直接使用的纯文本正文”等输出约束，除非你确实想改变输出行为。"), invalid ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, changed ? "有未保存的通用标准更改" : "通用标准已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
+  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭")))), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "standard" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-system-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "通用提示词标准（所有场景共用）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。"), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": invalid || tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help" }, "修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。"), invalid ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, changed ? "有未保存的通用标准更改" : "通用标准已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
     void handleReset();
   }, disabled: !canReset, title: "把通用提示词标准恢复为插件内置默认内容", "data-dsh-po-action": "reset-prompt" }, "恢复默认"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-primary", onClick: () => {
     void handleSave();

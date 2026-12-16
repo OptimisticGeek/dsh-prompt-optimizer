@@ -3,9 +3,10 @@ import { isComposerUndoContext, isUndoOptimizationShortcut } from './undo-shortc
 import { resolveToolbarAction } from './toolbar-action.js'
 import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
 import {
-  DEFAULT_PROMPT_GROUPS, DEFAULT_SYSTEM_PROMPT,
-  MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_PROMPT_GROUPS,
-  MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL, getBuiltinPromptGroups, isSmartGroupId,
+  DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SYSTEM_PROMPT,
+  MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS,
+  MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
+  getBuiltinPromptGroups, isSmartGroupId,
   normalizeSystemPrompt, parsePromptGroups, resolveSelectedGroup,
   serializePromptGroups,
 } from '../shared/prompt.js'
@@ -60,7 +61,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const writable = config.status === 'ready' && config.writable === true
   const loading = state.status === 'loading'
   const groups = parsePromptGroups(config.status === 'ready' ? config.value?.groupsJson : undefined)
-  const configuredGroupId = config.status === 'ready' && typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : SMART_GROUP_ID
+  const configuredGroupId = config.status === 'ready' && typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId)
   const smartSelected = isSmartGroupId(selectedGroup.id)
   const autoEnabled = config.status === 'ready' && config.value?.optimizeBeforeSend === true
@@ -300,6 +301,14 @@ export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   )
 }
 
+function conditionLines(text) {
+  return String(text ?? '').split(/\r?\n/u).map(line => line.replace(/\s+/gu, ' ').trim()).filter(Boolean)
+}
+
+function conditionLength(lines) {
+  return lines.reduce((total, line) => total + line.length + (total === 0 ? 0 : 1), 0)
+}
+
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID()
@@ -310,19 +319,20 @@ function newGroupId() {
 /** Manage editable prompt groups; every save writes the accepted JSON string setting. */
 export function PromptGroupsManager({ controller, form, config, writable }) {
   const initialGroups = parsePromptGroups(config.value?.groupsJson ?? '')
-  const initialSelectedId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : SMART_GROUP_ID
-  const initialGroup = initialGroups.find(group => group.id === initialSelectedId) ?? initialGroups.find(group => group.id === 'general') ?? initialGroups[0]
+  const initialSelectedId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
+  const initialGroup = initialGroups.find(group => group.id === initialSelectedId) ?? initialGroups[0]
   const [editingId, setEditingId] = useState(initialGroup.id)
   const [creating, setCreating] = useState(false)
   const [label, setLabel] = useState(initialGroup.label)
   const [description, setDescription] = useState(initialGroup.description ?? '')
+  const [triggers, setTriggers] = useState((initialGroup.triggers ?? []).join('\n'))
   const [prompt, setPrompt] = useState(initialGroup.prompt)
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [localFeedback, setLocalFeedback] = useState(null)
   const groups = parsePromptGroups(config.value?.groupsJson ?? '')
-  const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : SMART_GROUP_ID
+  const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
   const selectedGroup = resolveSelectedGroup(groups, selectedGroupId)
   const groupsJson = config.value?.groupsJson ?? ''
 
@@ -330,11 +340,12 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   useEffect(() => {
     if (dirty || creating) return
     const nextGroups = parsePromptGroups(groupsJson)
-    const next = nextGroups.find(group => group.id === editingId) ?? nextGroups.find(group => group.id === 'general') ?? nextGroups[0]
+    const next = nextGroups.find(group => group.id === editingId) ?? nextGroups[0]
     if (next === undefined) return
     setEditingId(next.id)
     setLabel(next.label)
     setDescription(next.description ?? '')
+    setTriggers((next.triggers ?? []).join('\n'))
     setPrompt(next.prompt)
   }, [groupsJson, editingId, creating, dirty])
 
@@ -342,6 +353,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setEditingId(group.id)
     setLabel(group.label)
     setDescription(group.description ?? '')
+    setTriggers((group.triggers ?? []).join('\n'))
     setPrompt(group.prompt)
   }
 
@@ -351,6 +363,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setEditingId('')
     setLabel('')
     setDescription('')
+    setTriggers('')
     setPrompt('')
     setDirty(false)
     setConfirmReset(false)
@@ -360,7 +373,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const handleSelect = useCallback((event) => {
     const id = event.target.value
     if (id === '__new__') return
-    const next = groups.find(group => group.id === id) ?? groups.find(group => group.id === 'general') ?? groups[0]
+    const next = groups.find(group => group.id === id) ?? groups[0]
     if (next === undefined) return
     setCreating(false)
     applyGroup(next)
@@ -384,13 +397,16 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const promptEmpty = trimmedPrompt === ''
   const promptTooLong = trimmedPrompt.length > MAX_GROUP_PROMPT_CHARS
   const descriptionTooLong = trimmedDescription.length > MAX_GROUP_DESCRIPTION_CHARS
+  const triggerLines = conditionLines(triggers)
+  const triggersTooLong = conditionLength(triggerLines) > MAX_GROUP_TRIGGERS_CHARS
   const duplicateLabel = !labelEmpty && groups.some(group => group.label === trimmedLabel && group.id !== editingId)
   const activeGroup = groups.find(group => group.id === editingId)
   const changedFromActive = creating || activeGroup === undefined
     || trimmedLabel !== activeGroup.label || trimmedPrompt !== activeGroup.prompt
     || trimmedDescription !== (activeGroup.description ?? '')
+    || triggerLines.join('\n') !== (activeGroup.triggers ?? []).join('\n')
   const canSaveGroup = writable && !busy && !labelEmpty && !labelTooLong && !promptEmpty && !promptTooLong
-    && !descriptionTooLong && !duplicateLabel && changedFromActive
+    && !descriptionTooLong && !triggersTooLong && !duplicateLabel && changedFromActive
   const builtinIds = new Set(DEFAULT_PROMPT_GROUPS.map(group => group.id))
 
   const handleSaveGroup = useCallback(async () => {
@@ -399,7 +415,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setLocalFeedback(null)
     const wasCreating = creating
     const id = wasCreating ? newGroupId() : editingId
-    const record = { id, label: trimmedLabel, description: trimmedDescription, prompt: trimmedPrompt }
+    const record = { id, label: trimmedLabel, description: trimmedDescription, triggers: triggerLines, prompt: trimmedPrompt }
     const nextGroups = wasCreating ? [...groups, record] : groups.map(group => group.id === id ? record : group)
     try {
       const accepted = await form.set('groupsJson', serializePromptGroups(nextGroups))
@@ -415,6 +431,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setEditingId(id)
       setLabel(trimmedLabel)
       setDescription(trimmedDescription)
+      setTriggers(triggerLines.join('\n'))
       setPrompt(trimmedPrompt)
       setDirty(false)
       setConfirmReset(false)
@@ -427,7 +444,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     } finally {
       setBusy(false)
     }
-  }, [busy, canSaveGroup, controller, creating, editingId, form, groups, trimmedDescription, trimmedLabel, trimmedPrompt])
+  }, [busy, canSaveGroup, controller, creating, editingId, form, groups, triggerLines, triggers, trimmedDescription, trimmedLabel, trimmedPrompt])
 
   const handleDeleteGroup = useCallback(async () => {
     if (busy || !writable || creating || activeGroup === undefined) return
@@ -438,7 +455,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setBusy(true)
     setLocalFeedback(null)
     const nextGroups = groups.filter(group => group.id !== editingId)
-    const target = nextGroups.find(group => group.id === 'general') ?? nextGroups[0]
+    const target = nextGroups[0]
     try {
       const accepted = await form.set('groupsJson', serializePromptGroups(nextGroups))
       if (!accepted) {
@@ -455,7 +472,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setCreating(false)
       setDirty(false)
       setConfirmReset(false)
-    const selectionText = smartMode ? '当前优化模式仍为「智能场景」。' : (selectionPreserved ? `当前选中的固定场景仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前场景为「${target.label}」。`)
+      const selectionText = smartMode ? '当前优化模式仍为「智能场景」。' : (selectionPreserved ? `当前选中的固定场景仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前场景为「${target.label}」。`)
       setLocalFeedback({
         tone: selectionOk ? 'success' : 'error',
         text: selectionOk ? `已删除场景「${trimmedLabel}」；${selectionText}` : `已删除场景，但当前场景保存失败，请在输入框左侧下拉框手动选择。`,
@@ -484,15 +501,15 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
         return
       }
       let selectionOk = true
-      try { await controller.setGroup(SMART_GROUP_ID) } catch { selectionOk = false }
-      const general = defaults.find(group => group.id === 'general') ?? defaults[0]
-      applyGroup(general)
+      try { await controller.setGroup(DEFAULT_SELECTED_GROUP_ID) } catch { selectionOk = false }
+      const firstDefault = defaults[0]
+      applyGroup(firstDefault)
       setCreating(false)
       setDirty(false)
       setConfirmReset(false)
       setLocalFeedback({
         tone: selectionOk ? 'success' : 'error',
-      text: selectionOk ? '已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「日常问答」。' : '内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。',
+        text: selectionOk ? `已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「${firstDefault.label}」。` : '内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。',
       })
     } catch (error) {
       setLocalFeedback({ tone: 'error', text: `恢复内置场景失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
@@ -506,12 +523,15 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       <div className="dsh-po-settings-row">
         <div className="dsh-po-settings-row-text">
           <div className="dsh-po-settings-row-title">场景 <span className="dsh-po-settings-count">{groups.length} / {MAX_PROMPT_GROUPS}</span></div>
-        <p>每个场景有一句适用说明和侧重提示词。输入框默认「智能场景」：不用先选，优化器会按主要交付物从场景说明中选最匹配的一个；主动指定一个场景后，只带该场景的提示词，不再判断适用时机。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
+        <p>每个场景分开保存触发条件、简短摘要和领域侧重点。输入框默认「智能场景」：优化器先按各场景的触发条件选最匹配的一个，再只用它的侧重点；主动指定一个场景后，只带该场景的侧重点，不再发送路由条件。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
         </div>
         <button type="button" className="dsh-po-settings-btn" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建场景</button>
       </div>
-      <ul className="dsh-po-scene-guide" aria-label="各场景什么时候选">
-        {groups.map(group => <li key={group.id}><strong>{group.label}</strong>：{group.description || '未填写说明'}</li>)}
+      <ul className="dsh-po-scene-guide" aria-label="各场景触发条件">
+        {groups.map(group => <li key={group.id}>
+          <strong>{group.label}</strong>{group.description ? `：${group.description}` : ''}
+          <span> 触发：{(group.triggers ?? []).length > 0 ? (group.triggers ?? []).join('；') : '未填写'}。</span>
+        </li>)}
       </ul>
       <label className="dsh-po-settings-label" htmlFor="dsh-po-group-manager">
         <span>编辑场景</span>
@@ -526,22 +546,27 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
           <input id="dsh-po-group-label" className="dsh-po-settings-input" value={label} onChange={markEdited(setLabel)} disabled={busy || !writable} placeholder="例如：学术写作" aria-invalid={labelTooLong || duplicateLabel ? 'true' : 'false'} data-dsh-po-field="groupLabel" />
         </div>
         <div className="dsh-po-settings-field">
-          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>什么时候选它（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
-          <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="说明什么时候选这个场景" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
+          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>界面摘要（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
+          <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="用一句话说明这个场景管什么" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
         </div>
+      </div>
+      <div className="dsh-po-settings-field">
+        <label className="dsh-po-settings-label" htmlFor="dsh-po-group-triggers"><span>触发条件（每行一条，满足任一条考虑选它）</span><span className="dsh-po-settings-count">{conditionLength(triggerLines)} / {MAX_GROUP_TRIGGERS_CHARS}</span></label>
+        <textarea id="dsh-po-group-triggers" className="dsh-po-settings-textarea is-compact" value={triggers} onChange={markEdited(setTriggers)} disabled={busy || !writable} rows={3} placeholder="用户提出什么请求、主要成品是什么" aria-invalid={triggersTooLong ? 'true' : 'false'} data-dsh-po-field="groupTriggers" />
       </div>
       <label className="dsh-po-settings-label" htmlFor="dsh-po-group-prompt"><span>场景提示词</span><span className="dsh-po-settings-count">{prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span></label>
       <textarea id="dsh-po-group-prompt" className="dsh-po-settings-textarea is-compact" value={prompt} onChange={markEdited(setPrompt)} disabled={busy || !writable} spellCheck={false} placeholder="描述该场景关注的信息、输出标准与不要过度扩写的边界" aria-invalid={promptTooLong ? 'true' : 'false'} data-dsh-po-field="groupPrompt" />
       {labelTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景名称不能超过 {MAX_GROUP_LABEL_CHARS} 个字符。</p> : null}
       {duplicateLabel ? <p role="alert" className="dsh-po-settings-feedback is-error">已有同名场景，请换一个名称。</p> : null}
-      {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景说明不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
+      {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">界面摘要不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
+      {triggersTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">触发条件合计不能超过 {MAX_GROUP_TRIGGERS_CHARS} 个字符。</p> : null}
       {promptTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景提示词不能超过 {MAX_GROUP_PROMPT_CHARS} 个字符。</p> : null}
       {!creating && groups.length <= 1 ? <p className="dsh-po-settings-placeholder">至少保留一个场景。</p> : null}
       <div className="dsh-po-settings-actions">
         <span className="dsh-po-settings-dirty">{creating ? '正在新建场景（未保存）' : changedFromActive ? '有未保存的场景更改' : '场景已同步'}</span>
         <div className="dsh-po-settings-buttons">
           {creating ? (
-            <button type="button" className="dsh-po-settings-btn" onClick={() => { const fallback = groups.find(group => group.id === editingId) ?? groups.find(group => group.id === 'general') ?? groups[0]; if (fallback) { applyGroup(fallback); setCreating(false); setDirty(false); setLocalFeedback(null) } }} disabled={busy} data-dsh-po-action="cancel-new-group">取消新建</button>
+            <button type="button" className="dsh-po-settings-btn" onClick={() => { const fallback = groups.find(group => group.id === editingId) ?? groups[0]; if (fallback) { applyGroup(fallback); setCreating(false); setDirty(false); setLocalFeedback(null) } }} disabled={busy} data-dsh-po-action="cancel-new-group">取消新建</button>
           ) : (
             <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
           )}
@@ -655,7 +680,7 @@ export function PromptOptimizerSettings({ controller, form }) {
     <div className="dsh-po-settings" data-dsh-prompt-optimizer="settings">
       <div>
         <h3>提示词优化</h3>
-        <p>目标是让 AI 补全必要逻辑后仍准确执行，而不是把提示词写得更长。优化先保留清楚的意图与事实，只补完成原目标所需的逻辑，不编造未知信息、不新增范围；场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
+        <p>目标是按实际需要把话改写得更清楚、自然、好用，而不是更长、更结构化。原文清楚具体时尽量少改、保持简短；只有原文过于笼统或信息太少时，才补一两项真正影响结果的关键点；不编造事实、不新增范围、不套完整模板。场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
       </div>
       <div className="dsh-po-settings-card" data-dsh-po-section="behavior">
         <div className="dsh-po-settings-row">
@@ -675,9 +700,9 @@ export function PromptOptimizerSettings({ controller, form }) {
           <span>通用提示词标准（所有场景共用）</span>
           <span className="dsh-po-settings-count">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
         </label>
-        <p>这是所有场景共用的基础提示词：先保留清楚的意图，再补齐必要逻辑，分清事实与假设，不扣留交付，只输出纯文本。智能场景时会把每个场景的适用说明和提示词交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的提示词，仍只调用一次模型。</p>
+        <p>这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。</p>
         <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={invalid || tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
-        <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只输出可直接使用的纯文本正文”等输出约束，除非你确实想改变输出行为。</p>
+        <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。</p>
         {invalid ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。</p> : null}
         {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
       </div>
