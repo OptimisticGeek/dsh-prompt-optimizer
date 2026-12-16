@@ -1,7 +1,8 @@
-import { createElement as h, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, createElement as h, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isComposerUndoContext, isUndoOptimizationShortcut } from './undo-shortcut.js'
 import { resolveToolbarAction } from './toolbar-action.js'
 import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
+import { buildSmartPromptPreview, parseReadablePrompt } from './smart-prompt-preview.js'
 import {
   DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SYSTEM_PROMPT,
   MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS,
@@ -27,6 +28,70 @@ function UndoIcon({ size = 13 }) {
       <path d="M5 11.5h8.5a5 5 0 010 10H11" transform="translate(0 -3)" />
     </svg>
   )
+}
+
+function AutoModeIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13.5 2.5 5 13h6l-1 8.5L19 10h-6.2l.7-7.5Z" />
+    </svg>
+  )
+}
+
+function ScenesIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+      <path d="m3 12 9 5 9-5" />
+      <path d="m3 16 9 5 9-5" />
+    </svg>
+  )
+}
+
+function StandardIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 6h7M15 6h5M4 12h3M11 12h9M4 18h9M17 18h3" />
+      <circle cx="13" cy="6" r="2" />
+      <circle cx="9" cy="12" r="2" />
+      <circle cx="15" cy="18" r="2" />
+    </svg>
+  )
+}
+
+function PreviewIcon({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 3.5h7l4 4V20H7z" />
+      <path d="M14 3.5V8h4" />
+      <path d="M10 12h5M10 15.5h5" />
+    </svg>
+  )
+}
+
+/** Readable rendering of the final prompt; wording is identical to the raw text. */
+function ReadablePromptBlock({ block, inQuote = false }) {
+  if (block.type === 'heading') {
+    if (inQuote) return <p className="dsh-po-readable-heading is-quoted">{block.text}</p>
+    return block.level === 2
+      ? <h5 className="dsh-po-readable-heading">{block.text}</h5>
+      : <h6 className="dsh-po-readable-heading is-scene">{block.text}</h6>
+  }
+  if (block.type === 'quote') {
+    return <blockquote className="dsh-po-readable-quote">{block.blocks.map((child, index) => <ReadablePromptBlock key={index} block={child} inQuote />)}</blockquote>
+  }
+  if (block.type === 'list') {
+    const items = block.items.map((item, index) => <li key={index}>{item}</li>)
+    return block.ordered
+      ? <ol className="dsh-po-readable-list is-ordered">{items}</ol>
+      : <ul className="dsh-po-readable-list">{items}</ul>
+  }
+  return <p className={`dsh-po-readable-p${block.text === '触发条件：' ? ' is-label' : ''}`}>{block.text}</p>
+}
+
+function ReadablePrompt({ text }) {
+  const blocks = useMemo(() => parseReadablePrompt(text), [text])
+  return <div className="dsh-po-readable">{blocks.map((block, index) => <ReadablePromptBlock key={index} block={block} />)}</div>
 }
 
 function Spinner() {
@@ -331,6 +396,8 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const [triggers, setTriggers] = useState((initialGroup.triggers ?? []).join('\n'))
   const [prompt, setPrompt] = useState(initialGroup.prompt)
   const [dirty, setDirty] = useState(false)
+  // The editor stays tucked away until a scene card or "new scene" is clicked.
+  const [editorOpen, setEditorOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [localFeedback, setLocalFeedback] = useState(null)
@@ -359,6 +426,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const startCreate = useCallback(() => {
     if (busy || !writable || groups.length >= MAX_PROMPT_GROUPS) return
     setCreating(true)
+    setEditorOpen(true)
     setEditingId('')
     setLabel('')
     setDescription('')
@@ -375,6 +443,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     const next = groups.find(group => group.id === id) ?? groups[0]
     if (next === undefined) return
     setCreating(false)
+    setEditorOpen(true)
     applyGroup(next)
     setDirty(false)
     setConfirmReset(false)
@@ -407,6 +476,29 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   const canSaveGroup = writable && !busy && !labelEmpty && !labelTooLong && !promptEmpty && !promptTooLong
     && !descriptionTooLong && !triggersTooLong && !duplicateLabel && changedFromActive
   const builtinIds = new Set(DEFAULT_PROMPT_GROUPS.map(group => group.id))
+
+  // Clicking a compact scene card opens the editor for that scene only.
+  const handleOpenGroup = (group) => {
+    if (busy) return
+    setCreating(false)
+    applyGroup(group)
+    setDirty(false)
+    setConfirmReset(false)
+    setLocalFeedback(null)
+    setEditorOpen(true)
+  }
+
+  // Collapsing the editor discards an unsaved draft and restores the accepted scene values.
+  const handleCloseEditor = () => {
+    if (busy) return
+    const fallback = creating ? (groups.find(group => group.id === editingId) ?? groups[0]) : activeGroup
+    if (fallback !== undefined) applyGroup(fallback)
+    setCreating(false)
+    setDirty(false)
+    setConfirmReset(false)
+    setLocalFeedback(null)
+    setEditorOpen(false)
+  }
 
   const handleSaveGroup = useCallback(async () => {
     if (!canSaveGroup || busy) return
@@ -517,64 +609,107 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     }
   }, [busy, confirmReset, controller, form, writable])
 
+  const sceneEditing = creating || changedFromActive
+
   return (
-    <div className="dsh-po-settings-card" data-dsh-po-section="prompt-groups">
-      <div className="dsh-po-settings-row">
-        <div className="dsh-po-settings-row-text">
-          <div className="dsh-po-settings-row-title">场景 <span className="dsh-po-settings-count">{groups.length} / {MAX_PROMPT_GROUPS}</span></div>
-        <p>每个场景分开保存触发条件、简短摘要和领域侧重点。输入框默认「智能场景」：优化器先按各场景的触发条件选最匹配的一个，再只用它的侧重点；主动指定一个场景后，只带该场景的侧重点，不再发送路由条件。全程只发送一次优化请求。当前场景：{isSmartGroupId(selectedGroup.id) ? '智能场景' : `指定「${selectedGroup.label}」`}。</p>
+    <section className="dsh-po-scenes" data-dsh-po-section="prompt-groups" aria-labelledby="dsh-po-scenes-title">
+      <div className="dsh-po-settings-card dsh-po-scenes-overview">
+        <div className="dsh-po-section-head">
+          <span className="dsh-po-section-icon" aria-hidden="true"><ScenesIcon /></span>
+          <div className="dsh-po-section-copy">
+            <div className="dsh-po-section-title-line">
+              <h4 className="dsh-po-section-title" id="dsh-po-scenes-title">场景</h4>
+              <span className="dsh-po-settings-count dsh-po-count-pill">{groups.length} / {MAX_PROMPT_GROUPS}</span>
+            </div>
+            <p className="dsh-po-section-desc" data-dsh-po-desc="scenes">每个场景是一种改写视角，默认由「智能场景」自动选用，点击即可编辑。</p>
+          </div>
+          <button type="button" className="dsh-po-settings-btn is-accent" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建场景</button>
         </div>
-        <button type="button" className="dsh-po-settings-btn" onClick={startCreate} disabled={!writable || busy || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">＋ 新建场景</button>
+        <ul className="dsh-po-scene-guide" aria-label="场景列表，点击可编辑">
+          {groups.map(group => {
+            const isCurrentScene = !isSmartGroupId(selectedGroup.id) && group.id === selectedGroup.id
+            const isEditingScene = editorOpen && group.id === editingId
+            return (
+              <li key={group.id} className="dsh-po-scene-entry">
+                <button
+                  type="button"
+                  className={`dsh-po-scene-card${isCurrentScene ? ' is-current' : ''}${isEditingScene ? ' is-editing' : ''}`}
+                  onClick={() => { handleOpenGroup(group) }}
+                  disabled={busy}
+                  aria-expanded={isEditingScene}
+                  aria-controls={isEditingScene ? 'dsh-po-scene-editor' : undefined}
+                  data-dsh-po-action="edit-group"
+                  data-dsh-po-group={group.id}
+                >
+                  <span className="dsh-po-scene-card-label">
+                    <strong>{group.label}</strong>
+                    {isCurrentScene ? <span className="dsh-po-scene-card-flag">当前</span> : null}
+                  </span>
+                  <span className="dsh-po-scene-card-desc">{group.description || '未填写界面摘要。'}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
       </div>
-      <ul className="dsh-po-scene-guide" aria-label="各场景触发条件">
-        {groups.map(group => <li key={group.id}>
-          <strong>{group.label}</strong>{group.description ? `：${group.description}` : ''}
-          <span> 触发：{(group.triggers ?? []).length > 0 ? (group.triggers ?? []).join('；') : '未填写'}。</span>
-        </li>)}
-      </ul>
-      <label className="dsh-po-settings-label" htmlFor="dsh-po-group-manager">
-        <span>编辑场景</span>
-      </label>
-      <select id="dsh-po-group-manager" className="dsh-po-settings-select" value={creating ? '__new__' : editingId} onChange={handleSelect} disabled={busy || !writable}>
-        {creating ? <option value="__new__">新场景（未保存）</option> : null}
-        {groups.map(group => <option key={group.id} value={group.id}>{group.label}{group.id === selectedGroup.id ? '（当前）' : ''}{builtinIds.has(group.id) ? '' : ' · 自定义'}</option>)}
-      </select>
-      <div className="dsh-po-settings-grid">
-        <div className="dsh-po-settings-field">
-          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-label"><span>场景名称</span><span className="dsh-po-settings-count">{label.length} / {MAX_GROUP_LABEL_CHARS}</span></label>
-          <input id="dsh-po-group-label" className="dsh-po-settings-input" value={label} onChange={markEdited(setLabel)} disabled={busy || !writable} placeholder="例如：学术写作" aria-invalid={labelTooLong || duplicateLabel ? 'true' : 'false'} data-dsh-po-field="groupLabel" />
+      {editorOpen ? (
+        <div id="dsh-po-scene-editor" className="dsh-po-settings-card dsh-po-scene-editor">
+          <div className="dsh-po-settings-picker">
+            <div className="dsh-po-editor-head">
+              <label className="dsh-po-settings-label" htmlFor="dsh-po-group-manager">
+                <span>编辑场景</span>
+              </label>
+              {creating ? null : (
+                <button type="button" className="dsh-po-settings-btn is-small" onClick={handleCloseEditor} disabled={busy} title={changedFromActive ? '放弃未保存的草稿并收起编辑区' : '收起编辑区'} data-dsh-po-action="close-group">{changedFromActive ? '取消编辑' : '收起编辑'}</button>
+              )}
+            </div>
+          <select id="dsh-po-group-manager" className="dsh-po-settings-select" value={creating ? '__new__' : editingId} onChange={handleSelect} disabled={busy || !writable}>
+            {creating ? <option value="__new__">新场景（未保存）</option> : null}
+            {groups.map(group => <option key={group.id} value={group.id}>{group.label}{group.id === selectedGroup.id ? '（当前）' : ''}{builtinIds.has(group.id) ? '' : ' · 自定义'}</option>)}
+          </select>
         </div>
-        <div className="dsh-po-settings-field">
-          <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>界面摘要（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
-          <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="用一句话说明这个场景管什么" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
+        <div className="dsh-po-settings-form">
+          <div className="dsh-po-settings-grid">
+            <div className="dsh-po-settings-field">
+              <label className="dsh-po-settings-label" htmlFor="dsh-po-group-label"><span>场景名称</span><span className="dsh-po-settings-count">{label.length} / {MAX_GROUP_LABEL_CHARS}</span></label>
+              <input id="dsh-po-group-label" className="dsh-po-settings-input" value={label} onChange={markEdited(setLabel)} disabled={busy || !writable} placeholder="例如：学术写作" aria-invalid={labelTooLong || duplicateLabel ? 'true' : 'false'} data-dsh-po-field="groupLabel" />
+            </div>
+            <div className="dsh-po-settings-field">
+              <label className="dsh-po-settings-label" htmlFor="dsh-po-group-description"><span>界面摘要（可选）</span><span className="dsh-po-settings-count">{description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span></label>
+              <input id="dsh-po-group-description" className="dsh-po-settings-input" value={description} onChange={markEdited(setDescription)} disabled={busy || !writable} placeholder="用一句话说明这个场景管什么" aria-invalid={descriptionTooLong ? 'true' : 'false'} data-dsh-po-field="groupDescription" />
+            </div>
+          </div>
+          <div className="dsh-po-settings-field">
+            <label className="dsh-po-settings-label" htmlFor="dsh-po-group-triggers"><span>触发条件（每行一条，满足任一条考虑选它）</span><span className="dsh-po-settings-count">{conditionLength(triggerLines)} / {MAX_GROUP_TRIGGERS_CHARS}</span></label>
+            <textarea id="dsh-po-group-triggers" className="dsh-po-settings-textarea is-triggers" value={triggers} onChange={markEdited(setTriggers)} disabled={busy || !writable} rows={3} placeholder="用户提出什么请求、主要成品是什么" aria-invalid={triggersTooLong ? 'true' : 'false'} data-dsh-po-field="groupTriggers" />
+          </div>
+          <div className="dsh-po-settings-field">
+            <label className="dsh-po-settings-label" htmlFor="dsh-po-group-prompt"><span>场景提示词</span><span className="dsh-po-settings-count">{prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span></label>
+            <textarea id="dsh-po-group-prompt" className="dsh-po-settings-textarea is-compact" value={prompt} onChange={markEdited(setPrompt)} disabled={busy || !writable} spellCheck={false} placeholder="描述该场景关注的信息、输出标准与不要过度扩写的边界" aria-invalid={promptTooLong ? 'true' : 'false'} data-dsh-po-field="groupPrompt" />
+          </div>
+          {labelTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景名称不能超过 {MAX_GROUP_LABEL_CHARS} 个字符。</p> : null}
+          {duplicateLabel ? <p role="alert" className="dsh-po-settings-feedback is-error">已有同名场景，请换一个名称。</p> : null}
+          {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">界面摘要不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
+          {triggersTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">触发条件合计不能超过 {MAX_GROUP_TRIGGERS_CHARS} 个字符。</p> : null}
+          {promptTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景提示词不能超过 {MAX_GROUP_PROMPT_CHARS} 个字符。</p> : null}
+          {!creating && groups.length <= 1 ? <p className="dsh-po-settings-placeholder">至少保留一个场景。</p> : null}
+        </div>
+        <div className="dsh-po-settings-actions">
+          <span className={`dsh-po-settings-dirty${sceneEditing ? ' is-dirty' : ''}`}>{creating ? '正在新建场景（未保存）' : changedFromActive ? '有未保存的场景更改' : '场景已同步'}</span>
+          <div className="dsh-po-settings-buttons">
+            {creating ? (
+              <button type="button" className="dsh-po-settings-btn" onClick={handleCloseEditor} disabled={busy} data-dsh-po-action="cancel-new-group">取消新建</button>
+            ) : (
+              <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
+            )}
+            <button type="button" className={`dsh-po-settings-btn${confirmReset ? ' is-danger' : ''}`} onClick={() => { void handleRestoreGroups() }} disabled={!writable || busy} data-dsh-po-action="restore-groups">{confirmReset ? '确认恢复内置' : '恢复内置场景'}</button>
+            <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSaveGroup() }} disabled={!canSaveGroup} aria-busy={busy ? 'true' : 'false'} data-dsh-po-action="save-group">{busy ? '保存中…' : creating ? '创建场景' : '保存场景'}</button>
+          </div>
+          {localFeedback !== null ? <p role={localFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${localFeedback.tone}`} data-dsh-po-group-feedback={localFeedback.tone}>{localFeedback.text}</p> : null}
         </div>
       </div>
-      <div className="dsh-po-settings-field">
-        <label className="dsh-po-settings-label" htmlFor="dsh-po-group-triggers"><span>触发条件（每行一条，满足任一条考虑选它）</span><span className="dsh-po-settings-count">{conditionLength(triggerLines)} / {MAX_GROUP_TRIGGERS_CHARS}</span></label>
-        <textarea id="dsh-po-group-triggers" className="dsh-po-settings-textarea is-compact" value={triggers} onChange={markEdited(setTriggers)} disabled={busy || !writable} rows={3} placeholder="用户提出什么请求、主要成品是什么" aria-invalid={triggersTooLong ? 'true' : 'false'} data-dsh-po-field="groupTriggers" />
-      </div>
-      <label className="dsh-po-settings-label" htmlFor="dsh-po-group-prompt"><span>场景提示词</span><span className="dsh-po-settings-count">{prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span></label>
-      <textarea id="dsh-po-group-prompt" className="dsh-po-settings-textarea is-compact" value={prompt} onChange={markEdited(setPrompt)} disabled={busy || !writable} spellCheck={false} placeholder="描述该场景关注的信息、输出标准与不要过度扩写的边界" aria-invalid={promptTooLong ? 'true' : 'false'} data-dsh-po-field="groupPrompt" />
-      {labelTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景名称不能超过 {MAX_GROUP_LABEL_CHARS} 个字符。</p> : null}
-      {duplicateLabel ? <p role="alert" className="dsh-po-settings-feedback is-error">已有同名场景，请换一个名称。</p> : null}
-      {descriptionTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">界面摘要不能超过 {MAX_GROUP_DESCRIPTION_CHARS} 个字符。</p> : null}
-      {triggersTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">触发条件合计不能超过 {MAX_GROUP_TRIGGERS_CHARS} 个字符。</p> : null}
-      {promptTooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">场景提示词不能超过 {MAX_GROUP_PROMPT_CHARS} 个字符。</p> : null}
-      {!creating && groups.length <= 1 ? <p className="dsh-po-settings-placeholder">至少保留一个场景。</p> : null}
-      <div className="dsh-po-settings-actions">
-        <span className="dsh-po-settings-dirty">{creating ? '正在新建场景（未保存）' : changedFromActive ? '有未保存的场景更改' : '场景已同步'}</span>
-        <div className="dsh-po-settings-buttons">
-          {creating ? (
-            <button type="button" className="dsh-po-settings-btn" onClick={() => { const fallback = groups.find(group => group.id === editingId) ?? groups[0]; if (fallback) { applyGroup(fallback); setCreating(false); setDirty(false); setLocalFeedback(null) } }} disabled={busy} data-dsh-po-action="cancel-new-group">取消新建</button>
-          ) : (
-            <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
-          )}
-          <button type="button" className={`dsh-po-settings-btn${confirmReset ? ' is-danger' : ''}`} onClick={() => { void handleRestoreGroups() }} disabled={!writable || busy} data-dsh-po-action="restore-groups">{confirmReset ? '确认恢复内置' : '恢复内置场景'}</button>
-          <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSaveGroup() }} disabled={!canSaveGroup} aria-busy={busy ? 'true' : 'false'} data-dsh-po-action="save-group">{busy ? '保存中…' : creating ? '创建场景' : '保存场景'}</button>
-        </div>
-        {localFeedback !== null ? <p role={localFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${localFeedback.tone}`} data-dsh-po-group-feedback={localFeedback.tone}>{localFeedback.text}</p> : null}
-      </div>
-    </div>
+      ) : null}
+    </section>
   )
 }
 
@@ -593,7 +728,15 @@ export function PromptOptimizerSettings({ controller, form }) {
   const [saving, setSaving] = useState(false)
   const [pendingAuto, setPendingAuto] = useState(false)
   const [feedback, setFeedback] = useState(null)
+  const [autoFeedback, setAutoFeedback] = useState(null)
+  const [standardOpen, setStandardOpen] = useState(false)
+  const [previewView, setPreviewView] = useState('readable')
   const acceptedRef = useRef(acceptedPrompt)
+  // Always preview the accepted (saved) configuration, never an unsaved draft.
+  const smartPreview = useMemo(() => buildSmartPromptPreview({
+    systemPrompt: ready ? config.value.systemPrompt : '',
+    groupsJson: ready ? config.value.groupsJson : '',
+  }), [ready, config.value?.systemPrompt, config.value?.groupsJson])
 
   useEffect(() => {
     const changed = acceptedRef.current !== acceptedPrompt
@@ -632,7 +775,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       acceptedRef.current = nextAccepted
       setFeedback({
         tone: 'success',
-        text: value === '' ? '已恢复内置默认通用标准，后续会随插件升级自动更新。' : '已保存通用标准，后续优化将使用新配置。',
+        text: value === '' ? '已恢复内置默认基础提示词，后续会随插件升级自动更新。' : '已保存基础提示词，后续优化将使用新配置。',
       })
     } catch (error) {
       setFeedback({ tone: 'error', text: `保存失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
@@ -654,7 +797,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       setDraft(DEFAULT_SYSTEM_PROMPT)
       setDirtyState(false)
       acceptedRef.current = DEFAULT_SYSTEM_PROMPT
-      setFeedback({ tone: 'success', text: '已恢复内置默认通用标准，后续会随插件升级自动更新。' })
+      setFeedback({ tone: 'success', text: '已恢复内置默认基础提示词，后续会随插件升级自动更新。' })
     } catch (error) {
       setFeedback({ tone: 'error', text: `恢复默认失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
     } finally {
@@ -662,15 +805,24 @@ export function PromptOptimizerSettings({ controller, form }) {
     }
   }, [canReset, form])
 
+  // Collapsing the base-prompt editor discards an unsaved draft.
+  const handleCloseStandard = useCallback(() => {
+    if (saving) return
+    setDraft(acceptedPrompt)
+    setDirtyState(false)
+    setFeedback(null)
+    setStandardOpen(false)
+  }, [acceptedPrompt, saving])
+
   const handleAuto = useCallback(async () => {
     if (pendingAuto || !writable) return
     setPendingAuto(true)
-    setFeedback(null)
+    setAutoFeedback(null)
     try {
       await controller.setAuto(!acceptedAuto)
-      setFeedback({ tone: 'success', text: acceptedAuto ? '已关闭自动优化：按 Enter 会直接发送原话，不再自动优化。' : '已开启自动优化：发送时先优化，并自动发送优化后的内容；手动点 ✦ 仍只回填。' })
+      setAutoFeedback({ tone: 'success', text: acceptedAuto ? '已关闭自动优化：按 Enter 会直接发送原话，不再自动优化。' : '已开启自动优化：发送时先优化，并自动发送优化后的内容；手动点 ✦ 仍只回填。' })
     } catch (error) {
-      setFeedback({ tone: 'error', text: typeof error?.message === 'string' ? error.message : '自动优化开关保存失败。' })
+      setAutoFeedback({ tone: 'error', text: typeof error?.message === 'string' ? error.message : '自动优化开关保存失败。' })
     } finally {
       setPendingAuto(false)
     }
@@ -685,43 +837,79 @@ export function PromptOptimizerSettings({ controller, form }) {
 
   return (
     <div className="dsh-po-settings" data-dsh-prompt-optimizer="settings">
-      <div>
+      <header className="dsh-po-settings-hero">
         <h3>提示词优化</h3>
-        <p>目标是按实际需要把话改写得更清楚、自然、好用，而不是更长、更结构化。原文清楚具体时尽量少改、保持简短；只有原文过于笼统或信息太少时，才补一两项真正影响结果的关键点；不编造事实、不新增范围、不套完整模板。场景和通用标准修改后点“保存”生效，下面的开关立即生效。</p>
-      </div>
-      <div className="dsh-po-settings-card" data-dsh-po-section="behavior">
-        <div className="dsh-po-settings-row">
-          <div className="dsh-po-settings-row-text">
-            <div className="dsh-po-settings-row-title">自动优化</div>
-        <p>{acceptedAuto ? '已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。' : '已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。'}</p>
+        <p className="dsh-po-settings-lead">把输入的话改得更清楚、自然，尽量保留原意。</p>
+      </header>
+      <section className="dsh-po-settings-card dsh-po-behavior-card" data-dsh-po-section="behavior" aria-labelledby="dsh-po-behavior-title">
+        <div className="dsh-po-behavior-row">
+          <span className="dsh-po-section-icon" aria-hidden="true"><AutoModeIcon /></span>
+          <div className="dsh-po-behavior-copy">
+            <h4 className="dsh-po-section-title" id="dsh-po-behavior-title">自动优化</h4>
+            <p className="dsh-po-behavior-desc">{acceptedAuto ? '已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。' : '已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。'}</p>
           </div>
           <button type="button" role="switch" aria-checked={acceptedAuto} aria-label="自动优化" className={`dsh-po-auto dsh-po-settings-switch${acceptedAuto ? ' is-on' : ''}`} onClick={() => { void handleAuto() }} disabled={!writable || pendingAuto} data-dsh-po-action="settings-auto">
             <span className="dsh-po-auto-track" aria-hidden="true"><span className="dsh-po-auto-thumb" /></span>
             <span>{pendingAuto ? '保存中…' : acceptedAuto ? '已开启' : '已关闭'}</span>
           </button>
         </div>
-      </div>
-      <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />
-      <div className="dsh-po-settings-card" data-dsh-po-section="standard">
-        <label className="dsh-po-settings-label" htmlFor="dsh-po-system-prompt">
-          <span>通用提示词标准（所有场景共用）</span>
-          <span className="dsh-po-settings-count">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
-        </label>
-        <p>这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。</p>
-        <p>{customized ? '当前使用你保存的自定义内容，插件升级不会改动它。' : '当前使用内置默认内容，插件升级时会自动更新；保存与内置默认完全相同的文本也会回到这一状态。'}</p>
-        <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
-        <p id="dsh-po-system-prompt-help">修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。</p>
-        {normalized === '' ? <p className="dsh-po-settings-feedback is-info">保存后将使用内置默认通用标准。</p> : null}
-        {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">通用提示词标准不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
-      </div>
-      <div className="dsh-po-settings-actions">
-        <span className="dsh-po-settings-dirty">{changed ? '有未保存的通用标准更改' : '通用标准已同步'}</span>
-        <div className="dsh-po-settings-buttons">
-          <button type="button" className="dsh-po-settings-btn" onClick={() => { void handleReset() }} disabled={!canReset} title="把通用提示词标准恢复为插件内置默认内容" data-dsh-po-action="reset-prompt">恢复默认</button>
-          <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSave() }} disabled={!canSave} aria-busy={saving ? 'true' : 'false'} data-dsh-po-action="save-prompt">{saving ? '保存中…' : '保存'}</button>
+        {autoFeedback !== null ? <p role={autoFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${autoFeedback.tone}`} data-dsh-po-auto-feedback={autoFeedback.tone}>{autoFeedback.text}</p> : null}
+      </section>
+      <section className="dsh-po-settings-card dsh-po-standard-card" data-dsh-po-section="standard" aria-labelledby="dsh-po-standard-title">
+        <div className="dsh-po-section-head">
+          <span className="dsh-po-section-icon" aria-hidden="true"><StandardIcon /></span>
+          <div className="dsh-po-section-copy">
+            <div className="dsh-po-section-title-line">
+              <h4 className="dsh-po-section-title" id="dsh-po-standard-title"><label htmlFor={standardOpen ? 'dsh-po-system-prompt' : undefined}>基础提示词</label></h4>
+              <span className="dsh-po-settings-count dsh-po-count-pill">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
+            </div>
+            <p className="dsh-po-section-desc" data-dsh-po-desc="standard">所有场景都先按这份基础规则改写。</p>
+            <p className={`dsh-po-standard-status${customized ? ' is-custom' : ''}`}>{customized ? '已自定义，升级不会覆盖。' : '使用内置默认，随插件更新。'}</p>
+          </div>
+          <button type="button" className={`dsh-po-settings-btn is-small${standardOpen ? '' : ' is-accent'}`} onClick={standardOpen ? handleCloseStandard : () => setStandardOpen(true)} disabled={saving} title={!standardOpen ? '展开编辑基础提示词' : changed ? '放弃未保存的修改并收起' : '收起基础提示词编辑区'} data-dsh-po-action="toggle-standard">{standardOpen ? (changed ? '取消修改' : '收起') : '展开编辑'}</button>
         </div>
-        {feedback !== null ? <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${feedback.tone}`} data-dsh-po-feedback={feedback.tone}>{feedback.text}</p> : null}
-      </div>
+        {standardOpen ? (
+          <>
+            <div className="dsh-po-standard-editor">
+              <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
+              <p id="dsh-po-system-prompt-help" className="dsh-po-settings-help">只影响后续优化，不会改动场景设置。</p>
+              {normalized === '' ? <p className="dsh-po-settings-feedback is-info">保存后将使用内置默认基础提示词。</p> : null}
+              {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">基础提示词不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
+            </div>
+            <div className="dsh-po-settings-actions">
+              <span className={`dsh-po-settings-dirty${changed ? ' is-dirty' : ''}`}>{changed ? '有未保存的基础提示词更改' : '基础提示词已同步'}</span>
+              <div className="dsh-po-settings-buttons">
+                <button type="button" className="dsh-po-settings-btn" onClick={() => { void handleReset() }} disabled={!canReset} title="恢复插件内置的默认基础提示词" data-dsh-po-action="reset-prompt">恢复默认</button>
+                <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSave() }} disabled={!canSave} aria-busy={saving ? 'true' : 'false'} data-dsh-po-action="save-prompt">{saving ? '保存中…' : '保存'}</button>
+              </div>
+              {feedback !== null ? <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${feedback.tone}`} data-dsh-po-feedback={feedback.tone}>{feedback.text}</p> : null}
+            </div>
+          </>
+        ) : null}
+      </section>
+      <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />
+      <section className="dsh-po-settings-card dsh-po-preview-card" data-dsh-po-section="smart-preview" aria-labelledby="dsh-po-preview-title">
+        <div className="dsh-po-section-head">
+          <span className="dsh-po-section-icon" aria-hidden="true"><PreviewIcon /></span>
+          <div className="dsh-po-section-copy">
+            <div className="dsh-po-section-title-line">
+              <h4 className="dsh-po-section-title" id="dsh-po-preview-title">「智能场景」融合提示词</h4>
+              <span className="dsh-po-preview-total" data-dsh-po-preview-total="">总占用 {smartPreview.total} 字符</span>
+            </div>
+            <p className="dsh-po-section-desc">基础提示词和所有场景合并后的最终内容，按已保存的设置计算。</p>
+            <p className="dsh-po-preview-breakdown" data-dsh-po-preview-breakdown="">基础 {smartPreview.base} 字符 + 场景部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个场景）</p>
+          </div>
+          <div className="dsh-po-view-switch" role="group" aria-label="提示词展示形式">
+            <button type="button" aria-pressed={previewView === 'readable'} onClick={() => setPreviewView('readable')} data-dsh-po-preview-view="readable">可读文本</button>
+            <button type="button" aria-pressed={previewView === 'raw'} onClick={() => setPreviewView('raw')} data-dsh-po-preview-view="raw">原始文本</button>
+          </div>
+        </div>
+        <div className="dsh-po-preview-body" role="region" aria-label="智能场景最终生效提示词" tabIndex={0} data-dsh-po-preview-mode={previewView}>
+          {previewView === 'readable'
+            ? <ReadablePrompt text={smartPreview.text} />
+            : <pre className="dsh-po-preview-raw" data-dsh-po-preview-raw="">{smartPreview.text}</pre>}
+        </div>
+      </section>
     </div>
   )
 }

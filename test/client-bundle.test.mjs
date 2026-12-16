@@ -11,12 +11,15 @@ async function loadDefinition() {
   return definition
 }
 
-function fakeReact() {
+function fakeReact(stateOverrides = {}) {
+  let stateIndex = 0
   return {
+    Fragment: Symbol.for('react.fragment'),
     createElement: (type, props, ...children) => ({ type, props, children }),
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
     useRef: (value) => ({ current: value }),
-    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useState: (value) => { const index = stateIndex++; const initial = typeof value === 'function' ? value() : value; return [Object.hasOwn(stateOverrides, index) ? stateOverrides[index] : initial, () => {}] },
+    useMemo: (fn) => fn(),
     useCallback: (fn) => fn,
     useEffect: () => {},
   }
@@ -113,7 +116,7 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
 
 test('built bundle exposes six scenes plus smart, the original scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复内置场景', '通用提示词标准']) {
+  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复内置场景', '基础提示词', '融合提示词']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
   for (const scene of ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通']) {
@@ -175,7 +178,7 @@ test('built bundle exposes six scenes plus smart, the original scene selector la
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
   // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
-  for (const text of ['智能场景', '需求拆解', '恢复为「智能场景」', '全程只发送一次优化请求', '只带该场景的侧重点']) {
+  for (const text of ['智能场景', '需求拆解', '恢复为「智能场景」', '默认由「智能场景」自动选用', '点击即可编辑']) {
     assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
@@ -192,4 +195,101 @@ test('built bundle exposes six scenes plus smart, the original scene selector la
   assert.equal(components.includes('（全部场景）'), false)
   assert.equal(components.includes('未选择场景'), false)
   assert.ok(components.includes('serializePromptGroups(nextGroups)'))
+})
+
+test('scene settings stay compact by default, open the editor on demand, and describe scenes and the shared standard in one sentence each', async () => {
+  const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/client/styles.js', import.meta.url), 'utf8')
+  const bundle = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const sceneDesc = components.match(/data-dsh-po-desc="scenes">([^<]+)<\/p>/)?.[1]
+  const standardDesc = components.match(/data-dsh-po-desc="standard">([^<]+)<\/p>/)?.[1]
+  for (const [name, text] of [['scene', sceneDesc], ['standard', standardDesc]]) {
+    assert.ok(typeof text === 'string' && text.length > 0, `${name} description is rendered`)
+    assert.ok(text.endsWith('。'), `${name} description ends as a sentence`)
+    assert.equal((text.match(/[。！？!?]/gu) ?? []).length, 1, `${name} description contains exactly one sentence`)
+    assert.ok(bundle.includes(text), `built bundle includes the ${name} description`)
+  }
+  assert.match(components, /const \[editorOpen, setEditorOpen\] = useState\(false\)/, 'editor starts collapsed')
+  const conditional = components.indexOf('{editorOpen ? (')
+  const editor = components.indexOf('id="dsh-po-scene-editor"')
+  assert.ok(conditional > 0 && editor > conditional, 'scene editor is rendered only while editorOpen is true')
+  for (const hook of ['edit-group', 'new-group', 'close-group', 'cancel-new-group', 'save-group', 'delete-group', 'restore-groups']) {
+    assert.ok(components.includes(`data-dsh-po-action="${hook}"`), `missing scene action: ${hook}`)
+  }
+  for (const field of ['groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt', 'systemPrompt']) {
+    assert.ok(bundle.includes(`data-dsh-po-field="${field}"`) || components.includes(`data-dsh-po-field="${field}"`), `missing editable field: ${field}`)
+  }
+  assert.ok(css.includes('.dsh-po-scene-card:focus-visible{'), 'scene cards are keyboard focusable')
+  assert.ok(css.includes('.dsh-po-scene-card.is-editing{'), 'active editor target has a visible state')
+})
+
+test('base prompt comes before scenes, starts collapsed, uses plain copy, and the smart merged preview closes the page', async () => {
+  const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/client/styles.js', import.meta.url), 'utf8')
+  const bundle = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const standard = components.indexOf('data-dsh-po-section="standard"')
+  const scenes = components.indexOf('<PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />')
+  const preview = components.indexOf('data-dsh-po-section="smart-preview"')
+  assert.ok(standard > 0 && scenes > standard && preview > scenes, 'page order is base prompt → scenes → smart merged preview')
+  assert.ok(components.includes('data-dsh-po-action="toggle-standard"'), 'base prompt editor has an expand/collapse control')
+  assert.match(components, /const \[standardOpen, setStandardOpen\] = useState\(false\)/, 'base prompt starts collapsed')
+  const standardConditional = components.indexOf('{standardOpen ? (')
+  const standardTextarea = components.indexOf('id="dsh-po-system-prompt"')
+  assert.ok(standardConditional > standard && standardTextarea > standardConditional, 'base prompt textarea renders only after expanding')
+  assert.ok(components.includes('handleCloseStandard'), 'collapsing base prompt discards the draft')
+  const heroLead = components.match(/className="dsh-po-settings-lead">([^<]+)<\/p>/)?.[1]
+  const standardDesc = components.match(/data-dsh-po-desc="standard">([^<]+)<\/p>/)?.[1]
+  assert.equal(heroLead, '把输入的话改得更清楚、自然，尽量保留原意。')
+  assert.equal(standardDesc, '所有场景都先按这份基础规则改写。')
+  for (const [name, text] of [['hero', heroLead], ['base', standardDesc]]) {
+    assert.equal((text.match(/[。！？!?]/gu) ?? []).length, 1, `${name} copy is one plain sentence`)
+  }
+  for (const gone of ['dsh-po-settings-hint', '通用提示词标准', '通用标准', '决定统一的改写尺度']) {
+    assert.equal(bundle.includes(gone), false, `verbose or obsolete UI copy is removed: ${gone}`)
+    assert.equal(components.includes(gone), false, `verbose or obsolete source copy is removed: ${gone}`)
+  }
+  assert.ok(components.includes("useState('readable')"), 'readable text is the default preview form')
+  assert.ok(components.includes('data-dsh-po-preview-view="readable"') && components.includes('data-dsh-po-preview-view="raw"'), 'preview form can be switched')
+  assert.ok(bundle.includes('总占用') && bundle.includes('场景部分') && bundle.includes('按已保存的设置计算'), 'preview shows total, breakdown, and accepted-only scope')
+  assert.ok(components.includes('data-dsh-po-auto-feedback={autoFeedback.tone}') && components.includes('setAutoFeedback('), 'auto-optimize feedback stays visible outside the collapsed base editor')
+  for (const cls of ['.dsh-po-preview-total{', '.dsh-po-view-switch{', '.dsh-po-preview-body{', '.dsh-po-readable-heading{', '.dsh-po-readable-quote{', '.dsh-po-preview-raw{']) {
+    assert.ok(css.includes(cls), `missing preview style: ${cls}`)
+  }
+})
+
+test('expanded base prompt renders with the real Fragment binding instead of crashing the settings plugin', async () => {
+  const definition = await loadDefinition()
+  // State index 6 is standardOpen in PromptOptimizerSettings: force the expanded branch.
+  const exported = definition.factory(() => fakeReact({ 6: true }))
+  const snapshot = { status: 'ready', writable: true, value: { optimizeBeforeSend: true, systemPrompt: '', groupsJson: '', selectedGroupId: 'req' }, revision: 1 }
+  const form = { subscribe: () => () => {}, getSnapshot: () => snapshot, set: async () => true }
+  const registrations = []
+  const ctx = {
+    configForms: { get: () => form },
+    effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    slots: { inject(name, register) { register() }, register(options, component) { registrations.push({ options, component }); return () => {} } },
+  }
+  exported.apply(ctx)
+  const wrapper = registrations[2].component({})
+  const tree = wrapper.type({ ...wrapper.props, controller: {}, form })
+  assert.equal(tree.type, 'div')
+  const found = []
+  const walk = (node) => {
+    if (node == null || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (typeof node.type === 'function') return
+    if (node.props && typeof node.props === 'object') {
+      if (node.props['data-dsh-po-action'] === 'toggle-standard') found.push(`toggle:${node.children.join('')}`)
+      if (node.props.id === 'dsh-po-system-prompt') found.push(`textarea:${String(node.props.value).length}`)
+      if (node.props['data-dsh-po-action'] === 'save-prompt') found.push('save-prompt')
+      if (node.props['data-dsh-po-action'] === 'reset-prompt') found.push('reset-prompt')
+      if (node.props['data-dsh-po-preview-total'] !== undefined) found.push(`preview:${node.children.join('')}`)
+    }
+    walk(node.children)
+  }
+  walk(tree)
+  assert.ok(found.includes('toggle:收起'), 'expanded base prompt offers collapse')
+  assert.ok(found.includes('textarea:1013'), 'expanded base prompt renders its editable draft')
+  assert.ok(found.includes('save-prompt') && found.includes('reset-prompt'), 'expanded base prompt renders its actions')
+  assert.ok(found.includes('preview:总占用 2735 字符'), 'smart preview remains rendered with total occupancy')
 })
