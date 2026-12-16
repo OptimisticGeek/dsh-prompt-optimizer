@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimizer",
-    "description": "Turn rough requests into prompts that are ready to execute and verify: keep clear intent, complete necessary task logic, and never invent facts or add scope. Includes an auto-optimize switch in the composer, manual refill, undo, five high-frequency scenes, custom prompt standards, and optional project task context when ptask is installed."
+    "description": "Make input clearer and easier to use only as much as it needs, keeping simple text short and natural without over-expanding it. Choosing smart mode injects all six scenes; choosing a concrete scene injects only that scene. Includes editable rules, an auto-optimize switch, manual refill, undo, and optional project task context when ptask is installed."
   }
 }

@@ -111,16 +111,22 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
   assert.equal(source.includes('原文已保留，可继续编辑'), false)
 })
 
-test('built bundle exposes five scenes, the composer auto-optimize switch and single-request copy', async () => {
+test('built bundle exposes six scenes plus smart, the original scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复内置场景', '通用提示词标准']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
-  for (const scene of ['日常问答', '办公与文档', '代码开发', '产品与设计', '表达与沟通']) {
+  for (const scene of ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通']) {
     assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
   }
   for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '已智能优化并发送']) {
     assert.equal(source.includes(stale), false, `old UI text should be removed: ${stale}`)
+  }
+  for (const unrequested of ['未选择场景', '仅通用规则', '全部场景', '通用场景', 'smart-v2', 'normalizeStoredSceneId']) {
+    assert.equal(source.includes(unrequested), false, `unrequested scene mode or suffix must not remain in browser bundle: ${unrequested}`)
+  }
+  for (const removed of ['groupExclusions', '禁止条件', '命中任一项即不选本场景']) {
+    assert.equal(source.includes(removed), false, `removed exclusion UI must not remain in browser bundle: ${removed}`)
   }
   // The manual button is icon-only: no visible label node, while title/aria-label keep the hover text.
   assert.equal(source.includes('dsh-po-action-label'), false)
@@ -163,11 +169,14 @@ test('built bundle exposes five scenes, the composer auto-optimize switch and si
   // One-shot guard and composer-scoped Ctrl+Z handler are present in the shipped client.
   assert.ok(source.includes('已按当前场景优化，修改内容或切换场景后可再次优化'))
   assert.ok(source.includes('场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'))
+  assert.ok(source.includes('`场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || "未填写说明"}`'))
+  assert.equal(source.includes('（全部场景）'), false, 'smart scene label must stay plain without an added suffix')
+  assert.equal(source.includes('（仅通用规则）'), false)
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
-  // 智能场景 is the renamed UI label for the optimizer's content-based instruction, not a second routing request.
-  for (const text of ['智能场景', '产品与设计', '恢复为「智能场景」', '全程只发送一次优化请求']) {
-    assert.ok(source.includes(text), `missing smart/scene UI text: ${text}`)
+  // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
+  for (const text of ['智能场景', '需求拆解', '恢复为「智能场景」', '全程只发送一次优化请求', '只带该场景的侧重点']) {
+    assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
     assert.equal(source.includes(oldLabel), false, `old smart-scene label should be removed: ${oldLabel}`)
@@ -178,6 +187,9 @@ test('built bundle exposes five scenes, the composer auto-optimize switch and si
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const smartOption = components.indexOf('<option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>')
   const realOptions = components.indexOf('{groups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}')
-  assert.ok(smartOption > 0 && realOptions > smartOption, 'smart option must render before real groups in the composer')
+  assert.ok(smartOption > 0 && realOptions > smartOption, 'composer lists only the plain smart choice followed by real scenes')
+  assert.equal(components.includes('<option value={NO_SCENE_GROUP_ID}'), false)
+  assert.equal(components.includes('（全部场景）'), false)
+  assert.equal(components.includes('未选择场景'), false)
   assert.ok(components.includes('serializePromptGroups(nextGroups)'))
 })
