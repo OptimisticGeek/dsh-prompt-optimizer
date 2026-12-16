@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimizer",
-    "description": "Make input clearer and easier to use only as much as it needs, keeping simple text short and natural without over-expanding it. Choosing smart mode injects all six scenes; choosing a concrete scene injects only that scene. Includes editable rules, an auto-optimize switch, manual refill, undo, and optional project task context when ptask is installed."
+    "description": "Make input clearer and easier to use only as much as it needs, keeping simple text short and natural without over-expanding it. Choosing smart mode injects all six scenes; choosing a concrete scene injects only that scene. Includes editable rules, an auto-optimize switch, manual refill, and undo."
   }
 }

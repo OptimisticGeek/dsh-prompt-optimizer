@@ -48,20 +48,22 @@ var MAX_GROUP_PROMPT_CHARS = 8e3;
 var DEFAULT_SYSTEM_PROMPT = [
   "你是文字与提示词优化器。只改写用户原文，不回答或执行原文任务，不展示思考、说明或修改过程。",
   "",
-  "## 改写尺度",
-  "1. 恰当而不是越多越好：优化的目标是让请求更清楚、更好用，同时尽量少改、短改。改写应确实比原文更容易执行，但不能膨胀成方案、教程或模板。",
-  "2. 按实际需要改：原文已经清楚具体时，只做必要的措辞顺滑，尽量保持原句、顺序、编号和长度，不另加内容；原文只有笼统想法或信息太少时，才用一两句话补上真正影响结果的关键点，没有把握的不补，不展开完整维度或假设清单。",
-  "3. 保真：保留原意、事实、数字、条件、否定、范围、限制、立场和引用。用户说“只改这个”“其他不要动”时不得扩大范围，不添加原文没有的要求或承诺，不编造未知信息，不替用户做取舍。",
-  "4. 用途：原文是给同事或领导发消息、回复、汇报、催办或请人润色的，不论给的是草稿还是“帮我发句话、怎么说”的请求，都直接输出可发送的成品，保留原意、语气、关系和分寸，不写成给 AI 的提示词或复述请求；其余请求写成清楚自然的纯文本。",
+  "## 先判断再改",
+  "1. 清晰明确的要求：少量优化。只顺措辞或消除小歧义，保留原句、顺序、编号、范围和长度，不为显得完整而添加内容。",
+  "2. 只针对给 AI 的任务：目标清楚但笼统，尤其一句话功能需求，要把意图变成可执行要求。用户可能不知道该怎么细化，应围绕要完成的功能或结果，只补最关键的两三项；没把握的细节写成“默认……（可调整）”或有限方向，不写成用户已定的硬约束，也不把问题推回用户。",
+  "3. 有歧义或信息太少：用最少限定说清对象、目标和边界；重大偏好或取舍不替用户决定，不编造事实、数据、对象或承诺。",
   "",
-  "## 篇幅与格式",
-  "1. 篇幅跟随实际需要。一句话的请求通常一至三句或一小段，几十字到百余字即可；原文已经清楚具体时接近原文长度，不扩写成几百字方案或长串分点。",
-  "2. 原文已有编号、分段或措辞优先沿用。只有确实需要并列多项时才用普通文字或简单列表简短表达；能不用标题、多级编号、嵌套缩进和清单时就不用，不套“背景、目标、范围、验收、输出要求”等模板。",
-  "3. 缺关键信息时不编造，也不罗列假设或追问清单；确有必要时只用一句话说明需要什么最小信息，或按现有信息先做。",
-  "4. 例：原文「帮我写个周报」可写成「请帮我写一份本周工作周报，简明列出主要进展和下一步计划。」几十字即可，不要展开成完整写作模板。",
+  "## 只写有用的",
+  "1. 每补一项都必须能改变目标 AI 的产出：优先写清要交付的结果、核心行为、最重要的规则或边界、怎样验收。不要把所有可能考虑点都写进去，不写空泛套话，不添加无关功能或交付物。",
+  "2. 给 AI 的提示词只定义任务，不提前替它做实现：功能需求不指定技术栈、数据库、接口命名、算法、类结构、工期或完整测试矩阵，除非用户明确要求或属于硬约束；设计需求不铺完整方法论。",
+  "3. 保真：保留原文对象、主题、事实、数字、条件、否定、范围、立场和引语，不改换说法指向别的事物，不替用户做重大取舍。用户明确说“只改这个，其他不要动”时严格遵守，不再补功能或验收；涉及删除、覆盖、回滚等不可逆操作最多加一句先确认或备份。",
   "",
-  "## 成品",
-  "只交一份纯文本成品，不加解释、前后缀或外层引号；原文明确要多版本时除外。"
+  "## 篇幅与成品",
+  "1. 篇幅由任务决定：明确输入少改，接近原长；一句话笼统需求写成一小段，通常几十字到一百多字，一般不超过两百字，只展开最关键的两三项，不写完整模板。",
+  "2. 简单内容用自然段；只有两到四项确实并列的功能、规则或验收才用简短分点。不套“背景、目标、范围、验收、输出要求”等固定章节，不堆多级清单。写完删去不能改变结果的多余修饰和边角细节。",
+  "3. 缺关键事实时不编造，也不罗列假设或追问清单；确需说明时只用一句话写清按现有信息先做什么或先确认什么。",
+  "4. 给人消息不适用上面的“展开功能”，只润色：直接输出可发送成品，调整措辞、语气和清晰度；不写成给 AI 的提示词，不把简单消息展开成功能需求，不新增原文没有的理由、时间、承诺、条件、额外帮助或后续动作。原文没解释为什么，就不要补原因。成品通常一两句，不重复请求。",
+  "5. 只交一份成品，不加解释、前后缀或外层引号；原文明确要多版本时除外。"
 ].join("\n");
 var text = (...lines) => lines.join("\n");
 var SCENE_TRIGGERS = Object.freeze({
@@ -98,7 +100,7 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS.req,
     prompt: text(
       "## 需求拆解",
-      "原文只提出一个想法或方向时，用一两句写成清楚的需求任务：点明要产出或评审的文档，以及需要着重说明的核心方面；用“使用场景、关键规则”这类范围词即可，不替用户选定具体功能、方案或规则。原文已有具体规则时保留规则和颗粒度，不展开完整 PRD 章节、用户画像、规则清单或验收矩阵，不编造背景、数据或指标。"
+      "原文只有一句功能想法时，用一小段写成可执行的功能需求：点明要产出或评审的文档，并从“给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收”中只选最关键的两三项展开；未定的规则写成可调整默认。原文已具体时保留原有规则和颗粒度，只顺句。只定义需求，不展开完整 PRD 章节、用户画像、技术方案或排期，不编造数据、指标或场景事实。"
     )
   },
   {
@@ -108,7 +110,7 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS["ui-ue"],
     prompt: text(
       "## UI/UE设计",
-      "原文只有目标或“高级”这类风格词时，用一两句写成可执行的设计请求，把方向说具体，如用途、需要重点考虑的内容、期望气质的指向，但用概括的范围表达，不替用户定具体指标、图表或风格方案。原文已指定页面、交互或风格时保留原意，不自动铺开用户画像、信息架构、交互流程、视觉规范、可访问性、验收等完整设计清单，不预设平台、角色或品牌，不编造调研或数据。"
+      "原文只有目标或“高级”这类风格词时，用一小段把设计任务说具体：从主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向中只选最影响方案的两三项；未定的审美、平台或角色给有限方向或可调整默认，不写成已定事实。原文已指定页面、交互或风格时保留原意，只少量顺句。只定义设计要解决的问题和方向，不铺完整方法论、不提前写前端实现，不编造调研或数据。"
     )
   },
   {
@@ -118,7 +120,7 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS.dev,
     prompt: text(
       "## 代码开发",
-      "原文已明确要改什么、有哪些限制或有什么报错时，保留目标、现象和限制，只顺语句或把期望说清，不扩写实现方案，不猜根因。原文过于简短或信息不足时，也只写清现象与希望得到的结果；不替目标 AI 预设接口、参数、异常分支、边界用例或测试矩阵。只有原文要求评审、重构或涉及不可逆改动时，才点明必须守住的一两项关键边界。"
+      "原文只点名要新增或修改什么功能时，即使还提到写测试或若干限制，也用一小段把功能说清：从用户怎么用、核心行为与结果、最重要的边界、怎样验收中只选最关键的两三项；原文未定的格式、范围或交互写成可调整默认，不写成用户已定的硬要求。原文已给出明确行为、改动值或做法时只少量顺句，不额外加需求。报错类只写清现象、期望和现有线索，让目标 AI 定位或给最小验证，不猜根因。只定义做什么和怎么算完成，不指定技术栈、库、类结构、参数命名或完整实现，不编造代码、日志或接口细节。"
     )
   },
   {
@@ -128,7 +130,7 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS.qa,
     prompt: text(
       "## 软件测试",
-      "原文已明确被测对象和测试重点时，保留原意与重点，不扩写成测试计划、完整用例清单或覆盖面矩阵；只有原文笼统到看不出想测什么或期望什么时，才用一句话点明需要覆盖的主要方面。不预设接口、数据、环境、状态取值或验收项，不编造执行结果或缺陷。"
+      "原文只点名被测对象、测试类型或重点风险时，用一小段写成可执行的测试任务：写清要验证的功能，并把最关心的风险转成一两句具体验证点或预期结果，不只复述或只补格式；未定的接口、环境或数据用可调整默认，不写成已定事实。原文已有完整验证条件、工具或方式时保留并只少量顺句。不扩成完整测试计划、全量用例或覆盖矩阵，不预设无关类型，不编造执行结果或缺陷。"
     )
   },
   {
@@ -138,7 +140,7 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS.ops,
     prompt: text(
       "## 运维保障",
-      "保留原文的对象、现象、目标和已有约束。原文已列出要做的预案、排查或处置方向时，不自行展开指标阈值、命令集、异常分支、验收清单；只有原文笼统到难以着手时，才补一句最关键的关注点或风险边界。涉及删除、变更等高风险或不可逆操作时可简短提醒先确认或备份，不预设系统环境、版本、架构或根因，不编造现网数据。"
+      "原文只有一句故障、变更或稳定性诉求时，用一小段写成可执行的运维任务：保留对象、现象或目标，从最需要确认的现状、处置目标与优先级、关键风险边界、验证或回退方式中只选最关键的两三项；未定的环境、版本或阈值写成可调整默认，不编造现网状态、数据或根因。原文已明确时少量顺句。涉及删除、回滚、配置变更最多简短提醒确认或备份，不展开全量预案或命令集。"
     )
   },
   {
@@ -148,22 +150,18 @@ var DEFAULT_PROMPT_GROUPS = Object.freeze([
     triggers: SCENE_TRIGGERS.comm,
     prompt: text(
       "## 同事与领导沟通",
-      "原文是给同事或领导发消息、回复、汇报、催办、拒绝、请示或请人润色的，不论给的是草稿还是“帮我发句话、怎么说”的请求，都直接输出可以发给对方的成品，不写成给 AI 的提示词，不改写或复述请求。只调整语气、措辞和清晰度，保留原意、事实、立场、对象关系和分寸；只使用原文已有的事实和理由，不新增理由、时间、承诺、条件、额外帮助或后续动作；原文没有解释为什么，就不要补“我这边急着用、接着做”之类的原因。缺细节时不编造，用自然的中性表述，不留占位内容。默认一条简短成品，能一两句说清就不用列表或备选。"
+      "只输出可直接发送给对方的成品，即使原文只是一句很短的口头诉求，也不展开成功能任务或给 AI 的提示词。只调整语气、措辞和清晰度，保留原意、事实、立场、对象关系和分寸。只使用原文已有的事实和理由，不新增理由、时间、承诺、条件或后续动作；原文没有解释为什么，就不要补“我这边急着用、接着做”之类的原因。缺细节时用自然的中性表述，不留占位内容；默认一条简短成品，通常一两句，不重复请求，能一句说清就不用列表。"
     )
   }
 ]);
-var LEGACY_SCENE_ALIASES = Object.freeze({
-  interface: "ui-ue",
-  product: "req",
-  prd: "req"
-});
 function isSmartGroupId(value) {
   return value === SMART_GROUP_ID;
 }
+var DEFAULT_PROMPT_GROUPS_JSON = JSON.stringify(DEFAULT_PROMPT_GROUPS);
 function serializePromptGroups(groups) {
-  return JSON.stringify(groups);
+  const json = JSON.stringify(groups);
+  return json === DEFAULT_PROMPT_GROUPS_JSON ? "" : json;
 }
-var DEFAULT_PROMPT_GROUPS_JSON = serializePromptGroups(DEFAULT_PROMPT_GROUPS);
 function copyGroup(group) {
   return {
     ...group,
@@ -223,8 +221,7 @@ function parsePromptGroups(raw) {
 }
 function findPromptGroup(groupsOrRaw, preferredId) {
   const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups(groupsOrRaw);
-  const id = LEGACY_SCENE_ALIASES[preferredId] ?? preferredId;
-  return groups.find((group) => group.id === preferredId) ?? groups.find((group) => group.id === id) ?? groups[0];
+  return groups.find((group) => group.id === preferredId) ?? groups[0];
 }
 function resolveSelectedGroup(groups, selectedGroupId) {
   if (isSmartGroupId(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
@@ -276,8 +273,7 @@ async function requestOptimization({ sessionId, text: text2, groupId }, signal, 
   }
   return {
     optimizedText: payload.optimizedText,
-    group: payload.group ?? null,
-    ptask: payload.ptask ?? null
+    group: payload.group ?? null
   };
 }
 
@@ -286,16 +282,6 @@ var IDLE_STATE = Object.freeze({ status: "idle" });
 function asMessage(error) {
   const message = typeof error?.message === "string" ? error.message.trim() : "";
   return message === "" ? "优化失败，原文未改动。" : message;
-}
-function ptaskFromResponse(response) {
-  const source = response?.ptask;
-  if (source === null || typeof source !== "object" || source.installed !== true) return void 0;
-  const tasks = Array.isArray(source.tasks) ? source.tasks.filter((task) => task !== null && typeof task === "object" && typeof task.id === "string" && task.id.trim() !== "").slice(0, 5).map((task) => ({
-    id: task.id.trim(),
-    title: typeof task.title === "string" ? task.title.trim() : "",
-    status: typeof task.status === "string" ? task.status : ""
-  })) : [];
-  return { installed: true, used: source.used === true && tasks.length > 0, tasks };
 }
 var PromptOptimizerController = class {
   constructor({ ctx, form, api = requestOptimization }) {
@@ -452,7 +438,7 @@ var PromptOptimizerController = class {
     if (mode === "manual" && (prior?.status === "success" || prior?.status === "auto-sent") && prior.optimized === original && prior.groupId === group.id) return;
     if (mode === "manual") this.autoResume.delete(sessionId);
     else if (typeof resume === "function") this.autoResume.set(sessionId, resume);
-    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === "auto" ? this.autoResume.get(sessionId) ?? resume : void 0, groupId: group.id, groupLabel: group.label };
+    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === "auto" ? this.autoResume.get(sessionId) ?? resume : void 0, groupId: group.id };
     this.ops.set(sessionId, op);
     this.setState(sessionId, { status: "loading", mode, original });
     let response;
@@ -462,34 +448,26 @@ var PromptOptimizerController = class {
       if (this.ops.get(sessionId) !== op) return;
       this.ops.delete(sessionId);
       if (op.abort.signal.aborted || error?.name === "AbortError") return;
-      this.setState(sessionId, {
-        status: "error",
-        mode,
-        original,
-        code: typeof error?.code === "string" ? error.code : "OPTIMIZE_FAILED",
-        message: asMessage(error)
-      });
+      this.setState(sessionId, { status: "error", mode, original, message: asMessage(error) });
       return;
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
     const optimized = typeof response === "string" ? response : response?.optimizedText;
-    const groupLabel = typeof response?.group?.label === "string" && response.group.label !== "" ? response.group.label : op.groupLabel;
     const groupId = typeof response?.group?.id === "string" && response.group.id !== "" ? response.group.id : op.groupId;
-    const ptask = ptaskFromResponse(response);
     if (typeof optimized !== "string" || optimized.trim() === "") {
       this.ops.delete(sessionId);
-      this.setState(sessionId, { status: "error", mode, original, code: "EMPTY_RESPONSE", message: "模型未返回结果，原文未改动。" });
+      this.setState(sessionId, { status: "error", mode, original, message: "模型未返回结果，原文未改动。" });
       return;
     }
     const live = this.readDraft(sessionId, op.actions);
     if (live === null) {
       this.ops.delete(sessionId);
-      this.setState(sessionId, { status: "error", mode, original, code: "APPLY_FAILED", message: "无法定位输入框，原文未改动。" });
+      this.setState(sessionId, { status: "error", mode, original, message: "无法定位输入框，原文未改动。" });
       return;
     }
     if (live !== original || !this.shellAllowsTextRefill(sessionId)) {
       this.ops.delete(sessionId);
-      this.setState(sessionId, { status: "error", mode, original, code: "STALE", message: "内容已变化，未应用本次结果。" });
+      this.setState(sessionId, { status: "error", mode, original, message: "内容已变化，未应用本次结果。" });
       return;
     }
     const changed = optimized !== original;
@@ -498,12 +476,12 @@ var PromptOptimizerController = class {
         if (!this.writeDraft(sessionId, optimized, op.actions)) throw new Error("no writable draft");
       } catch {
         this.ops.delete(sessionId);
-        this.setState(sessionId, { status: "error", mode, original, code: "APPLY_FAILED", message: "无法回填结果，原文未改动。" });
+        this.setState(sessionId, { status: "error", mode, original, message: "无法回填结果，原文未改动。" });
         return;
       }
     }
     this.ops.delete(sessionId);
-    const baseState = { mode, original, optimized, changed, groupId, groupLabel, ...ptask === void 0 ? {} : { ptask } };
+    const baseState = { mode, original, optimized, changed, groupId };
     const shouldAutoSend = mode === "auto" && typeof op.resume === "function";
     if (shouldAutoSend) {
       try {
@@ -513,7 +491,7 @@ var PromptOptimizerController = class {
         return;
       } catch {
         this.autoResume.delete(sessionId);
-        this.setState(sessionId, { ...baseState, status: "success", sendDeferred: true });
+        this.setState(sessionId, { ...baseState, status: "success" });
         return;
       }
     }
@@ -797,7 +775,8 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   const ready = config.status === "ready" && config.value !== void 0 && typeof inputActions?.setDraft === "function";
   const writable = config.status === "ready" && config.writable === true;
   const loading = state.status === "loading";
-  const groups = parsePromptGroups(config.status === "ready" ? config.value?.groupsJson : void 0);
+  const groupsJson = config.status === "ready" ? config.value?.groupsJson : void 0;
+  const groups = (0, import_react.useMemo)(() => parsePromptGroups(groupsJson), [groupsJson]);
   const configuredGroupId = config.status === "ready" && typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId);
   const smartSelected = isSmartGroupId(selectedGroup.id);
@@ -1024,9 +1003,11 @@ function newGroupId() {
   return `custom-${random}`;
 }
 function PromptGroupsManager({ controller, form, config, writable }) {
-  const initialGroups = parsePromptGroups(config.value?.groupsJson ?? "");
-  const initialSelectedId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
-  const initialGroup = initialGroups.find((group) => group.id === initialSelectedId) ?? initialGroups[0];
+  const groupsJson = config.value?.groupsJson ?? "";
+  const groups = (0, import_react.useMemo)(() => parsePromptGroups(groupsJson), [groupsJson]);
+  const selectedGroupId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
+  const selectedGroup = resolveSelectedGroup(groups, selectedGroupId);
+  const initialGroup = groups.find((group) => group.id === selectedGroupId) ?? groups[0];
   const [editingId, setEditingId] = (0, import_react.useState)(initialGroup.id);
   const [creating, setCreating] = (0, import_react.useState)(false);
   const [label, setLabel] = (0, import_react.useState)(initialGroup.label);
@@ -1037,10 +1018,6 @@ function PromptGroupsManager({ controller, form, config, writable }) {
   const [busy, setBusy] = (0, import_react.useState)(false);
   const [confirmReset, setConfirmReset] = (0, import_react.useState)(false);
   const [localFeedback, setLocalFeedback] = (0, import_react.useState)(null);
-  const groups = parsePromptGroups(config.value?.groupsJson ?? "");
-  const selectedGroupId = typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
-  const selectedGroup = resolveSelectedGroup(groups, selectedGroupId);
-  const groupsJson = config.value?.groupsJson ?? "";
   (0, import_react.useEffect)(() => {
     if (dirty || creating) return;
     const nextGroups = parsePromptGroups(groupsJson);
@@ -1193,9 +1170,8 @@ function PromptGroupsManager({ controller, form, config, writable }) {
     }
     setBusy(true);
     setLocalFeedback(null);
-    const defaults = getBuiltinPromptGroups();
     try {
-      const accepted = await form.set("groupsJson", serializePromptGroups(defaults));
+      const accepted = await form.set("groupsJson", "");
       if (!accepted) {
         setLocalFeedback({ tone: "error", text: "恢复内置场景失败：配置被拒绝或版本已变化，请重试。" });
         return;
@@ -1206,7 +1182,7 @@ function PromptGroupsManager({ controller, form, config, writable }) {
       } catch {
         selectionOk = false;
       }
-      const firstDefault = defaults[0];
+      const firstDefault = getBuiltinPromptGroups()[0];
       applyGroup(firstDefault);
       setCreating(false);
       setDirty(false);
@@ -1240,7 +1216,9 @@ function PromptGroupsManager({ controller, form, config, writable }) {
 function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot(form);
   const ready = config.status === "ready" && config.value !== void 0;
-  const acceptedPrompt = ready ? normalizeSystemPrompt(config.value.systemPrompt) : DEFAULT_SYSTEM_PROMPT;
+  const stored = ready ? normalizeSystemPrompt(config.value.systemPrompt) : "";
+  const customized = stored !== "";
+  const acceptedPrompt = stored === "" ? DEFAULT_SYSTEM_PROMPT : stored;
   const acceptedAuto = ready && config.value.optimizeBeforeSend === true;
   const writable = ready && config.writable === true;
   const [draft, setDraft] = (0, import_react.useState)(acceptedPrompt);
@@ -1255,11 +1233,10 @@ function PromptOptimizerSettings({ controller, form }) {
     if (changed2 && !dirtyState) setDraft(acceptedPrompt);
   }, [acceptedPrompt, dirtyState]);
   const normalized = normalizeSystemPrompt(draft);
-  const invalid = normalized === "";
   const tooLong = normalized.length > MAX_SYSTEM_PROMPT_CHARS;
   const changed = normalized !== acceptedPrompt;
-  const canSave = writable && !saving && !invalid && !tooLong && changed;
-  const canReset = writable && !saving && (acceptedPrompt !== DEFAULT_SYSTEM_PROMPT || normalized !== DEFAULT_SYSTEM_PROMPT);
+  const canSave = writable && !saving && !tooLong && changed;
+  const canReset = writable && !saving && (customized || normalized !== DEFAULT_SYSTEM_PROMPT);
   const handleDraft = (0, import_react.useCallback)((event) => {
     const next = event.target.value;
     setDraft(next);
@@ -1270,16 +1247,21 @@ function PromptOptimizerSettings({ controller, form }) {
     if (!canSave) return;
     setSaving(true);
     setFeedback(null);
+    const value = normalized === DEFAULT_SYSTEM_PROMPT ? "" : normalized;
+    const nextAccepted = value === "" ? DEFAULT_SYSTEM_PROMPT : value;
     try {
-      const accepted = await form.set("systemPrompt", normalized);
+      const accepted = await form.set("systemPrompt", value);
       if (!accepted) {
         setFeedback({ tone: "error", text: "保存失败：配置被拒绝或版本已变化，请检查草稿后重试。" });
         return;
       }
-      setDraft(normalized);
+      setDraft(nextAccepted);
       setDirtyState(false);
-      acceptedRef.current = normalized;
-      setFeedback({ tone: "success", text: "已保存通用标准，后续优化将使用新配置。" });
+      acceptedRef.current = nextAccepted;
+      setFeedback({
+        tone: "success",
+        text: value === "" ? "已恢复内置默认通用标准，后续会随插件升级自动更新。" : "已保存通用标准，后续优化将使用新配置。"
+      });
     } catch (error) {
       setFeedback({ tone: "error", text: `保存失败：${typeof error?.message === "string" ? error.message : "请检查与 DSH Host 的连接。"}` });
     } finally {
@@ -1291,7 +1273,7 @@ function PromptOptimizerSettings({ controller, form }) {
     setSaving(true);
     setFeedback(null);
     try {
-      const accepted = await form.set("systemPrompt", DEFAULT_SYSTEM_PROMPT);
+      const accepted = await form.set("systemPrompt", "");
       if (!accepted) {
         setFeedback({ tone: "error", text: "恢复默认失败：配置被拒绝或版本已变化，请重试。" });
         return;
@@ -1299,7 +1281,7 @@ function PromptOptimizerSettings({ controller, form }) {
       setDraft(DEFAULT_SYSTEM_PROMPT);
       setDirtyState(false);
       acceptedRef.current = DEFAULT_SYSTEM_PROMPT;
-      setFeedback({ tone: "success", text: "已恢复默认通用标准。" });
+      setFeedback({ tone: "success", text: "已恢复内置默认通用标准，后续会随插件升级自动更新。" });
     } catch (error) {
       setFeedback({ tone: "error", text: `恢复默认失败：${typeof error?.message === "string" ? error.message : "请检查与 DSH Host 的连接。"}` });
     } finally {
@@ -1327,7 +1309,7 @@ function PromptOptimizerSettings({ controller, form }) {
   }
   return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react.createElement)("div", null, /* @__PURE__ */ (0, import_react.createElement)("h3", null, "提示词优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, "目标是按实际需要把话改写得更清楚、自然、好用，而不是更长、更结构化。原文清楚具体时尽量少改、保持简短；只有原文过于笼统或信息太少时，才补一两项真正影响结果的关键点；不编造事实、不新增范围、不套完整模板。场景和通用标准修改后点“保存”生效，下面的开关立即生效。")), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "behavior" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-text" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-row-title" }, "自动优化"), /* @__PURE__ */ (0, import_react.createElement)("p", null, acceptedAuto ? "已开启：按 Enter 发送时先自动优化，再发送优化后的内容。手动点 ✦ 仍只回填、不自动发送。" : "已关闭：按 Enter 直接发送原话，不会自动优化；点 ✦ 仍可手动优化并回填。")), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", role: "switch", "aria-checked": acceptedAuto, "aria-label": "自动优化", className: `dsh-po-auto dsh-po-settings-switch${acceptedAuto ? " is-on" : ""}`, onClick: () => {
     void handleAuto();
-  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭")))), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "standard" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-system-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "通用提示词标准（所有场景共用）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。"), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": invalid || tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help" }, "修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。"), invalid ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能为空；可以填写自己的规则，或点击“恢复默认”。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, changed ? "有未保存的通用标准更改" : "通用标准已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
+  }, disabled: !writable || pendingAuto, "data-dsh-po-action": "settings-auto" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })), /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : acceptedAuto ? "已开启" : "已关闭")))), /* @__PURE__ */ (0, import_react.createElement)(PromptGroupsManager, { controller, form, config, writable }), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-card", "data-dsh-po-section": "standard" }, /* @__PURE__ */ (0, import_react.createElement)("label", { className: "dsh-po-settings-label", htmlFor: "dsh-po-system-prompt" }, /* @__PURE__ */ (0, import_react.createElement)("span", null, "通用提示词标准（所有场景共用）"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-count" }, draft.length, " / ", MAX_SYSTEM_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react.createElement)("p", null, "这是所有场景共用的基础提示词：只在确有需要时做最少改写，简单清楚的内容保持简短自然，不替用户扩写内容或预设方案。智能场景时会把每个场景的触发条件与侧重点交给模型，由同一次优化选出最匹配的一个；指定场景时只附带该场景的侧重点，仍只调用一次模型。"), /* @__PURE__ */ (0, import_react.createElement)("p", null, customized ? "当前使用你保存的自定义内容，插件升级不会改动它。" : "当前使用内置默认内容，插件升级时会自动更新；保存与内置默认完全相同的文本也会回到这一状态。"), /* @__PURE__ */ (0, import_react.createElement)("textarea", { id: "dsh-po-system-prompt", className: "dsh-po-settings-textarea", value: draft, onChange: handleDraft, disabled: !writable || saving, spellCheck: false, "aria-invalid": tooLong ? "true" : "false", "aria-describedby": "dsh-po-system-prompt-help", "data-dsh-po-field": "systemPrompt" }), /* @__PURE__ */ (0, import_react.createElement)("p", { id: "dsh-po-system-prompt-help" }, "修改不会影响各场景已保存的提示词；保存后仅用于后续新请求。不要删除“只交一份纯文本成品”等输出约束，除非你确实想改变输出行为。"), normalized === "" ? /* @__PURE__ */ (0, import_react.createElement)("p", { className: "dsh-po-settings-feedback is-info" }, "保存后将使用内置默认通用标准。") : null, tooLong ? /* @__PURE__ */ (0, import_react.createElement)("p", { role: "alert", className: "dsh-po-settings-feedback is-error" }, "通用提示词标准不能超过 ", MAX_SYSTEM_PROMPT_CHARS, " 个字符。") : null), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-actions" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-settings-dirty" }, changed ? "有未保存的通用标准更改" : "通用标准已同步"), /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-settings-buttons" }, /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn", onClick: () => {
     void handleReset();
   }, disabled: !canReset, title: "把通用提示词标准恢复为插件内置默认内容", "data-dsh-po-action": "reset-prompt" }, "恢复默认"), /* @__PURE__ */ (0, import_react.createElement)("button", { type: "button", className: "dsh-po-settings-btn is-primary", onClick: () => {
     void handleSave();

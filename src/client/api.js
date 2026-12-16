@@ -47,6 +47,5 @@ export async function requestOptimization({ sessionId, text, groupId }, signal, 
   return {
     optimizedText: payload.optimizedText,
     group: payload.group ?? null,
-    ptask: payload.ptask ?? null,
   }
 }

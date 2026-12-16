@@ -128,7 +128,6 @@ test('a failed optimization reports the failure and leaves the original draft un
   await first
   const state = c.getSessionState('s1')
   assert.equal(state.status, 'error')
-  assert.equal(state.code, 'RATE_LIMIT')
   assert.match(state.message, /过于频繁/)
   assert.equal(shell.state.getSnapshot().draft, '原始需求')
   assert.equal(shell.calls.length, 0)
@@ -151,7 +150,6 @@ test('edits made while optimizing are never overwritten; the stale result is dis
   await pending
   assert.equal(shell.state.getSnapshot().draft, '第一版需求\n补充：必须使用中文')
   assert.equal(c.getSessionState('s1').status, 'error')
-  assert.equal(c.getSessionState('s1').code, 'STALE')
   assert.match(c.getSessionState('s1').message, /未应用本次结果/)
   assert.equal(c.undo('s1'), false)
 })
@@ -166,7 +164,7 @@ test('a reference chip inserted while optimizing prevents refill and keeps the e
   await pending
   assert.equal(shell.state.getSnapshot().draft, '请参考这个内容')
   assert.equal(c.getSessionState('s1').status, 'error')
-  assert.equal(c.getSessionState('s1').code, 'STALE')
+  assert.match(c.getSessionState('s1').message, /内容已变化/)
 })
 
 test('cancel aborts loading and keeps the draft; late settlement is ignored', async (t) => {
@@ -200,7 +198,7 @@ test('automatic mode optimizes on send, refills, and submits the optimized draft
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(c.getSessionState('s1').changed, true)
-  assert.equal(c.getSessionState('s1').groupLabel, '需求拆解')
+  assert.equal(c.getSessionState('s1').groupId, 'req')
   assert.equal(shell.state.getSnapshot().draft, '请制定一个包含目标、时间表和责任人的软件发布计划。')
   assert.equal(shell.calls.length, 1, 'the intercepted send resumes automatically with the optimized text')
   assert.equal(shell.calls[0].draft, '请制定一个包含目标、时间表和责任人的软件发布计划。')
@@ -465,8 +463,7 @@ test('manual optimization routes to the group selected through setGroup and retu
   await pending
   assert.equal(shell.state.getSnapshot().draft, '请为登录接口编写文档，说明请求、响应与错误码。')
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').changed, true)
-  assert.equal(c.getSessionState('s1').groupLabel, '代码开发')
+  assert.equal(c.getSessionState('s1').changed, true)
   assert.equal(c.getSessionState('s1').groupId, 'dev')
   assert.equal(shell.calls.length, 0, 'manual optimization never auto-sends')
 })
@@ -484,8 +481,7 @@ test('automatic optimization routes by the saved group and auto-sends with the g
   c.src.api.calls[0].succeed({ optimizedText: '请将会议讨论整理为纪要，列出结论、负责人和截止时间，不编造未提及的信息。', group: { id: 'qa', label: '软件测试' } })
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
-  assert.equal(c.getSessionState('s1').groupId, 'qa')
-  assert.equal(c.getSessionState('s1').groupLabel, '软件测试')
+  assert.equal(c.getSessionState('s1').groupId, 'qa')
   assert.equal(shell.calls.length, 1)
   assert.equal(shell.calls[0].draft, '请将会议讨论整理为纪要，列出结论、负责人和截止时间，不编造未提及的信息。')
 })
@@ -590,28 +586,24 @@ test('switching to a different scene unlocks manual optimization of the same dra
   c.src.api.calls[1].succeed({ optimizedText: '请按软件测试的方法补充本周质量检查要点。', group: { id: 'qa', label: '软件测试' } })
   await second
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').groupId, 'qa')
-  assert.equal(c.getSessionState('s1').groupLabel, '软件测试')
+  assert.equal(c.getSessionState('s1').groupId, 'qa')
   assert.equal(shell.state.getSnapshot().draft, '请按软件测试的方法补充本周质量检查要点。')
 })
 
-test('ptask attribution metadata from the Host is kept with the successful result', async (t) => {
+test('a successful state carries only what the UI uses; extra Host fields are dropped', async (t) => {
   const c = makeHarness(t)
   const shell = c.shellForTest('s1')
   shell.setDraft('图片粘贴后上传失败')
   const pending = c.optimize('s1', { mode: 'manual', text: '图片粘贴后上传失败' })
   c.src.api.calls[0].succeed({
     optimizedText: '请修复图片粘贴后的上传失败问题，并补上失败重试。',
-    group: { id: 'dev', label: '代码实现' },
-    ptask: { installed: true, used: true, tasks: [{ id: 'T-0197', title: '图片粘贴与上传', status: 'doing' }] },
+    group: { id: 'dev', label: '代码开发' },
+    usage: { inputTokens: 12 }, durationMs: 34, ptask: { installed: true },
   })
   await pending
   const state = c.getSessionState('s1')
-  assert.equal(state.status, 'success')
-  assert.deepEqual(state.ptask, {
-    installed: true, used: true,
-    tasks: [{ id: 'T-0197', title: '图片粘贴与上传', status: 'doing' }],
-  })
+  assert.deepEqual(Object.keys(state).sort(), ['changed', 'groupId', 'mode', 'optimized', 'original', 'status'])
+  assert.equal(state.groupId, 'dev')
   assert.equal(shell.state.getSnapshot().draft, '请修复图片粘贴后的上传失败问题，并补上失败重试。')
 })
 
@@ -694,8 +686,7 @@ test('smart selection is default, sends one smart instruction request, and repor
   await pending
   assert.equal(c.src.api.calls.length, 1)
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').groupId, 'smart')
-  assert.equal(c.getSessionState('s1').groupLabel, '智能优化')
+  assert.equal(c.getSessionState('s1').groupId, 'smart')
   assert.equal(shell.state.getSnapshot().draft, '请帮我梳理客户管理功能的产品需求，包含目标用户、核心流程、范围边界和验收标准。')
 })
 
@@ -710,8 +701,7 @@ test('choosing a concrete group after smart mode sends exactly that group and au
   assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'req' })
   c.src.api.calls[0].succeed({ optimizedText: '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。', group: { id: 'req', label: '需求拆解' } })
   await tick()
-  assert.equal(c.getSessionState('s1').status, 'auto-sent')
-  assert.equal(c.getSessionState('s1').groupLabel, '需求拆解')
+  assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(shell.calls.length, 1)
   assert.equal(shell.calls[0].draft, '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。')
 })

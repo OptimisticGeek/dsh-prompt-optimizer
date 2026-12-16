@@ -1,0 +1,77 @@
+[
+  {
+    "id": "feedback-two-requests",
+    "sceneId": "dev",
+    "kind": "本次反馈原文",
+    "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+    "tier": "清晰的多项反馈"
+  },
+  {
+    "id": "dev-one-line-change",
+    "sceneId": "dev",
+    "kind": "简单明确的代码改动",
+    "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+    "tier": "明确具体的单值改动"
+  },
+  {
+    "id": "dev-brief-bug",
+    "sceneId": "dev",
+    "kind": "信息不全的简短排查",
+    "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+    "tier": "信息很少的排查"
+  },
+  {
+    "id": "dev-endpoint-tests",
+    "sceneId": "dev",
+    "kind": "已有明确约束的开发任务",
+    "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+    "tier": "一句话开发功能（已有约束）"
+  },
+  {
+    "id": "req-night-mode",
+    "sceneId": "req",
+    "kind": "一句话产品需求",
+    "input": "我想给阅读 App 加个夜间模式，做个需求。",
+    "tier": "一句话功能需求"
+  },
+  {
+    "id": "ui-dashboard",
+    "sceneId": "ui-ue",
+    "kind": "一句话模糊设计请求",
+    "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+    "tier": "一句话模糊设计"
+  },
+  {
+    "id": "qa-payment-focus",
+    "sceneId": "qa",
+    "kind": "目标明确的测试请求",
+    "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+    "tier": "一句话测试重点"
+  },
+  {
+    "id": "ops-disk-plan",
+    "sceneId": "ops",
+    "kind": "一句话运维请求",
+    "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+    "tier": "一句话运维诉求"
+  },
+  {
+    "id": "comm-hurry-designer",
+    "sceneId": "comm",
+    "kind": "直接发送的职场沟通",
+    "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+    "tier": "直接发送的职场消息"
+  },
+  {
+    "id": "dev-export-feature",
+    "sceneId": "dev",
+    "tier": "一句话开发功能（未说明细节）",
+    "input": "给客户管理系统加个导出功能"
+  },
+  {
+    "id": "dev-reminder-feature",
+    "sceneId": "dev",
+    "tier": "一句话开发功能（未说明细节）",
+    "input": "给待办应用加个到期提醒功能"
+  }
+]
