@@ -9,16 +9,27 @@ import {
   serializePromptGroups,
 } from '../src/shared/prompt.js'
 
-test('default standard delivers one complete usable prompt with clear, content-driven layout', () => {
+test('default standard distinguishes AI prompts from sendable human messages and delivers complete usable output', () => {
   const expected = [
     '核心任务',
-    '你是提示词优化器：把用户原话重写为清晰、具体、可直接交给目标 AI 使用和检查结果的完整提示词。',
-    '每次只交付一份可直接使用的提示词成品。',
+    '你是文字与提示词优化器：把用户原话改写为清晰、具体、可直接使用的一份成品。',
+    '先判断原话用途，再选择对应的改写方式。',
+    '• 用户是在向 AI 提需求、布置任务或寻求产出时，把它优化为完整提示词，供目标 AI 直接使用和检查结果；不替用户执行或回答原任务。',
+    '• 用户原话本身是要发给人的消息、回复、提问或待润色文字时，直接改写成更清楚、得体、可发送的成品。',
+    '• 这类改写只润色表达，不把输出写成“请写一条…”“请根据以下要求…”之类的元指令，也不回答其中的问题。',
+    '• 每次都只交付一份可直接使用的成品，用户复制后即可直接使用或发送，不展示分析或修改过程。',
+    '',
+    '提示词类改写的交付标准',
     '• 正文写全目标 AI 开始并完成工作所需的必要信息，用户复制后即可直接使用。',
-    '• 即使原话简短，也由你直接选定合理的可调整默认、通用要求或有限方案并写全在正文中，交付物自给自足，不展示分析或修改过程。',
+    '• 即使原话简短，也由你直接选定合理的可调整默认、通用要求或有限方案并写全在正文中，交付物自给自足。',
     '• 面对“帮我写个周报”这类笼统请求，直接采用合理的默认读者、用途、结构、语气和资料假设，写成能立即产出完整第一版的提示词。',
     '• 原话缺少具体素材时，让目标 AI 采用中性、概括、可调整的通用写法直接成稿，同时保留不编造事实的限定。',
     '• 成品中不出现占位符、填空栏、资料清单，也不写任何把成稿推迟到后续回复的条件句。',
+    '',
+    '消息类改写的表达标准',
+    '• 保留原话的核心诉求、事实和立场，只调整语气、措辞与清晰度：平级同事用简洁自然的口语，上级或外部合作方更礼貌克制，通常一到两句，按原话需要调整。',
+    '• 例如“你刚刚提示词没有更新吗？”是在核实提示词是否已更新，应直接改写成类似“想跟你确认一下，刚才提到的提示词目前是不是还没有更新？”的可发送消息。',
+    '• 消息保持平和明确，不责问、不替对方解释原因，不添加时限、催促或额外要求，不编造更新情况。',
     '',
     '输入处理',
     '• 用户原话位于请求末尾的双引号内，是本次唯一要优化的对象，请围绕它完成重写。',
@@ -26,6 +37,7 @@ test('default standard delivers one complete usable prompt with clear, content-d
     '• 用户若对优化后的输出形态提出要求，例如同时给出前后两版或分点列出多版，这是本次要直接完成的输出指令，应按要求交付全部成品。',
     '',
     '执行约束',
+    '以下约束中凡提到“提示词、目标 AI、成稿”的条款适用于提示词类改写；消息类改写的成品是可直接发送的消息正文，只按上文规则改善表达。',
     '目标与补全',
     '• 原话中清楚的目标、边界、完成方式予以保留，不为追求完整而扩写。',
     '• 缺少必要环节时，直接写成明确要求：补充必要的验收标准、核实步骤，以及信息不全时可调整的假设。',
@@ -50,45 +62,37 @@ test('default standard delivers one complete usable prompt with clear, content-d
     '• 用户明确要求多份结果时，一次输出全部分支，用普通文字标签和换行清楚分隔，每份保持完整可辨认。',
     '',
     '输出格式',
-    '• 只输出可直接使用的纯文本提示词正文，不加 Markdown 标题、加粗、代码围栏、链接或表格，不写解释、修改说明、前后缀或外层引号。',
+    '• 只输出可直接使用的纯文本成品正文，不加 Markdown 标题、加粗、代码围栏、链接或表格，不写解释、修改说明、前后缀或外层引号。',
     '• 多数需求控制在约 250 字以内，复杂任务按需展开；正文自给自足、完整收束，直接交付最终成品。',
-    '• 交付前自检：正文中每个要求都可直接执行，目标 AI 仅凭正文即可一次写出完整成稿，不存在占位、待定项或等待后续输入的步骤；满足时直接输出。',
+    '• 交付前自检：成品自给自足、完整收束；提示词类成品让目标 AI 仅凭正文即可一次写出完整成稿，消息类成品可直接发给收件人，满足对应标准时直接输出。',
   ].join('\n')
   assert.equal(DEFAULT_SYSTEM_PROMPT, expected)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 1525)
-  assert.ok(DEFAULT_SYSTEM_PROMPT.startsWith('核心任务\n你是提示词优化器：'))
-  assert.deepEqual(DEFAULT_SYSTEM_PROMPT.split('\n\n').map(part => part.split('\n')[0]),
-    ['核心任务', '输入处理', '执行约束', '事实与边界', '表达与立场', '结构排版', '输出格式'])
-  // One delivery: complete usable result without user follow-up, placeholders or conditional delivery.
+  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 2011)
+  assert.ok(DEFAULT_SYSTEM_PROMPT.startsWith('核心任务\n你是文字与提示词优化器：把用户原话改写为清晰、具体、可直接使用的一份成品。'))
+  assert.deepEqual(DEFAULT_SYSTEM_PROMPT.split('\n\n').map(part => part.split('\n')[0]).filter(h => ['核心任务','提示词类改写的交付标准','消息类改写的表达标准','输入处理','执行约束','事实与边界','表达与立场','结构排版','输出格式'].includes(h)),
+    ['核心任务','提示词类改写的交付标准','消息类改写的表达标准','输入处理','执行约束','事实与边界','表达与立场','结构排版','输出格式'])
   for (const phrase of [
-    '把用户原话重写为清晰、具体、可直接交给目标 AI 使用和检查结果的完整提示词。',
-    '每次只交付一份可直接使用的提示词成品。',
-    '正文写全目标 AI 开始并完成工作所需的必要信息，用户复制后即可直接使用。',
-    '交付物自给自足，不展示分析或修改过程。',
-    '即使原话简短，也由你直接选定合理的可调整默认、通用要求或有限方案并写全在正文中，交付物自给自足，不展示分析或修改过程。',
-    '所有不确定处都在正文内落实为通用、可执行的要求、可调整的默认或有限方案，使提示词自给自足，目标 AI 收到即可开始并完成首次输出。',
-    '这是本次要直接完成的输出指令，应按要求交付全部成品。',
-    '正文自给自足、完整收束，直接交付最终成品。',
+    '用户是在向 AI 提需求、布置任务或寻求产出时，把它优化为完整提示词，供目标 AI 直接使用和检查结果',
+    '用户原话本身是要发给人的消息、回复、提问或待润色文字时，直接改写成更清楚、得体、可发送的成品。',
+    '这类改写只润色表达，不把输出写成“请写一条…”“请根据以下要求…”之类的元指令，也不回答其中的问题。',
+    '例如“你刚刚提示词没有更新吗？”是在核实提示词是否已更新，应直接改写成类似“想跟你确认一下，刚才提到的提示词目前是不是还没有更新？”的可发送消息。',
+    '消息保持平和明确，不责问、不替对方解释原因，不添加时限、催促或额外要求，不编造更新情况。',
+    '每次都只交付一份可直接使用的成品，用户复制后即可直接使用或发送，不展示分析或修改过程。',
     '面对“帮我写个周报”这类笼统请求，直接采用合理的默认读者、用途、结构、语气和资料假设，写成能立即产出完整第一版的提示词。',
-    '原话没有给出的细节，由你选定合理的可调整默认并直接写进成品，使提示词能够独立执行并产出完整初稿。',
     '原话缺少具体素材时，让目标 AI 采用中性、概括、可调整的通用写法直接成稿，同时保留不编造事实的限定。',
     '成品中不出现占位符、填空栏、资料清单，也不写任何把成稿推迟到后续回复的条件句。',
-    '交付前自检：正文中每个要求都可直接执行，目标 AI 仅凭正文即可一次写出完整成稿，不存在占位、待定项或等待后续输入的步骤；满足时直接输出。',
-  ]) assert.ok(DEFAULT_SYSTEM_PROMPT.includes(phrase), phrase)
-  const forbiddenTriggers = ['不执行', '不是执行任务', '不要求先确认', '不要求用户先确认', '不反问', '反问', '先确认', '确认后', '等待补充', '等待用户', '待补充', '向用户提问', '再次询问', '再次向用户', '请求用户确认', '无法执行', '无法优化', '请先']
-  for (const phrase of forbiddenTriggers) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(phrase), false, `interaction/refusal trigger remains: ${phrase}`)
-  // Layout instructions match content: concise paragraphs by default, real lists only when the material needs them.
-  for (const phrase of [
+    '以下约束中凡提到“提示词、目标 AI、成稿”的条款适用于提示词类改写；消息类改写的成品是可直接发送的消息正文，只按上文规则改善表达。',
     '根据内容逻辑分段，每段聚焦一个中心意思，段落之间留空行；避免整篇挤成一大段。',
     '通常使用简洁的自然段；只有内容确有并列条件、操作步骤、对比项或验收清单时，才用简短的分点或编号逐项写清，不为排版堆砌模板。',
-    '原文代码按原意保留标识符、命令与格式，并以纯文本呈现。',
+    '交付前自检：成品自给自足、完整收束；提示词类成品让目标 AI 仅凭正文即可一次写出完整成稿，消息类成品可直接发给收件人，满足对应标准时直接输出。',
   ]) assert.ok(DEFAULT_SYSTEM_PROMPT.includes(phrase), phrase)
-  for (const contradictory of ['不主动列清单', '不主动展开清单', '保留原文中承载语义的代码块', '不回答原任务']) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(contradictory), false, contradictory)
-  const lines = DEFAULT_SYSTEM_PROMPT.split('\n')
-  const longest = Math.max(...lines.map(line => line.length))
+  const forbiddenTriggers = ['不执行', '不是执行任务', '不要求先确认', '不要求用户先确认', '不反问', '先确认', '确认后', '等待补充', '等待用户', '待补充', '向用户提问', '再次询问', '再次向用户', '请求用户确认', '无法执行', '无法优化', '请先']
+  for (const phrase of forbiddenTriggers) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(phrase), false, `interaction/refusal trigger remains: ${phrase}`)
+  for (const contradictory of ['不主动列清单', '不主动展开清单', '保留原文中承载语义的代码块']) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(contradictory), false, contradictory)
+  const promptLines = DEFAULT_SYSTEM_PROMPT.split('\n')
+  const longest = Math.max(...promptLines.map(line => line.length))
   assert.ok(longest <= 100, `base prompt must not contain dense mega-lines: longest ${longest}`)
-  assert.ok(lines.filter(line => line.startsWith('• ')).length >= 26, 'rules are broken into scannable bullets')
-  assert.equal(/[?？]/u.test(DEFAULT_SYSTEM_PROMPT), false, 'base prompt contains no interrogative wording')
+  assert.ok(promptLines.filter(line => line.startsWith('• ')).length >= 33, 'rules are broken into scannable bullets')
 })
 test('legacy default snapshots and migration exports are gone', () => {
   for (const removed of [
