@@ -53,4 +53,4 @@ node --test "test/*.test.mjs"
 
 - 构建 `scripts/build.mjs` 生成 `index.js`（78543 bytes）和 `client.js`（92679 bytes）。
 - 回归：**88 passed / 0 failed**。测试确认：模型输入末尾追加带双引号的原样原文；输出为单一重写成稿；模型只调用一次；Markdown/追问文本原样返回而不触发隐藏清洗或二次调用；默认提示词覆盖提示词与直接消息两种用途、一次交付、无交互依赖触发词、结构排版一致且无超长密集行；所有上述正则守卫、占位符检测、纠正说明和追加输出 API 均已从活动代码移除。
-- `docs/optimization-eval/` 及部分历史设计文档记录的是旧版本的评估，可能仍提及已删除函数；它们是历史资料，不参与运行时或当前测试。
+- 评测资料仅保留 `scripts/prompt-eval.mjs`、`scripts/prompt-grade.mjs` 和 `docs/optimization-eval/layered-redesign/` 中与当前版本有关的案例、参照与轮次。评测工具不参与插件运行时或发布包；其中的原始输入、模型输出和评分仅用于本地验证，提交前应先确认是否包含私人内容。
