@@ -1,0 +1,286 @@
+{
+  "round": "r44-v8-probe3",
+  "generatedAt": "2026-12-16T09:59:56.960Z",
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "high"
+    },
+    "concurrency": 6
+  },
+  "cases": [
+    {
+      "id": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "较长的工作消息：只润色、不压丢事实和请求"
+    },
+    {
+      "id": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "origin": "final-redesign",
+      "purpose": "坚定拒绝：直接给可发送成品，不弱化立场，不补理由或承诺"
+    }
+  ],
+  "promptSnapshots": {
+    "old": {
+      "baseChars": 1013,
+      "baseSha256": "c8a06598cef8ce92410147876ca741d4d84bc2b45e780bdefa572e3f6124e70d",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 172
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 184
+        },
+        {
+          "id": "dev",
+          "lensChars": 238
+        },
+        {
+          "id": "qa",
+          "lensChars": 178
+        },
+        {
+          "id": "ops",
+          "lensChars": 177
+        },
+        {
+          "id": "comm",
+          "lensChars": 212
+        }
+      ],
+      "smartSystemChars": 2735,
+      "explicitSystemChars": {
+        "req": 1210,
+        "ui-ue": 1225,
+        "dev": 1276,
+        "qa": 1216,
+        "ops": 1215,
+        "comm": 1253
+      }
+    },
+    "new": {
+      "baseChars": 1013,
+      "baseSha256": "f6afb47a9832e5302d812ef57f9146d091905a23a20370da60b8fb1d652c7e72",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 175
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 136
+        },
+        {
+          "id": "dev",
+          "lensChars": 186
+        },
+        {
+          "id": "qa",
+          "lensChars": 134
+        },
+        {
+          "id": "ops",
+          "lensChars": 159
+        },
+        {
+          "id": "comm",
+          "lensChars": 237
+        }
+      ],
+      "smartSystemChars": 2717,
+      "explicitSystemChars": {
+        "req": 1215,
+        "ui-ue": 1179,
+        "dev": 1226,
+        "qa": 1174,
+        "ops": 1199,
+        "comm": 1280
+      }
+    }
+  },
+  "results": [
+    {
+      "variant": "new-smart",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "首页图今天下班前方便发我一下吗？谢谢啦。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1882,
+        "completion_tokens": 148,
+        "total_tokens": 2030,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 133
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 218
+      },
+      "elapsedMs": 1088,
+      "systemChars": 2717,
+      "userChars": 126
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "comm-hurry-designer",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "output": "首页图方便今天下班前发我一下吗？麻烦啦。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 949,
+        "completion_tokens": 191,
+        "total_tokens": 1140,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 176
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 181
+      },
+      "elapsedMs": 1161,
+      "systemChars": 1280,
+      "userChars": 96
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已完成，消防验收材料周二已交到窗口；目前卡在二楼空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1944,
+        "completion_tokens": 308,
+        "total_tokens": 2252,
+        "prompt_tokens_details": {
+          "cached_tokens": 1792
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 223
+        },
+        "prompt_cache_hit_tokens": 1792,
+        "prompt_cache_miss_tokens": 152
+      },
+      "elapsedMs": 1492,
+      "systemChars": 2717,
+      "userChars": 231
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "output": "王总，同步一下本周门店改造进展：一楼电路换线已完成，消防验收材料周二已交到窗口；目前卡在二楼的空调排水方案，物业要求周五前补交一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1011,
+        "completion_tokens": 233,
+        "total_tokens": 1244,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 146
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 243
+      },
+      "elapsedMs": 1012,
+      "systemChars": 1280,
+      "userChars": 201
+    },
+    {
+      "variant": "new-smart",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "smart",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "领导，这个周末我无法加班。已经连续两周单休了，我需要休息。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1896,
+        "completion_tokens": 198,
+        "total_tokens": 2094,
+        "prompt_tokens_details": {
+          "cached_tokens": 1664
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 179
+        },
+        "prompt_cache_hit_tokens": 1664,
+        "prompt_cache_miss_tokens": 232
+      },
+      "elapsedMs": 1174,
+      "systemChars": 2717,
+      "userChars": 156
+    },
+    {
+      "variant": "new-explicit",
+      "caseId": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "mode": "explicit",
+      "ok": true,
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "output": "领导，这个周末我无法加班。已经连续两周单休了，我需要休息。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 963,
+        "completion_tokens": 92,
+        "total_tokens": 1055,
+        "prompt_tokens_details": {
+          "cached_tokens": 768
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 73
+        },
+        "prompt_cache_hit_tokens": 768,
+        "prompt_cache_miss_tokens": 195
+      },
+      "elapsedMs": 1442,
+      "systemChars": 1280,
+      "userChars": 126
+    }
+  ]
+}

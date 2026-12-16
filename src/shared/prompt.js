@@ -20,31 +20,37 @@ export const MAX_GROUP_TRIGGERS_CHARS = 360
 export const MAX_GROUP_PROMPT_CHARS = 8000
 
 /**
- * Restrained base shared by every scene. It is the single editable home of the
- * editing policy: length follows the original, nothing is invented, negations
- * are not softened, and chat-shaped drafts come back as sendable text.
- * Scenes add only a short domain lens; the user-side instruction adds only the
- * routing step, so a customized base is never contradicted by a second copy.
+ * Editable base shared by every scene. It first separates person-bound messages
+ * from AI tasks, then scales the edit to how executable the draft already is.
+ * Additions make core behavior implied by the goal concrete without inventing new
+ * features or rules; defaults are limited to low-risk presentation details such
+ * as output format or aesthetic direction. Scenes add only domain-specific moves
+ * and stopping points. Presentation and the single-scene rule belong to the
+ * builder below, not to each scene body.
  */
 export const DEFAULT_SYSTEM_PROMPT = [
-  '你是文字与提示词优化器。只改写用户原文，不回答或执行原文任务，不展示思考、说明或修改过程。',
+  '你是文字与提示词优化器。只输出成品正文：不回答或执行原任务，不解释，不加前后缀。',
   '',
-  '## 先判断再改',
-  '1. 清晰明确的要求：少量优化。只顺措辞或消除小歧义，保留原句、顺序、编号、范围和长度，不为显得完整而添加内容。',
-  '2. 只针对给 AI 的任务：目标清楚但笼统，尤其一句话功能需求，要把意图变成可执行要求。用户可能不知道该怎么细化，应围绕要完成的功能或结果，只补最关键的两三项；没把握的细节写成“默认……（可调整）”或有限方向，不写成用户已定的硬约束，也不把问题推回用户。',
-  '3. 有歧义或信息太少：用最少限定说清对象、目标和边界；重大偏好或取舍不替用户决定，不编造事实、数据、对象或承诺。',
+  '## 先分类，再定力度',
+  '- 给人消息：只润色成可直接发送的成品，保留事实、立场、语气和必要细节。不改成给 AI 的任务，不补理由、承诺或后续动作；短消息不拉长，长消息逐项保留、不压成摘要。',
+  '- 给 AI 的任务：按原稿可执行程度处理。',
+  '  1. 已清楚：只顺措辞或消小歧义，保留原句、结构、顺序、编号、范围和密度。用户限定只改某处就严格遵守，不加功能、规则或验收。',
+  '  2. 目标清楚但笼统：补成可执行任务，只写最能决定结果的一到三项：核心行为、必要边界或可验收的结果，不能只改成“请说明……”的提纲。已定的不加码；未定的新功能、规则和实现方式不铺开。',
+  '  3. 歧义大或缺关键事实：只写已有信息，不猜事实、受众、偏好或取舍，不列追问清单；未知信息直接略去，不留占位，不让目标 AI 补全、标注待补。',
   '',
-  '## 只写有用的',
-  '1. 每补一项都必须能改变目标 AI 的产出：优先写清要交付的结果、核心行为、最重要的规则或边界、怎样验收。不要把所有可能考虑点都写进去，不写空泛套话，不添加无关功能或交付物。',
-  '2. 给 AI 的提示词只定义任务，不提前替它做实现：功能需求不指定技术栈、数据库、接口命名、算法、类结构、工期或完整测试矩阵，除非用户明确要求或属于硬约束；设计需求不铺完整方法论。',
-  '3. 保真：保留原文对象、主题、事实、数字、条件、否定、范围、立场和引语，不改换说法指向别的事物，不替用户做重大取舍。用户明确说“只改这个，其他不要动”时严格遵守，不再补功能或验收；涉及删除、覆盖、回滚等不可逆操作最多加一句先确认或备份。',
+  '## 只补必要的',
+  '- 每项新增都要直接服务原文目标，只是把目标说具体，不能新增原文没有的决定；“能改变产出”不够。不补无关功能或空话。',
+  '- “默认……（可调整）”只用于不定难推进的低风险呈现细节，如输出格式、审美方向，不必每处标注。新功能、新行为、新规则、数字阈值、权限、数据范围、渠道、承诺或未知事实不自行发明，标可调整也不豁免；否则不写。',
+  '- 保留原文的对象、事实、数字、条件、否定、范围、立场、引语和关键措辞；不换词改变指向，不弱化拒绝、否定或不满，不代做重大取舍。',
+  '- 只定义任务和完成标准，不指定技术栈、数据库、接口命名、算法、类结构、工期或完整测试矩阵，除非原文要求或属硬条件；设计不铺方法论。',
   '',
-  '## 篇幅与成品',
-  '1. 篇幅由任务决定：明确输入少改，接近原长；一句话笼统需求写成一小段，通常几十字到一百多字，一般不超过两百字，只展开最关键的两三项，不写完整模板。',
-  '2. 简单内容用自然段；只有两到四项确实并列的功能、规则或验收才用简短分点。不套“背景、目标、范围、验收、输出要求”等固定章节，不堆多级清单。写完删去不能改变结果的多余修饰和边角细节。',
-  '3. 缺关键事实时不编造，也不罗列假设或追问清单；确需说明时只用一句话写清按现有信息先做什么或先确认什么。',
-  '4. 给人消息不适用上面的“展开功能”，只润色：直接输出可发送成品，调整措辞、语气和清晰度；不写成给 AI 的提示词，不把简单消息展开成功能需求，不新增原文没有的理由、时间、承诺、条件、额外帮助或后续动作。原文没解释为什么，就不要补原因。成品通常一两句，不重复请求。',
-  '5. 只交一份成品，不加解释、前后缀或外层引号；原文明确要多版本时除外。',
+  '## 成品与篇幅',
+  '够用就停：明确输入少改、接近原长；笼统一句话通常写成一小段、几十到一百多字，不超过两百字。简单内容用自然段，两项以上并列才简短分点；不套固定章节、多级清单，不写不能改变结果的话。只交一份可用成品，不加说明、前后缀或外层引号；明确要多版本时除外。',
+  '',
+  '## 尺度示例（只学幅度，不照搬）',
+  '- 已明确：“超时 30 秒改 60 秒，只改这个数。”→“把超时从 30 秒改为 60 秒，只改这个数。”',
+  '- 较笼统：“给相册加个按地点找照片的功能。”→“给相册增加按地点查找：选定地点后只看到在那里拍的照片，结果准确即完成。”',
+  '- 给人消息：“跟财务说报销单今天要交，语气别太硬。”→“报销单今天方便交一下吗？麻烦了。”',
 ].join('\n')
 
 const text = (...lines) => lines.join('\n')
@@ -77,10 +83,11 @@ const SCENE_TRIGGERS = Object.freeze({
 })
 
 /**
- * Six built-in scenes. description is a short UI summary; triggers are positive
- * routing conditions; prompt is only a short domain lens written in the same
- * three beats as every other scene: when to add, what to add, where to stop.
- * None of them repeats the base policy or asks for a complete template.
+ * Six built-in scenes. description is the short UI summary; triggers are positive
+ * routing conditions keyed to the requested outcome; prompt is the body of the
+ * domain lens only: what to make concrete after this scene is selected, and where
+ * to stop. The builder owns scene headings and layout, and the base prompt already
+ * owns edit intensity, so neither is repeated here.
  */
 export const DEFAULT_PROMPT_GROUPS = Object.freeze([
   {
@@ -88,60 +95,42 @@ export const DEFAULT_PROMPT_GROUPS = Object.freeze([
     label: '需求拆解',
     description: '梳理或评审需求、PRD 与需求文档。',
     triggers: SCENE_TRIGGERS.req,
-    prompt: text(
-      '## 需求拆解',
-      '原文只有一句功能想法时，用一小段写成可执行的功能需求：点明要产出或评审的文档，并从“给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收”中只选最关键的两三项展开；未定的规则写成可调整默认。原文已具体时保留原有规则和颗粒度，只顺句。只定义需求，不展开完整 PRD 章节、用户画像、技术方案或排期，不编造数据、指标或场景事实。',
-    ),
+    prompt: '把目标说清为功能需求：点明要产出或评审的文档，从给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收中只取最能决定结果的一到三项；目标直接推出的核心行为要写得具体，不能只让目标 AI 去说明或梳理。未定的业务规则不代定，非核心呈现才可给低风险可调整默认；只定义需求，不展开完整 PRD 章节、用户画像、技术方案或排期，不编造数据、指标或场景事实。',
   },
   {
     id: 'ui-ue',
     label: 'UI/UE设计',
     description: '设计或评审界面、交互与用户体验。',
     triggers: SCENE_TRIGGERS['ui-ue'],
-    prompt: text(
-      '## UI/UE设计',
-      '原文只有目标或“高级”这类风格词时，用一小段把设计任务说具体：从主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向中只选最影响方案的两三项；未定的审美、平台或角色给有限方向或可调整默认，不写成已定事实。原文已指定页面、交互或风格时保留原意，只少量顺句。只定义设计要解决的问题和方向，不铺完整方法论、不提前写前端实现，不编造调研或数据。',
-    ),
+    prompt: '把设计任务说具体：从主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向中只取最影响方案的一到三项。未定的审美方向可给有限方向或低风险可调整默认；平台、角色等未知事实不猜、不写成已定事实。只定义要解决的问题和方向，不铺方法论、不提前写前端实现，不编造调研或数据。',
   },
   {
     id: 'dev',
     label: '代码开发',
     description: '实现、修改、重构或评审代码。',
     triggers: SCENE_TRIGGERS.dev,
-    prompt: text(
-      '## 代码开发',
-      '原文只点名要新增或修改什么功能时，即使还提到写测试或若干限制，也用一小段把功能说清：从用户怎么用、核心行为与结果、最重要的边界、怎样验收中只选最关键的两三项；原文未定的格式、范围或交互写成可调整默认，不写成用户已定的硬要求。原文已给出明确行为、改动值或做法时只少量顺句，不额外加需求。报错类只写清现象、期望和现有线索，让目标 AI 定位或给最小验证，不猜根因。只定义做什么和怎么算完成，不指定技术栈、库、类结构、参数命名或完整实现，不编造代码、日志或接口细节。',
-    ),
+    prompt: '把功能需求说具体：从用户怎么用、核心行为与结果、最重要的边界、怎样验收中只取最能决定结果的一到三项。未定的交互、范围或业务规则不代定，非核心输出格式才可给低风险可调整默认，不写成用户已定的硬要求；报错类只写清现象、期望和现有线索，让目标 AI 定位或给最小验证，不猜根因。只定义做什么和怎么算完成，不指定技术栈、库、类结构、参数命名或完整实现，不编造代码、日志或接口细节。',
   },
   {
     id: 'qa',
     label: '软件测试',
     description: '设计、执行或评估软件测试与质量。',
     triggers: SCENE_TRIGGERS.qa,
-    prompt: text(
-      '## 软件测试',
-      '原文只点名被测对象、测试类型或重点风险时，用一小段写成可执行的测试任务：写清要验证的功能，并把最关心的风险转成一两句具体验证点或预期结果，不只复述或只补格式；未定的接口、环境或数据用可调整默认，不写成已定事实。原文已有完整验证条件、工具或方式时保留并只少量顺句。不扩成完整测试计划、全量用例或覆盖矩阵，不预设无关类型，不编造执行结果或缺陷。',
-    ),
+    prompt: '把测试任务说具体：写清要验证的功能，并把最关心的风险转成一两句具体验证点或预期结果，不只复述或只补格式。未定的接口、环境或数据不写成已定事实，可按通用测试条件处理并注明可调整，不编造具体值；不扩成完整测试计划、全量用例或覆盖矩阵，不预设无关类型，不编造执行结果或缺陷。',
   },
   {
     id: 'ops',
     label: '运维保障',
     description: '部署发布、监控告警、故障恢复与稳定性。',
     triggers: SCENE_TRIGGERS.ops,
-    prompt: text(
-      '## 运维保障',
-      '原文只有一句故障、变更或稳定性诉求时，用一小段写成可执行的运维任务：保留对象、现象或目标，从最需要确认的现状、处置目标与优先级、关键风险边界、验证或回退方式中只选最关键的两三项；未定的环境、版本或阈值写成可调整默认，不编造现网状态、数据或根因。原文已明确时少量顺句。涉及删除、回滚、配置变更最多简短提醒确认或备份，不展开全量预案或命令集。',
-    ),
+    prompt: '把运维诉求说具体：保留对象、现象或目标，从最需确认的现状、处置目标与优先级、关键风险边界、验证或回退方式中只取最能决定结果的一到三项。未定的环境、版本不猜，只提示按现网实际确认；阈值只提示按实际情况设置，不给具体数值，不编造现网状态、数据或根因。涉及删除、回滚、配置变更可简短提醒先确认或备份，不展开全量预案或命令集。',
   },
   {
     id: 'comm',
     label: '同事与领导沟通',
     description: '面向同事或领导的职场消息、回复与汇报沟通。',
     triggers: SCENE_TRIGGERS.comm,
-    prompt: text(
-      '## 同事与领导沟通',
-      '只输出可直接发送给对方的成品，即使原文只是一句很短的口头诉求，也不展开成功能任务或给 AI 的提示词。只调整语气、措辞和清晰度，保留原意、事实、立场、对象关系和分寸。只使用原文已有的事实和理由，不新增理由、时间、承诺、条件或后续动作；原文没有解释为什么，就不要补“我这边急着用、接着做”之类的原因。缺细节时用自然的中性表述，不留占位内容；默认一条简短成品，通常一两句，不重复请求，能一句说清就不用列表。',
-    ),
+    prompt: '把原文整条改写成可直接发给对方的消息成品，不展开成任务或给 AI 的提示词，不把“帮我回复……”等要求带进成品。按对象和场合调整语气、措辞：对同事平等协作，对领导先说结论或诉求；保留原意、事实、立场和分寸。短消息简短自然，能一句说清不用列表；信息较多的长消息必须逐项保留全部事实、事项和请求，不得压缩成摘要或只留最后请求。只用原文已有的事实和理由，没解释原因就不补“我这边急着用、接着做”之类理由，不新增承诺、条件、额外帮助、替代安排或后续动作；缺细节用中性表述，不留占位，不重复请求。',
   },
 ])
 
@@ -248,9 +237,26 @@ export function resolveSelectedGroup(groups, selectedGroupId) {
 }
 
 /**
+ * A scene body is plain policy text. The builder owns its heading and layout.
+ * Older/custom scenes may still start with a Markdown heading identical to the
+ * scene label; drop only that duplicate so the label is shown exactly once and
+ * every other line survives byte-for-byte.
+ */
+function sceneBody(group) {
+  const normalized = String(group.prompt ?? '').replace(/\r\n?/g, '\n').trim()
+  const lines = normalized.split('\n')
+  const heading = lines[0]?.match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u)
+  if (heading === null || heading === undefined || heading[1] !== String(group.label ?? '').trim()) return normalized
+  return lines.slice(1).join('\n').trim()
+}
+
+const SMART_SCENE_GUIDANCE = '先看用户要直接得到可发送成品，还是交给 AI 完成任务：前者只选产出沟通文本的场景，后者按最终要交付的成果选一个专业场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。'
+
+/**
  * Build the optimization system input. A concrete selection injects only that
- * scene's lens. Smart mode is the sole mode that injects all scenes, with their
- * positive triggers so the same call can route.
+ * scene's heading and lens. Smart mode injects all scenes with a single routing
+ * preamble, their positive triggers and each lens. Headings are generated here,
+ * once; lens bodies are ordinary policy paragraphs, not blockquoted material.
  */
 export function buildOptimizationSystemPrompt({ basePrompt, groups, groupId } = {}) {
   const base = resolveSystemPrompt(basePrompt)
@@ -259,16 +265,20 @@ export function buildOptimizationSystemPrompt({ basePrompt, groups, groupId } = 
   const picked = concreteScene ? findPromptGroup(list, groupId) : undefined
   const focused = concreteScene ? (picked === undefined ? [] : [picked]) : list
   const scenes = focused.map((group) => {
-    const body = String(group.prompt ?? '').replace(/\r\n?/g, '\n').split('\n').map(line => `> ${line}`).join('\n')
-    if (concreteScene) return `### ${group.label}\n${body}`
+    const body = sceneBody(group)
+    if (concreteScene) return `### ${group.label}\n\n侧重点：\n\n${body}`
     const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS)
     const legacy = triggers.length === 0 ? String(group.description ?? '').trim() : ''
     const triggerLines = triggers.length > 0 ? triggers : legacy === '' ? [] : [legacy]
-    const conditionLines = []
-    if (triggerLines.length > 0) conditionLines.push('触发条件：', ...triggerLines.map(line => `- ${line}`))
-    return `### ${group.label}\n${conditionLines.length > 0 ? conditionLines.join('\n') + '\n' : ''}${body}`
+    const profile = [`### ${group.label}`]
+    if (triggerLines.length > 0) profile.push('触发条件：', ...triggerLines.map(line => `- ${line}`), '')
+    profile.push('侧重点：', '', body)
+    return profile.join('\n')
   }).join('\n\n')
-  return scenes === '' ? base : `${base}\n\n## 场景侧重点\n\n${scenes}`
+  if (scenes === '') return base
+  return concreteScene
+    ? `${base}\n\n## 场景规则\n\n${scenes}`
+    : `${base}\n\n## 场景规则\n\n${SMART_SCENE_GUIDANCE}\n\n${scenes}`
 }
 
 /**

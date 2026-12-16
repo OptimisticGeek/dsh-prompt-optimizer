@@ -86,7 +86,7 @@ function ReadablePromptBlock({ block, inQuote = false }) {
       ? <ol className="dsh-po-readable-list is-ordered">{items}</ol>
       : <ul className="dsh-po-readable-list">{items}</ul>
   }
-  return <p className={`dsh-po-readable-p${block.text === '触发条件：' ? ' is-label' : ''}`}>{block.text}</p>
+  return <p className={`dsh-po-readable-p${block.text === '触发条件：' || block.text === '侧重点：' ? ' is-label' : ''}`}>{block.text}</p>
 }
 
 function ReadablePrompt({ text }) {

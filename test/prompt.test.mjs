@@ -9,27 +9,34 @@ import {
   serializePromptGroups,
 } from '../src/shared/prompt.js'
 
-test('the base prompt grades effort by clarity and asks for useful functional expansion', () => {
-  assert.equal(DEFAULT_SYSTEM_PROMPT.split('\n').filter(line => /^\d+\. /.test(line)).length, 11)
-  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 1013)
-  assert.equal(createHash('sha256').update(DEFAULT_SYSTEM_PROMPT).digest('hex'), 'c8a06598cef8ce92410147876ca741d4d84bc2b45e780bdefa572e3f6124e70d')
+test('the base prompt separates delivery types, bounds additions and calibrates effort', () => {
+  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 1013, 'new base stays within the old character budget')
+  assert.equal(createHash('sha256').update(DEFAULT_SYSTEM_PROMPT).digest('hex'), 'f6afb47a9832e5302d812ef57f9146d091905a23a20370da60b8fb1d652c7e72')
   for (const key of [
-    '只改写用户原文，不回答或执行原文任务',
-    '## 先判断再改', '清晰明确的要求：少量优化', '目标清楚但笼统，尤其一句话功能需求',
-    '应围绕要完成的功能或结果，只补最关键的两三项', '写成“默认……（可调整）”或有限方向',
-    '每补一项都必须能改变目标 AI 的产出', '不添加无关功能或交付物', '只定义任务，不提前替它做实现',
-    '保留原文对象、主题、事实、数字、条件、否定、范围、立场和引语', '不改换说法指向别的事物',
-    '通常几十字到一百多字，一般不超过两百字', '写完删去不能改变结果的多余修饰和边角细节',
-    '给人消息不适用上面的“展开功能”，只润色', '不把简单消息展开成功能需求', '原文没解释为什么，就不要补原因',
-    '成品通常一两句，不重复请求', '只交一份成品',
+    '只输出成品正文：不回答或执行原任务', '## 先分类，再定力度',
+    '给人消息：只润色成可直接发送的成品', '短消息不拉长，长消息逐项保留、不压成摘要',
+    '给 AI 的任务：按原稿可执行程度处理', '1. 已清楚', '2. 目标清楚但笼统', '3. 歧义大或缺关键事实',
+    '只写最能决定结果的一到三项：核心行为、必要边界或可验收的结果', '不能只改成“请说明……”的提纲',
+    '已定的不加码；未定的新功能、规则和实现方式不铺开',
+    '不猜事实、受众、偏好或取舍', '未知信息直接略去，不留占位，不让目标 AI 补全、标注待补',
+    '## 只补必要的', '不能新增原文没有的决定；“能改变产出”不够',
+    '只用于不定难推进的低风险呈现细节，如输出格式、审美方向', '不必每处标注',
+    '新功能、新行为、新规则、数字阈值、权限、数据范围、渠道、承诺或未知事实不自行发明，标可调整也不豁免；否则不写',
+    '不换词改变指向，不弱化拒绝、否定或不满', '不代做重大取舍',
+    '不指定技术栈、数据库、接口命名、算法、类结构、工期或完整测试矩阵',
+    '## 成品与篇幅', '通常写成一小段、几十到一百多字，不超过两百字', '不套固定章节、多级清单',
+    '## 尺度示例（只学幅度，不照搬）',
   ]) assert.ok(DEFAULT_SYSTEM_PROMPT.includes(key), key)
-  // The over-conservative no-op instructions that caused near-copy output must stay gone.
-  for (const absent of ['可以几乎原样输出', '没有把握的不补', '篇幅跟随原文', '不添加原文没有的要求', '唯一例外是涉及删除', '能小改就小改', '不扩写成方案或模板']) {
-    assert.equal(DEFAULT_SYSTEM_PROMPT.includes(absent), false, absent)
-  }
+  for (const gone of [
+    '每补一项都必须能改变目标 AI 的产出', '没把握的细节写成“默认……（可调整）”或有限方向',
+    '缺关键事实时不编造，也不罗列假设或追问清单', '给人消息不适用上面的“展开功能”',
+  ]) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(gone), false, gone)
+  const examples = DEFAULT_SYSTEM_PROMPT.split('## 尺度示例（只学幅度，不照搬）\n')[1]
+  assert.equal((examples.match(/→/gu) || []).length, 3, 'three worked examples calibrate minimal edit, restrained expansion and a sendable message')
+  assert.ok(examples.includes('已明确') && examples.includes('较笼统') && examples.includes('给人消息'))
 })
 
-test('six scene lenses give positive functional moves, adjustable defaults and clear stopping points', () => {
+test('six heading-free scene lenses add domain moves, low-risk defaults and stopping points', () => {
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.id), ['req', 'ui-ue', 'dev', 'qa', 'ops', 'comm'])
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通'])
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
@@ -37,24 +44,30 @@ test('six scene lenses give positive functional moves, adjustable defaults and c
     assert.deepEqual(Object.keys(group), ['id', 'label', 'description', 'triggers', 'prompt'], group.label + ' schema')
     assert.ok(group.description.length > 8 && group.description.length <= 40, group.label + ' summary length')
     assert.ok(Array.isArray(group.triggers) && group.triggers.length === 2, group.label + ' triggers')
-    assert.ok(group.triggers.join('').length <= MAX_GROUP_TRIGGERS_CHARS)
+    assert.ok(group.triggers.join('').length <= MAX_GROUP_TRIGGERS_CHARS, group.label + ' triggers bound')
     assert.equal(group.triggers.some(line => /不选|禁止|排除/.test(line)), false, group.label + ' triggers stay positive')
-    assert.ok(group.prompt.startsWith('## ' + group.label + '\n'), group.label + ' heading')
-    assert.ok(group.prompt.length >= 160 && group.prompt.length <= 240, group.label + ' staged lens length: ' + group.prompt.length)
+    assert.ok(group.prompt.length >= 125 && group.prompt.length <= 250, group.label + ' concise lens length: ' + group.prompt.length)
+    assert.equal(group.prompt.startsWith('#'), false, group.label + ' body has no heading; the builder owns the title once')
+    assert.equal(group.prompt.includes('\n#'), false, group.label + ' stays plain policy prose')
+    assert.equal(group.prompt.includes(group.label), false, group.label + ' does not repeat its own routing title')
     assert.equal((group.prompt.match(/^[1-6]\. /gm) || []).length, 0, group.label + ' stays prose, not a numbered template')
-    // A scene only adds its domain lens; the shared policy stays in the base prompt.
-    assert.equal(group.prompt.includes('只交一份成品'), false, group.label + ' must not repeat the base policy')
+    for (const inherited of ['只顺措辞或消小歧义', '已定的保留不加码', '只交一份可直接用的成品']) {
+      assert.equal(group.prompt.includes(inherited), false, group.label + ' must not repeat base intensity or output policy: ' + inherited)
+    }
+  }
+  for (const id of ['req', 'ui-ue', 'dev']) {
+    assert.equal(byId[id].prompt.includes('低风险可调整默认'), true, id + ' limits adjustable defaults to low-risk presentation details')
   }
   for (const id of ['req', 'ui-ue', 'dev', 'qa', 'ops']) {
-    assert.equal(byId[id].prompt.includes('可调整'), true, id + ' names adjustable defaults instead of inventing fixed decisions')
     assert.equal(byId[id].prompt.includes('只'), true, id + ' bounds how many aspects to expand')
   }
-  assert.ok(byId.req.prompt.includes('给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收') && byId.req.prompt.includes('只选最关键的两三项') && byId.req.prompt.includes('不展开完整 PRD 章节'))
-  assert.ok(byId['ui-ue'].prompt.includes('主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向') && byId['ui-ue'].prompt.includes('只选最影响方案的两三项') && byId['ui-ue'].prompt.includes('不提前写前端实现'))
-  assert.ok(byId.dev.prompt.includes('用户怎么用、核心行为与结果、最重要的边界、怎样验收') && byId.dev.prompt.includes('即使还提到写测试或若干限制') && byId.dev.prompt.includes('不指定技术栈、库、类结构、参数命名或完整实现') && byId.dev.prompt.includes('不猜根因'))
-  assert.ok(byId.qa.prompt.includes('具体验证点或预期结果') && byId.qa.prompt.includes('不只复述或只补格式') && byId.qa.prompt.includes('不扩成完整测试计划'))
-  assert.ok(byId.ops.prompt.includes('最需要确认的现状、处置目标与优先级、关键风险边界、验证或回退方式') && byId.ops.prompt.includes('不编造现网状态、数据或根因') && byId.ops.prompt.includes('不展开全量预案或命令集'))
-  assert.ok(byId.comm.prompt.includes('只输出可直接发送给对方的成品') && byId.comm.prompt.includes('不展开成功能任务或给 AI 的提示词') && byId.comm.prompt.includes('不新增理由') && byId.comm.prompt.includes('通常一两句，不重复请求'))
+  for (const id of ['qa', 'ops', 'comm']) assert.equal(byId[id].prompt.includes('低风险可调整默认'), false, id + ' does not invite invented defaults')
+  assert.ok(byId.req.prompt.includes('给谁在什么场景用、核心行为、最重要的规则与边界、怎样验收') && byId.req.prompt.includes('只取最能决定结果的一到三项') && byId.req.prompt.includes('目标直接推出的核心行为要写得具体，不能只让目标 AI 去说明或梳理') && byId.req.prompt.includes('未定的业务规则不代定，非核心呈现才可给低风险可调整默认') && byId.req.prompt.includes('不展开完整 PRD 章节'))
+  assert.ok(byId['ui-ue'].prompt.includes('主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向') && byId['ui-ue'].prompt.includes('只取最影响方案的一到三项') && byId['ui-ue'].prompt.includes('平台、角色等未知事实不猜') && byId['ui-ue'].prompt.includes('不提前写前端实现'))
+  assert.ok(byId.dev.prompt.includes('用户怎么用、核心行为与结果、最重要的边界、怎样验收') && byId.dev.prompt.includes('未定的交互、范围或业务规则不代定，非核心输出格式才可给低风险可调整默认') && byId.dev.prompt.includes('报错类只写清现象、期望和现有线索') && byId.dev.prompt.includes('不猜根因') && byId.dev.prompt.includes('不指定技术栈、库、类结构、参数命名或完整实现'))
+  assert.ok(byId.qa.prompt.includes('把最关心的风险转成一两句具体验证点或预期结果') && byId.qa.prompt.includes('不只复述或只补格式') && byId.qa.prompt.includes('可按通用测试条件处理并注明可调整，不编造具体值') && byId.qa.prompt.includes('不扩成完整测试计划'))
+  assert.ok(byId.ops.prompt.includes('最需确认的现状、处置目标与优先级、关键风险边界、验证或回退方式') && byId.ops.prompt.includes('未定的环境、版本不猜') && byId.ops.prompt.includes('阈值只提示按实际情况设置，不给具体数值') && byId.ops.prompt.includes('可简短提醒先确认或备份') && byId.ops.prompt.includes('不展开全量预案或命令集'))
+  assert.ok(byId.comm.prompt.includes('把原文整条改写成可直接发给对方的消息成品') && byId.comm.prompt.includes('不把“帮我回复……”等要求带进成品') && byId.comm.prompt.includes('对同事平等协作，对领导先说结论或诉求') && byId.comm.prompt.includes('短消息简短自然，能一句说清不用列表') && byId.comm.prompt.includes('长消息必须逐项保留全部事实、事项和请求，不得压缩成摘要或只留最后请求') && byId.comm.prompt.includes('没解释原因就不补“我这边急着用、接着做”之类理由') && byId.comm.prompt.includes('不新增承诺、条件、额外帮助、替代安排或后续动作'))
 })
 
 test('an empty setting means the built-in default, and only a real difference is stored', () => {
@@ -116,35 +129,55 @@ test('smart is the virtual default; an unknown id falls back to the first scene 
 
 test('only smart injects every scene with triggers; each concrete scene injects only itself', () => {
   const groups = getBuiltinPromptGroups()
+  const intro = '先看用户要直接得到可发送成品，还是交给 AI 完成任务：前者只选产出沟通文本的场景，后者按最终要交付的成果选一个专业场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。'
   const allScenes = buildOptimizationSystemPrompt({ basePrompt: DEFAULT_SYSTEM_PROMPT, groups })
   const smart = buildOptimizationSystemPrompt({ basePrompt: DEFAULT_SYSTEM_PROMPT, groups, groupId: SMART_GROUP_ID })
   assert.equal(smart, allScenes, 'smart is the explicit all-scenes mode')
-  assert.equal((smart.match(/^### /gm) || []).length, 6)
+  assert.ok(smart.startsWith(DEFAULT_SYSTEM_PROMPT + '\n\n## 场景规则\n\n' + intro + '\n\n### ' + groups[0].label))
+  assert.equal((smart.match(/^### /gm) || []).length, 6, 'one heading per scene')
+  assert.equal((smart.match(/^侧重点：$/gm) || []).length, 6)
   assert.equal((smart.match(/^触发条件：$/gm) || []).length, 6)
   assert.equal(smart.includes('禁止条件'), false)
+  assert.equal(/^>/m.test(smart), false, 'scene policy is not rendered as a blockquote')
   for (const group of groups) {
-    const quoted = group.prompt.split('\n').map(line => '> ' + line).join('\n')
+    const block = '### ' + group.label + '\n触发条件：\n' + group.triggers.map(line => '- ' + line).join('\n') + '\n\n侧重点：\n\n' + group.prompt
+    assert.ok(smart.includes(block), 'smart mode carries triggers then the clean lens for ' + group.label)
+    assert.equal(smart.split('### ' + group.label).length - 1, 1, group.label + ' heading appears once')
+    assert.equal(smart.includes('> ## ' + group.label), false, group.label + ' is not repeated inside a quote')
     const focused = buildOptimizationSystemPrompt({ basePrompt: DEFAULT_SYSTEM_PROMPT, groups, groupId: group.id })
-    assert.equal(focused, DEFAULT_SYSTEM_PROMPT + '\n\n## 场景侧重点\n\n### ' + group.label + '\n' + quoted, 'only ' + group.label)
+    assert.equal(focused, DEFAULT_SYSTEM_PROMPT + '\n\n## 场景规则\n\n### ' + group.label + '\n\n侧重点：\n\n' + group.prompt, 'only ' + group.label)
     assert.equal((focused.match(/^### /gm) || []).length, 1)
     assert.equal(focused.includes('触发条件'), false)
+    assert.equal(focused.includes(intro), false, 'a concrete scene does not carry smart routing guidance')
+    assert.equal(focused.includes('> '), false)
     for (const other of groups) {
       if (other.id !== group.id) assert.equal(focused.includes('### ' + other.label), false, group.label + ' must not inject ' + other.label)
     }
     assert.ok(focused.length < smart.length)
   }
   assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: [] }), '基础')
-  assert.ok(buildOptimizationSystemPrompt({ basePrompt: '  ', groups, groupId: 'dev' }).startsWith(DEFAULT_SYSTEM_PROMPT + '\n\n## 场景侧重点'))
+  assert.ok(buildOptimizationSystemPrompt({ basePrompt: '  ', groups, groupId: 'dev' }).startsWith(DEFAULT_SYSTEM_PROMPT + '\n\n## 场景规则\n\n### 代码开发'))
 })
 
 test('a legacy description is still usable as a trigger, and only in smart mode', () => {
   const groups = [{ id: 'multi', label: '多行', description: '合同写作', prompt: '第一行\n第二行' }]
   const smart = buildOptimizationSystemPrompt({ basePrompt: '基础', groups })
-  assert.equal(smart, '基础\n\n## 场景侧重点\n\n### 多行\n触发条件：\n- 合同写作\n> 第一行\n> 第二行')
+  assert.equal(smart, '基础\n\n## 场景规则\n\n先看用户要直接得到可发送成品，还是交给 AI 完成任务：前者只选产出沟通文本的场景，后者按最终要交付的成果选一个专业场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。\n\n### 多行\n触发条件：\n- 合同写作\n\n侧重点：\n\n第一行\n第二行')
   assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: JSON.stringify(groups) }), smart)
   const focused = buildOptimizationSystemPrompt({ basePrompt: '基础', groups, groupId: 'multi' })
-  assert.equal(focused, '基础\n\n## 场景侧重点\n\n### 多行\n> 第一行\n> 第二行')
+  assert.equal(focused, '基础\n\n## 场景规则\n\n### 多行\n\n侧重点：\n\n第一行\n第二行')
   assert.equal(focused.includes('合同写作'), false, 'a concrete scene does not send routing triggers')
+})
+
+test('legacy and custom scene bodies are never given a second matching title, while other headings survive', () => {
+  const basePrompt = '基础'
+  const legacy = [{ id: 'review', label: '审查', prompt: '## 审查\n### 检查项\n只看事实。' }]
+  assert.equal(buildOptimizationSystemPrompt({ basePrompt, groups: legacy, groupId: 'review' }), '基础\n\n## 场景规则\n\n### 审查\n\n侧重点：\n\n### 检查项\n只看事实。')
+  assert.equal(buildOptimizationSystemPrompt({ basePrompt, groups: legacy }).split('### 审查').length - 1, 1)
+  const different = [{ id: 'rules', label: '自定义规则', prompt: '## 特别规则\n保留这句。' }]
+  assert.equal(buildOptimizationSystemPrompt({ basePrompt, groups: different, groupId: 'rules' }), '基础\n\n## 场景规则\n\n### 自定义规则\n\n侧重点：\n\n## 特别规则\n保留这句。')
+  const onlyHeading = [{ id: 'empty', label: '只有标题', prompt: '## 只有标题' }]
+  assert.equal(buildOptimizationSystemPrompt({ basePrompt, groups: onlyHeading, groupId: 'empty' }).split('### 只有标题').length - 1, 1)
 })
 
 test('the user instruction carries only routing and the material boundary, never a second copy of the policy', () => {

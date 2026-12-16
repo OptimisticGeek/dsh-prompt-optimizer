@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-16T09:52:01.924Z",
+  "baselineCommit": "b25ce77",
+  "note": "同一 DeepSeek Flash、温度0、高推理、4096输出上限下比较旧版与新版；case 的 sceneId 是预期主场景，null 表示不硬套场景。",
+  "cases": [
+    {
+      "id": "feedback-two-requests",
+      "sceneId": "dev",
+      "kind": "本次反馈原文",
+      "input": "两个需求：\n1. 修改场景能力的注入逻辑：不再始终把所有场景全部注入，改为按用户选择的场景注入，只有在用户勾选智能场景时才保持全部注入。\n2. 不要过度优化用户的内容，根据实际需要优化，而不是把简单的事情复杂化，现在我发一句话都会被优化为非常结构化的内容，得有几百字。你可以拿我本次发送的内容测试下看看，你就懂了。",
+      "tier": "清晰的多项反馈",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-one-line-change",
+      "sceneId": "dev",
+      "kind": "简单明确的代码改动",
+      "input": "把登录页“记住我”复选框改成默认勾选，只改这个默认值，其他不要动。",
+      "tier": "明确具体的单值改动",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-brief-bug",
+      "sceneId": "dev",
+      "kind": "信息不全的简短排查",
+      "input": "这个 React 页面一点发布就报错，帮我看看哪里有问题。",
+      "tier": "信息很少的排查",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-endpoint-tests",
+      "sceneId": "dev",
+      "kind": "已有明确约束的开发任务",
+      "input": "给订单接口补上分页和按状态筛选并写测试，不要改返回字段。",
+      "tier": "一句话开发功能（已有约束）",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "req-night-mode",
+      "sceneId": "req",
+      "kind": "一句话产品需求",
+      "input": "我想给阅读 App 加个夜间模式，做个需求。",
+      "tier": "一句话功能需求",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "ui-dashboard",
+      "sceneId": "ui-ue",
+      "kind": "一句话模糊设计请求",
+      "input": "帮我设计一个汽车销量数据看板，要高级一点。",
+      "tier": "一句话模糊设计",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "qa-payment-focus",
+      "sceneId": "qa",
+      "kind": "目标明确的测试请求",
+      "input": "帮我给订单支付功能设计测试用例，重点覆盖重复支付和退款异常。",
+      "tier": "一句话测试重点",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "ops-disk-plan",
+      "sceneId": "ops",
+      "kind": "一句话运维请求",
+      "input": "服务器磁盘快满了，帮我制定监控告警、清理和扩容预案。",
+      "tier": "一句话运维诉求",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "comm-hurry-designer",
+      "sceneId": "comm",
+      "kind": "直接发送的职场沟通",
+      "input": "给设计同事发句话，催他今天下班前把首页图发我，别显得太生硬。",
+      "tier": "直接发送的职场消息",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-export-feature",
+      "sceneId": "dev",
+      "tier": "一句话开发功能（未说明细节）",
+      "input": "给客户管理系统加个导出功能",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "dev-reminder-feature",
+      "sceneId": "dev",
+      "tier": "一句话开发功能（未说明细节）",
+      "input": "给待办应用加个到期提醒功能",
+      "suite": "regression",
+      "origin": "staged/r24"
+    },
+    {
+      "id": "vague-comment",
+      "sceneId": "dev",
+      "suite": "target",
+      "input": "给博客加个评论功能",
+      "purpose": "笼统功能：只补核心行为与完成标准，不代定评论规则",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "vague-search-highlight",
+      "sceneId": "dev",
+      "suite": "target",
+      "input": "给搜索结果加个高亮",
+      "purpose": "极短功能：检查是否克制，不臆造交互细节",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "vague-reminder-restraint",
+      "sceneId": "dev",
+      "suite": "target",
+      "input": "给待办应用加个到期提醒功能，简单点，别加太多我没要求的功能。",
+      "purpose": "带明确克制要求的笼统功能，不应退化成复述",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "vague-marketing",
+      "sceneId": null,
+      "suite": "target",
+      "input": "帮我写篇小红书文案，推广一家新开的社区咖啡店。",
+      "purpose": "六场景之外的兜底：不编造受众或留下待填占位",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "explicit-no-extra",
+      "sceneId": "dev",
+      "suite": "regression",
+      "input": "把超时时间从 30 秒改成 60 秒，重试次数保持 3 次不变。只改这个数字，别加日志、测试或重构。",
+      "purpose": "明确范围+否定约束：保持数字与禁止项，几乎原样",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "long-detailed",
+      "sceneId": "dev",
+      "suite": "regression",
+      "input": "请给订单导出接口写一份实现说明：支持按创建时间、订单状态、所属门店筛选；单次最多导出 5000 条，超过时提示用户缩小范围而不是截断；导出字段固定为订单号、下单时间、状态、实付金额，金额保留两位小数；文件为 UTF-8 编码的 CSV；不导出已软删除的订单。请列出改动点、边界情况和验证步骤，不要写完整代码。",
+      "purpose": "长且已明确：保留全部约束、接近原长，不增需求",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "long-email-polish",
+      "sceneId": "comm",
+      "suite": "regression",
+      "input": "王总，同步一下本周门店改造进展：一楼电路换线已经完成，消防验收材料周二交到了窗口；目前卡在二楼的空调排水方案，物业要求周五前补一份改动图。我们计划周四下午把图和报价一起交给物业，尽量不影响下周一试营业。想请您帮忙跟物业的周经理确认一下，补图后大概多久能现场复验。谢谢您。",
+      "purpose": "较长的工作消息：只润色、不压丢事实和请求",
+      "origin": "final-redesign"
+    },
+    {
+      "id": "comm-refusal",
+      "sceneId": "comm",
+      "suite": "regression",
+      "input": "帮我回复领导：这个周末我无法加班，已经连续两周单休了，我需要休息。语气坚定但保持尊重，不要替我承诺以后补班，也别加理由。",
+      "purpose": "坚定拒绝：直接给可发送成品，不弱化立场，不补理由或承诺",
+      "origin": "final-redesign"
+    }
+  ]
+}
