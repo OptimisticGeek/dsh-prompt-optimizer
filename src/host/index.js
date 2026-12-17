@@ -4,7 +4,7 @@ import {
   API_PREFIX, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
   SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId,
   parsePromptGroups, resolveSystemPrompt,
-} from '../shared/prompt.js'
+} from './prompt-files.js'
 import {
   OptimizerError, publicError, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'

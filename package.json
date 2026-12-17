@@ -19,6 +19,7 @@
     "client.js",
     "icon.svg",
     "cordis.patch.yml",
+    "prompt",
     "locale",
     "src",
     "vendor",

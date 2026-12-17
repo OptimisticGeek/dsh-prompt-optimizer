@@ -15,7 +15,7 @@
 import { createHash } from 'node:crypto'
 import {
   DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SYSTEM_PROMPT, normalizeSystemPrompt,
-} from '../shared/prompt.js'
+} from './prompt-files.js'
 
 export const LEGACY_SYSTEM_PROMPT_HASHES = Object.freeze([
   // 2026-12-16 persisted five-scene base (574 chars) observed in the desktop profile.

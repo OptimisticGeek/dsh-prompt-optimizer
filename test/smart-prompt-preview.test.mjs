@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEFAULT_SYSTEM_PROMPT, buildOptimizationSystemPrompt, getBuiltinPromptGroups, parsePromptGroups,
-} from '../src/shared/prompt.js'
+} from '../src/host/prompt-files.js'
 import { buildSmartPromptPreview, parseReadablePrompt } from '../src/client/smart-prompt-preview.js'
 
 test('smart preview equals the Host builder output and shows each clean scene section once', () => {

@@ -24,3 +24,14 @@ DSH 本地提示词优化插件。它在输入框里把口语化、笼统或措�
 在 DSH 的「插件 → 提示词优化」设置中，可以开关自动优化，也可以修改所有场景共用的基础提示词，或编辑六个内置场景的名称、摘要、触发条件和场景提示词，或新建自己的场景。页面末尾会显示「智能场景」合并后的最终提示词与总字符数。
 
 场景和基础提示词的修改保存后生效，自动优化开关立即生效。使用内置默认时，插件升级后会自动采用新默认；自定义内容会原样保留。
+
+## 修改内置提示词与注入模板
+
+内置文本已全部移出代码，放在根目录的 [prompt](prompt/README.md)，一个提示词一个 Markdown 文件：
+
+- `prompt/base_default.md`：基础提示词。
+- `prompt/{场景code}_default.md`：六个场景的默认正文，如 `prompt/req_default.md`、`prompt/dev_default.md`、`prompt/comm_default.md`。
+- `prompt/scene_template.md`：具体场景的完整注入模板（含 system 与 user 两段）。
+- `prompt/smart_template.md`：智能场景的完整注入模板（含 system 与 user 两段及路由指引）。
+
+模板使用 `{{basePrompt}}`、`{{sceneLabel}}`、`{{sceneBody}}`、`{{scenes}}`、`{{input}}` 等占位符；文件清单、占位符规则与校验方式见 [prompt/README.md](prompt/README.md)。Host 运行时直接读取这些文件；浏览器预览由构建脚本把同一批文件作为文本模块打包。修改后执行 `npm run build`、刷新或重载插件即可，可用 `node scripts/inspect-prompts.mjs` 核对加载结果。

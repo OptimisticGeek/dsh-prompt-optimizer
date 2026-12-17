@@ -20,6 +20,16 @@ async function loadEsbuild() {
 
 const esbuild = await loadEsbuild()
 const vendoredNodeModules = process.env.DSH_VENDOR_NODE_MODULES ?? path.join(root, 'vendor', 'node_modules')
+const browserPromptAssets = path.join(root, 'src', 'client', 'prompt-assets.browser.js')
+
+// The browser cannot read prompt/*.md at runtime. Redirect the Node bridge to
+// its browser twin, whose static text imports esbuild embeds from those files.
+const browserPromptPlugin = {
+  name: 'browser-prompt-assets',
+  setup(build) {
+    build.onResolve({ filter: /^\.\/prompt-assets\.js$/ }, () => ({ path: browserPromptAssets }))
+  },
+}
 
 await esbuild.build({
   entryPoints: [path.join(root, 'src', 'host', 'index.js')],
@@ -44,6 +54,8 @@ const client = await esbuild.build({
   target: ['es2022'],
   jsxFactory: 'h',
   jsxFragment: 'Fragment',
+  loader: { '.md': 'text' },
+  plugins: [browserPromptPlugin],
   external: ['react'],
   write: false,
   legalComments: 'none',

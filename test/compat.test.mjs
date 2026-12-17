@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { Config } from '../index.js'
 import {
   DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SYSTEM_PROMPT, SMART_GROUP_ID, getBuiltinPromptGroups,
-} from '../src/shared/prompt.js'
+} from '../src/host/prompt-files.js'
 import {
   LEGACY_GROUPS_JSON_HASHES, LEGACY_SYSTEM_PROMPT_HASHES, migrateLegacyGroupsJson,
   migrateLegacySystemPrompt,

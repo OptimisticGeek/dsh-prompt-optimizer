@@ -3,7 +3,7 @@
  * It reuses the same shared builder as the Host, fed only with accepted
  * (saved) settings so unsaved drafts never appear in the preview.
  */
-import { buildOptimizationSystemPrompt, parsePromptGroups, resolveSystemPrompt } from '../shared/prompt.js'
+import { buildOptimizationSystemPrompt, parsePromptGroups, resolveSystemPrompt } from './prompt-assets.js'
 
 /** @returns {{ text: string, total: number, base: number, scenes: number, sceneCount: number }} */
 export function buildSmartPromptPreview({ systemPrompt = '', groupsJson = '' } = {}) {
