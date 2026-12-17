@@ -163,6 +163,7 @@ export const CSS = `
 .dsh-po-readable-heading{margin:4px 0 0;font-size:13px;font-weight:600;line-height:1.6;color:var(--dsw-alias-label-primary,inherit)}
 .dsh-po-readable-heading:first-child{margin-top:0}
 .dsh-po-readable-heading.is-scene{margin-top:8px;font-size:13px;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-readable-heading.is-nested{margin-top:4px;padding-left:12px;font-size:12.5px;font-weight:500;color:var(--dsw-alias-label-secondary,#6b7280)}
 .dsh-po-readable-heading.is-quoted{margin:0;font-size:12.5px;line-height:1.65;font-weight:600;color:var(--dsw-alias-label-secondary,#6b7280)}
 .dsh-po-readable-p{margin:0;color:var(--dsw-alias-label-primary,inherit);white-space:pre-wrap;overflow-wrap:anywhere}
 .dsh-po-readable-p.is-label{font-size:12px;font-weight:500;line-height:1.6;color:var(--dsw-alias-label-secondary,#6b7280)}

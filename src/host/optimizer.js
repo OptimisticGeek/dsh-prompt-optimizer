@@ -18,7 +18,7 @@ export class OptimizerError extends Error {
 const KNOWN_MESSAGES = {
   EMPTY_INPUT: '请先输入需要优化的内容。',
   INPUT_TOO_LONG: '输入内容过长，请精简后重试。',
-  SYSTEM_PROMPT_TOO_LONG: '通用提示词标准超出长度上限，请在插件配置中缩短后重试。',
+  SYSTEM_PROMPT_TOO_LONG: '智能提示词超出长度上限，请在插件配置中缩短后重试。',
   NO_MODEL: '未找到可用的模型，请先在 DSH 中选择模型或配置默认模型。',
   LLM_UNAVAILABLE: '模型服务尚未就绪，请稍后重试。',
   TIMEOUT: '模型响应超时，原始文本未改动，请稍后重试。',
@@ -26,6 +26,7 @@ const KNOWN_MESSAGES = {
   OUTPUT_TRUNCATED: '优化结果超出长度上限，原始文本未改动，请缩短输入后重试。',
   UNEXPECTED_OUTPUT: '模型返回了非文本结果，原始文本未改动，请重试。',
   EMPTY_OPTIMIZED: '模型返回了空结果，原始文本未改动，请重试。',
+  MODEL_MISSING_INPUT: '模型反馈没有收到待优化原文，原始文本未改动，请重试。',
 }
 
 const GENERIC_MESSAGE = '优化失败，原始文本未改动，请稍后重试。'
@@ -80,6 +81,10 @@ export function readConfigValue(ref, fallback) {
   }
   return ref === undefined ? fallback : ref
 }
+
+// Only a narrow class of "the input is empty" meta replies is rejected here.
+// It is never applied to ordinary rewritten text.
+const EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为空|缺失|未提供)|(?:未|没有)(?:看到|收到|提供|检测到|识别到).{0,12}待优化(?:正文|原文)|请(?:先)?(?:粘贴|提供|输入|补充|发送).{0,12}(?:待优化(?:正文|原文)|需要改写的原文))/u
 
 export const OPTIMIZATION_REASONING_EFFORT = 'high'
 
@@ -172,17 +177,21 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
 }
 
 /**
- * Optimize in one model call: append the quoted original to the instruction, stream the
+ * Optimize in one model call: append the fixed "## 待优化原文" section with the original, stream the
  * model's rewritten plain-text prompt, trim only outer whitespace, and return it directly.
- * No second correction call, no regex rewrite or placeholder gate is applied.
+ * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
+ * The only output check rejects a model meta-complaint that it received no input.
  */
-export async function runOptimization({ llm, route, systemPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort, smart = true, sceneLabel }) {
+export async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort }) {
   const effort = reasoningEffort === undefined ? await selectReasoningEffort({ llm, route, signal }) : reasoningEffort
   const raw = await streamModelText({
     llm, route, systemPrompt, signal, maxTokens, reasoningEffort: effort,
-    messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smart, sceneLabel }) }] }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }],
   })
   const optimizedText = String(raw ?? '').trim()
   if (optimizedText === '') throw publicError('EMPTY_OPTIMIZED')
+  // A model may occasionally answer with a meta complaint instead of rewriting.
+  // Such a reply is an error, not a finished prompt: never refill it into the draft.
+  if (EMPTY_INPUT_META_REPLY.test(optimizedText)) throw publicError('MODEL_MISSING_INPUT')
   return { optimizedText }
 }

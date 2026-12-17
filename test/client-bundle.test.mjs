@@ -116,9 +116,10 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
 
 test('built bundle exposes six scenes plus smart, the original scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复默认', '确认恢复默认？', '基础提示词', '融合提示词']) {
+  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复默认', '确认恢复默认？', '智能提示词', '融合提示词']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
+  assert.equal(source.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
   for (const scene of ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通']) {
     assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
   }
@@ -223,7 +224,7 @@ test('scene settings stay compact by default, open the editor on demand, and des
   assert.ok(css.includes('.dsh-po-scene-card.is-editing{'), 'active editor target has a visible state')
 })
 
-test('base prompt comes before scenes, starts collapsed, uses plain copy, and the smart merged preview closes the page', async () => {
+test('smart prompt comes before scenes, starts collapsed, uses plain copy, and the smart merged preview closes the page', async () => {
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const css = await readFile(new URL('../src/client/styles.js', import.meta.url), 'utf8')
   const bundle = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -232,27 +233,27 @@ test('base prompt comes before scenes, starts collapsed, uses plain copy, and th
   const preview = components.indexOf('data-dsh-po-section="smart-preview"')
   const previewActions = components.indexOf('className="dsh-po-preview-actions"')
   const resetAction = components.indexOf('data-dsh-po-action="restore-defaults"')
-  assert.ok(standard > 0 && scenes > standard && preview > scenes, 'page order is base prompt → scenes → smart merged preview which closes the page')
+  assert.ok(standard > 0 && scenes > standard && preview > scenes, 'page order is smart prompt → scenes → smart merged preview which closes the page')
   assert.ok(previewActions > preview && resetAction > previewActions, 'reset button lives inside the smart-scene preview action row')
   assert.equal(components.includes('data-dsh-po-section="restore-defaults"'), false, 'reset no longer owns a standalone settings card')
   assert.ok(components.includes('is-warning${resetConfirmOpen'), 'reset uses the warning button tone')
   assert.equal(components.includes('is-danger" onClick={() => { void confirmRestoreDefaults()'), false, 'reset confirmation no longer uses the bright error-danger tone')
   assert.match(css, /\.dsh-po-settings-btn\.is-warning\{[^}]*#b4534b/s, 'warning button uses a muted brick red background, not primary red')
   assert.equal(css.includes('.dsh-po-reset-card{'), false, 'standalone reset card CSS is removed')
-  assert.ok(components.includes('data-dsh-po-action="toggle-standard"'), 'base prompt editor has an expand/collapse control')
-  assert.match(components, /const \[standardOpen, setStandardOpen\] = useState\(false\)/, 'base prompt starts collapsed')
+  assert.ok(components.includes('data-dsh-po-action="toggle-standard"'), 'smart prompt editor has an expand/collapse control')
+  assert.match(components, /const \[standardOpen, setStandardOpen\] = useState\(false\)/, 'smart prompt starts collapsed')
   const standardConditional = components.indexOf('{standardOpen ? (')
   const standardTextarea = components.indexOf('id="dsh-po-system-prompt"')
-  assert.ok(standardConditional > standard && standardTextarea > standardConditional, 'base prompt textarea renders only after expanding')
-  assert.ok(components.includes('handleCloseStandard'), 'collapsing base prompt discards the draft')
+  assert.ok(standardConditional > standard && standardTextarea > standardConditional, 'smart prompt textarea renders only after expanding')
+  assert.ok(components.includes('handleCloseStandard'), 'collapsing smart prompt discards the draft')
   const heroLead = components.match(/className="dsh-po-settings-lead">([^<]+)<\/p>/)?.[1]
   const standardDesc = components.match(/data-dsh-po-desc="standard">([^<]+)<\/p>/)?.[1]
   assert.equal(heroLead, '把输入的话改得更清楚、自然，尽量保留原意。')
-  assert.equal(standardDesc, '所有场景都先按这份基础规则改写。')
+  assert.equal(standardDesc, '所有场景都按这份智能提示词改写。')
   for (const [name, text] of [['hero', heroLead], ['base', standardDesc]]) {
     assert.equal((text.match(/[。！？!?]/gu) ?? []).length, 1, `${name} copy is one plain sentence`)
   }
-  for (const gone of ['dsh-po-settings-hint', '通用提示词标准', '通用标准', '决定统一的改写尺度']) {
+  for (const gone of ['dsh-po-settings-hint', '通用提示词标准', '通用标准', '决定统一的改写尺度', '基础提示词']) {
     assert.equal(bundle.includes(gone), false, `verbose or obsolete UI copy is removed: ${gone}`)
     assert.equal(components.includes(gone), false, `verbose or obsolete source copy is removed: ${gone}`)
   }
@@ -265,7 +266,7 @@ test('base prompt comes before scenes, starts collapsed, uses plain copy, and th
   }
 })
 
-test('expanded base prompt renders with the real Fragment binding instead of crashing the settings plugin', async () => {
+test('expanded smart prompt renders with the real Fragment binding instead of crashing the settings plugin', async () => {
   const definition = await loadDefinition()
   // State index 6 is standardOpen in PromptOptimizerSettings: force the expanded branch.
   const exported = definition.factory(() => fakeReact({ 6: true }))
@@ -296,9 +297,9 @@ test('expanded base prompt renders with the real Fragment binding instead of cra
     walk(node.children)
   }
   walk(tree)
-  assert.ok(found.includes('toggle:收起'), 'expanded base prompt offers collapse')
-  assert.ok(found.includes('textarea:2050'), 'expanded base prompt renders its editable draft')
-  assert.ok(found.includes('save-prompt') && !found.includes('reset-prompt'), 'expanded base prompt only saves; reset is no longer a separate base action')
-  assert.ok(found.includes('restore-defaults'), 'one global restore-defaults action renders outside the base editor')
-  assert.ok(found.includes('preview:总占用 4200 字符'), 'smart preview remains rendered with total occupancy')
+  assert.ok(found.includes('toggle:收起'), 'expanded smart prompt offers collapse')
+  assert.ok(found.includes('textarea:1484'), 'expanded smart prompt renders its editable rules draft without the code-owned suffix')
+  assert.ok(found.includes('save-prompt') && !found.includes('reset-prompt'), 'expanded smart prompt only saves; reset is no longer a separate action')
+  assert.ok(found.includes('restore-defaults'), 'one global restore-defaults action renders outside the smart prompt editor')
+  assert.ok(found.includes('preview:总占用 3492 字符'), 'smart preview remains rendered with total occupancy')
 })
