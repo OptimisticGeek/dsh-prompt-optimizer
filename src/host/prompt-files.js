@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  BASE_PROMPT_FILENAME, BUILTIN_SCENES, SCENE_TEMPLATE_FILENAME, SMART_TEMPLATE_FILENAME,
+  BASE_PROMPT_FILENAME, BUILTIN_SCENE_IDS, SCENE_TEMPLATE_FILENAME, SMART_TEMPLATE_FILENAME,
   createPromptKit, normalizePromptAsset,
 } from '../shared/prompt.js'
 
@@ -15,7 +15,7 @@ export * from '../shared/prompt.js'
 
 export const PROMPT_FILES = Object.freeze({
   base: BASE_PROMPT_FILENAME,
-  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENES.map(scene => [scene.id, scene.id + '_default.md']))),
+  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, id + '_default.md']))),
   sceneTemplate: SCENE_TEMPLATE_FILENAME,
   smartTemplate: SMART_TEMPLATE_FILENAME,
 })
@@ -46,7 +46,7 @@ function readPromptFile(directory, filename) {
 export function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
     baseDefault: readPromptFile(directory, PROMPT_FILES.base),
-    sceneDefaults: Object.fromEntries(BUILTIN_SCENES.map(scene => [scene.id, readPromptFile(directory, PROMPT_FILES.scenes[scene.id])])),
+    sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])])),
     sceneTemplate: readPromptFile(directory, PROMPT_FILES.sceneTemplate),
     smartTemplate: readPromptFile(directory, PROMPT_FILES.smartTemplate),
   }

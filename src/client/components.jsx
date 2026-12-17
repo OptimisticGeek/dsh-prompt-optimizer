@@ -886,28 +886,6 @@ export function PromptOptimizerSettings({ controller, form }) {
         ) : null}
       </section>
       <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} resetVersion={resetVersion} />
-      <section className="dsh-po-settings-card dsh-po-reset-card" data-dsh-po-section="restore-defaults" aria-labelledby="dsh-po-reset-title">
-        <div className="dsh-po-reset-head">
-          <div className="dsh-po-reset-copy">
-            <h4 className="dsh-po-section-title" id="dsh-po-reset-title">恢复默认</h4>
-            <p className="dsh-po-section-desc">把基础提示词、所有场景及当前优化模式恢复为内置默认，并移除自定义场景；不会改动「自动优化」开关。</p>
-          </div>
-          <button type="button" className={`dsh-po-settings-btn${resetConfirmOpen ? ' is-armed' : ''}`} onClick={openRestoreDefaults} disabled={!canRestoreDefaults} aria-haspopup="dialog" aria-expanded={resetConfirmOpen} aria-controls="dsh-po-reset-confirm" data-dsh-po-action="restore-defaults">恢复默认</button>
-        </div>
-        {resetConfirmOpen ? (
-          <div id="dsh-po-reset-confirm" className="dsh-po-reset-confirm" role="alertdialog" aria-modal="false" aria-labelledby="dsh-po-reset-confirm-title" aria-describedby="dsh-po-reset-confirm-desc" data-dsh-po-confirm="restore-defaults" onKeyDown={(event) => { if (event.key === 'Escape') cancelRestoreDefaults() }}>
-            <div className="dsh-po-reset-confirm-copy">
-              <h5 id="dsh-po-reset-confirm-title">确认恢复默认？</h5>
-              <p id="dsh-po-reset-confirm-desc">这会覆盖已保存的基础提示词，移除自定义场景并还原内置场景，同时把优化模式切回「智能场景」。此操作无法撤销。</p>
-            </div>
-            <div className="dsh-po-settings-buttons">
-              <button type="button" className="dsh-po-settings-btn" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>
-              <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void confirmRestoreDefaults() }} disabled={!writable || resetting} aria-busy={resetting ? 'true' : 'false'} data-dsh-po-action="confirm-restore-defaults">{resetting ? '恢复中…' : '确认恢复默认'}</button>
-            </div>
-          </div>
-        ) : null}
-        {resetFeedback !== null ? <p role={resetFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${resetFeedback.tone}`} data-dsh-po-reset-feedback={resetFeedback.tone}>{resetFeedback.text}</p> : null}
-      </section>
       <section className="dsh-po-settings-card dsh-po-preview-card" data-dsh-po-section="smart-preview" aria-labelledby="dsh-po-preview-title">
         <div className="dsh-po-section-head">
           <span className="dsh-po-section-icon" aria-hidden="true"><PreviewIcon /></span>
@@ -919,11 +897,27 @@ export function PromptOptimizerSettings({ controller, form }) {
             <p className="dsh-po-section-desc">基础提示词和所有场景合并后的最终内容，按已保存的设置计算。</p>
             <p className="dsh-po-preview-breakdown" data-dsh-po-preview-breakdown="">基础 {smartPreview.base} 字符 + 场景部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个场景）</p>
           </div>
-          <div className="dsh-po-view-switch" role="group" aria-label="提示词展示形式">
-            <button type="button" aria-pressed={previewView === 'readable'} onClick={() => setPreviewView('readable')} data-dsh-po-preview-view="readable">可读文本</button>
-            <button type="button" aria-pressed={previewView === 'raw'} onClick={() => setPreviewView('raw')} data-dsh-po-preview-view="raw">原始文本</button>
+          <div className="dsh-po-preview-actions">
+            <div className="dsh-po-view-switch" role="group" aria-label="提示词展示形式">
+              <button type="button" aria-pressed={previewView === 'readable'} onClick={() => setPreviewView('readable')} data-dsh-po-preview-view="readable">可读文本</button>
+              <button type="button" aria-pressed={previewView === 'raw'} onClick={() => setPreviewView('raw')} data-dsh-po-preview-view="raw">原始文本</button>
+            </div>
+            <button type="button" className={`dsh-po-settings-btn is-warning${resetConfirmOpen ? ' is-armed' : ''}`} onClick={openRestoreDefaults} disabled={!canRestoreDefaults} title="恢复基础提示词、场景和优化模式的默认设置" aria-haspopup="dialog" aria-expanded={resetConfirmOpen} aria-controls="dsh-po-reset-confirm" data-dsh-po-action="restore-defaults">恢复默认</button>
           </div>
         </div>
+        {resetConfirmOpen ? (
+          <div id="dsh-po-reset-confirm" className="dsh-po-reset-confirm" role="alertdialog" aria-modal="false" aria-labelledby="dsh-po-reset-confirm-title" aria-describedby="dsh-po-reset-confirm-desc" data-dsh-po-confirm="restore-defaults" onKeyDown={(event) => { if (event.key === 'Escape') cancelRestoreDefaults() }}>
+            <div className="dsh-po-reset-confirm-copy">
+              <h5 id="dsh-po-reset-confirm-title">确认恢复默认？</h5>
+              <p id="dsh-po-reset-confirm-desc">这会覆盖已保存的基础提示词，移除自定义场景并还原内置场景，同时把优化模式切回「智能场景」。此操作无法撤销。</p>
+            </div>
+            <div className="dsh-po-settings-buttons">
+              <button type="button" className="dsh-po-settings-btn" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>
+              <button type="button" className="dsh-po-settings-btn is-warning" onClick={() => { void confirmRestoreDefaults() }} disabled={!writable || resetting} aria-busy={resetting ? 'true' : 'false'} data-dsh-po-action="confirm-restore-defaults">{resetting ? '恢复中…' : '确认恢复默认'}</button>
+            </div>
+          </div>
+        ) : null}
+        {resetFeedback !== null ? <p role={resetFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${resetFeedback.tone}`} data-dsh-po-reset-feedback={resetFeedback.tone}>{resetFeedback.text}</p> : null}
         <div className="dsh-po-preview-body" role="region" aria-label="智能场景最终生效提示词" tabIndex={0} data-dsh-po-preview-mode={previewView}>
           {previewView === 'readable'
             ? <ReadablePrompt text={smartPreview.text} />

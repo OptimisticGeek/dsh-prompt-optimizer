@@ -41,13 +41,15 @@ export const CSS = `
 .dsh-po-settings-btn.is-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;font-weight:600}
 .dsh-po-settings-btn.is-accent{color:var(--dsw-alias-state-business-primary,#4d6bfe);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 34%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 8%,transparent)}
 .dsh-po-settings-btn.is-danger{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 32%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 6%,transparent)}
-.dsh-po-settings-btn.is-armed{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 32%,transparent)}
+.dsh-po-settings-btn.is-warning{border-color:color-mix(in srgb,#b4534b 82%,#7f1d1d);background:color-mix(in srgb,#b4534b 88%,#7f1d1d);color:#fff;font-weight:600}
+.dsh-po-settings-btn.is-warning.is-armed{border-color:#9c403a;background:#9c403a}
 .dsh-po-settings-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
 @media (hover:hover){
-.dsh-po-settings-btn:not(:disabled):not(.is-primary):not(.is-accent):not(.is-danger):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}
+.dsh-po-settings-btn:not(:disabled):not(.is-primary):not(.is-accent):not(.is-danger):not(.is-warning):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}
 .dsh-po-settings-btn.is-primary:not(:disabled):hover{filter:brightness(1.08)}
 .dsh-po-settings-btn.is-accent:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 15%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 48%,transparent)}
 .dsh-po-settings-btn.is-danger:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 12%,transparent)}
+.dsh-po-settings-btn.is-warning:not(:disabled):hover{filter:brightness(1.06)}
 }
 
 /* Settings: page rhythm, hero and section headers. */
@@ -136,11 +138,9 @@ export const CSS = `
 .dsh-po-standard-editor{display:flex;flex-direction:column;gap:10px}
 .dsh-po-settings-help{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
 
-/* Settings: one confirmed restore-defaults operation for base, scenes and mode. */
-.dsh-po-reset-card{gap:14px}
-.dsh-po-reset-head{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
-.dsh-po-reset-copy{display:flex;flex-direction:column;gap:4px;flex:1 1 240px;min-width:0}
-.dsh-po-reset-confirm{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 34%,transparent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 6%,transparent)}
+/* Settings: compact reset control and confirmation inside the smart-scene card. */
+.dsh-po-preview-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-left:auto}
+.dsh-po-reset-confirm{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:1px solid color-mix(in srgb,#b4534b 44%,transparent);border-radius:10px;background:color-mix(in srgb,#b4534b 9%,transparent)}
 .dsh-po-reset-confirm-copy{display:flex;flex-direction:column;gap:4px}
 .dsh-po-reset-confirm h5{margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
 .dsh-po-reset-confirm p{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
@@ -149,7 +149,7 @@ export const CSS = `
 .dsh-po-preview-card{gap:14px}
 .dsh-po-preview-total{display:inline-flex;align-items:center;padding:1px 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 30%,transparent);border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 12%,transparent);color:var(--dsw-alias-label-primary,inherit);font-size:11.5px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dsh-po-preview-breakdown{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280);font-variant-numeric:tabular-nums}
-.dsh-po-preview-card .dsh-po-view-switch{margin-left:auto}
+.dsh-po-preview-card .dsh-po-preview-actions{margin-left:auto}
 .dsh-po-view-switch{display:inline-flex;align-items:center;gap:2px;flex:none;padding:2px;border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.24));border-radius:9px;background:rgba(127,127,127,.08)}
 .dsh-po-view-switch button{appearance:none;-webkit-appearance:none;height:26px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:11.5px;line-height:18px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease}
 .dsh-po-view-switch button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
@@ -202,7 +202,7 @@ export const CSS = `
 .dsh-po-settings-switch{margin-left:46px}
 .dsh-po-settings-grid{grid-template-columns:minmax(0,1fr)}
 .dsh-po-settings-buttons{width:100%}
-.dsh-po-preview-card .dsh-po-view-switch{margin-left:46px}
+.dsh-po-preview-card .dsh-po-preview-actions{margin-left:46px;justify-content:flex-start}
 .dsh-po-preview-body{max-height:360px;padding:12px}
 }
 

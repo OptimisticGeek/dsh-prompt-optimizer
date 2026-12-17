@@ -889,14 +889,7 @@ var MAX_GROUP_PROMPT_CHARS = 8e3;
 var BASE_PROMPT_FILENAME = "base_default.md";
 var SCENE_TEMPLATE_FILENAME = "scene_template.md";
 var SMART_TEMPLATE_FILENAME = "smart_template.md";
-var BUILTIN_SCENES = Object.freeze([
-  Object.freeze({ id: "req", label: "需求拆解", description: "梳理或评审需求、PRD 与需求文档。", triggers: Object.freeze(["要把模糊的想法整理为明确需求，或起草、改写、评审 PRD、需求文档。", "主要成品是需求规则、PRD、需求文档或评审意见。"]) }),
-  Object.freeze({ id: "ui-ue", label: "UI/UE设计", description: "设计或评审界面、交互与用户体验。", triggers: Object.freeze(["要设计、改进或评审界面、交互流程、视觉方案或用户体验。", "主要成品是 UI/UE 方案、交互说明、设计评审或改进建议。"]) }),
-  Object.freeze({ id: "dev", label: "代码开发", description: "实现、修改、重构或评审代码。", triggers: Object.freeze(["要新增、修改、重构或评审代码、脚本、接口、算法，或排查代码报错。", "要检查或同步更新接口、技术配置、开发配套资产（如使用说明、skills），或排查技术故障。"]) }),
-  Object.freeze({ id: "qa", label: "软件测试", description: "设计、执行或评估软件测试与质量。", triggers: Object.freeze(["要制定测试策略、设计用例、编写自动化测试、分析缺陷或评估质量与风险。", "主要成品是测试方案、用例、测试脚本、缺陷报告或质量评审意见。"]) }),
-  Object.freeze({ id: "ops", label: "运维保障", description: "部署发布、监控告警、故障恢复与稳定性。", triggers: Object.freeze(["要部署发布、回滚、变更配置、维护环境、建设监控告警、备份容量，或排查故障、提升稳定性。", "主要成品是部署或监控方案、运维步骤、排障路径、应急预案或稳定性改进。"]) }),
-  Object.freeze({ id: "comm", label: "同事与领导沟通", description: "面向同事或领导的职场消息、回复与汇报沟通。", triggers: Object.freeze(["要直接给同事或领导发消息、回复、汇报、请示、催办、拒绝或协商，需要把握措辞与分寸。", "主要成品是可直接发送的沟通文本，或对此类内容做润色。"]) })
-]);
+var BUILTIN_SCENE_IDS = Object.freeze(["req", "ui-ue", "dev", "qa", "ops", "comm"]);
 var TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu;
 var SECTION_MARKER = /^<!--\s*dsh:(system|user)\s*-->\s*$/gmu;
 var TEMPLATE_RULES = Object.freeze({
@@ -964,28 +957,100 @@ function renderTemplate(filename, section, source, values) {
     return String(values[key]);
   });
 }
-function createPromptKit({ baseDefault, sceneDefaults, sceneTemplate, smartTemplate } = {}) {
+function parseFrontMatterScalar(raw) {
+  const value = String(raw ?? "").trim();
+  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+    const parsed = JSON.parse(value);
+    if (typeof parsed === "string") return parsed;
+  }
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) return value.slice(1, -1).replace(/''/gu, "'");
+  return value;
+}
+var SCENE_FRONT_MATTER_KEYS = Object.freeze(["id", "label", "description"]);
+function parseScenePromptFile(id, raw) {
+  const filename = id + "_default.md";
+  const normalized = normalizePromptAsset(raw);
+  if (normalized === "") throw new Error(filename + ": scene file is empty or missing");
+  const lines = normalized.split("\n");
+  if (lines[0] !== "---") throw new Error(filename + ": expected YAML front matter starting with --- on line 1");
+  let closing = -1;
+  for (let index = 1; index < lines.length; index += 1) {
+    if (lines[index] === "---") {
+      closing = index;
+      break;
+    }
+  }
+  if (closing < 0) throw new Error(filename + ": front matter is missing its closing --- line");
+  const prompt = lines.slice(closing + 1).join("\n").trim();
+  if (prompt === "") throw new Error(filename + ": scene prompt body after front matter is empty");
+  const meta = {};
+  let listKey = null;
+  for (let index = 1; index < closing; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "") continue;
+    const item = line.match(/^[ \t]+-[ \t]+(.*)$/u);
+    if (item) {
+      if (listKey !== "triggers") throw new Error(filename + ": list item on line " + (index + 1) + " is only allowed under triggers");
+      const value2 = parseFrontMatterScalar(item[1]);
+      if (value2 === "") throw new Error(filename + ": trigger on line " + (index + 1) + " is empty");
+      meta.triggers.push(value2);
+      continue;
+    }
+    if (/^[ \t]/u.test(line)) throw new Error(filename + ": unexpected indentation on line " + (index + 1));
+    listKey = null;
+    const field = line.match(/^([a-z][a-z0-9]*):(?:[ \t]+(.*))?$/u);
+    if (!field) throw new Error(filename + ": expected a key: value entry on line " + (index + 1));
+    const key = field[1];
+    const value = (field[2] ?? "").trim();
+    if (Object.hasOwn(meta, key)) throw new Error(filename + ": duplicate field " + key);
+    if (key === "triggers") {
+      if (value !== "") throw new Error(filename + ": triggers must be a YAML block list (put each - item on its own indented line)");
+      meta.triggers = [];
+      listKey = "triggers";
+      continue;
+    }
+    if (!SCENE_FRONT_MATTER_KEYS.includes(key)) throw new Error(filename + ": unknown front matter field " + key);
+    meta[key] = parseFrontMatterScalar(value);
+  }
+  if (!Object.hasOwn(meta, "id") || meta.id === "") throw new Error(filename + ": front matter field id is required");
+  if (meta.id !== id) throw new Error(filename + ': front matter id "' + meta.id + '" must match filename code "' + id + '"');
+  if (!Object.hasOwn(meta, "label") || meta.label.trim() === "") throw new Error(filename + ": front matter field label is required");
+  if (!Object.hasOwn(meta, "description")) throw new Error(filename + ": front matter field description is required (use an empty value if optional)");
+  if (!Array.isArray(meta.triggers)) throw new Error(filename + ": front matter field triggers is required");
+  const label = meta.label.trim();
+  const description = meta.description.trim();
+  if (lines[closing + 1] !== void 0 && lines[closing + 1].trim() !== "") throw new Error(filename + ": leave one blank line between front matter and the scene heading");
+  if (prompt.split("\n")[0] !== "## " + label) throw new Error(filename + ': scene prompt must start with its heading "## ' + label + '" matching label');
+  return { id, label, description, triggers: meta.triggers, prompt };
+}
+function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate } = {}) {
   const base = normalizePromptAsset(baseDefault);
   if (base === "") throw new Error(BASE_PROMPT_FILENAME + ": base prompt is empty");
-  const bodies = {};
-  for (const scene of BUILTIN_SCENES) {
-    const filename = scene.id + "_default.md";
-    const body = normalizePromptAsset(sceneDefaults?.[scene.id]);
-    if (body === "") throw new Error(filename + ": scene prompt is empty or missing");
-    bodies[scene.id] = body;
+  const scenes = [];
+  for (const id of BUILTIN_SCENE_IDS) {
+    const filename = id + "_default.md";
+    let scene;
+    try {
+      scene = parseScenePromptFile(id, sceneFiles?.[id]);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith(filename + ":")) throw error;
+      throw new Error(filename + ": " + (error?.message || "invalid scene file"));
+    }
+    if (scene.label.length > MAX_GROUP_LABEL_CHARS) throw new Error(filename + ": label exceeds " + MAX_GROUP_LABEL_CHARS + " characters");
+    if (scene.description.length > MAX_GROUP_DESCRIPTION_CHARS) throw new Error(filename + ": description exceeds " + MAX_GROUP_DESCRIPTION_CHARS + " characters");
+    if (scene.prompt.length > MAX_GROUP_PROMPT_CHARS) throw new Error(filename + ": prompt exceeds " + MAX_GROUP_PROMPT_CHARS + " characters");
+    const triggers = normalizeConditionList(scene.triggers, Number.MAX_SAFE_INTEGER);
+    if (triggers.length === 0) throw new Error(filename + ": triggers must contain at least one list item");
+    if (triggers.join("\n").length > MAX_GROUP_TRIGGERS_CHARS) throw new Error(filename + ": triggers exceed " + MAX_GROUP_TRIGGERS_CHARS + " characters in total");
+    if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
+    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt }));
   }
   const templates2 = Object.freeze({
     scene: Object.freeze(compileTemplate(SCENE_TEMPLATE_FILENAME, "scene", sceneTemplate)),
     smart: Object.freeze(compileTemplate(SMART_TEMPLATE_FILENAME, "smart", smartTemplate))
   });
   const DEFAULT_SYSTEM_PROMPT2 = base;
-  const DEFAULT_PROMPT_GROUPS2 = Object.freeze(BUILTIN_SCENES.map((scene) => Object.freeze({
-    id: scene.id,
-    label: scene.label,
-    description: scene.description,
-    triggers: scene.triggers,
-    prompt: bodies[scene.id]
-  })));
+  const DEFAULT_PROMPT_GROUPS2 = Object.freeze(scenes);
   const DEFAULT_PROMPT_GROUPS_JSON2 = JSON.stringify(DEFAULT_PROMPT_GROUPS2);
   function isSmartGroupId2(value) {
     return value === SMART_GROUP_ID;
@@ -1127,7 +1192,7 @@ function createPromptKit({ baseDefault, sceneDefaults, sceneTemplate, smartTempl
 // src/host/prompt-files.js
 var PROMPT_FILES = Object.freeze({
   base: BASE_PROMPT_FILENAME,
-  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENES.map((scene) => [scene.id, scene.id + "_default.md"]))),
+  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, id + "_default.md"]))),
   sceneTemplate: SCENE_TEMPLATE_FILENAME,
   smartTemplate: SMART_TEMPLATE_FILENAME
 });
@@ -1155,7 +1220,7 @@ function readPromptFile(directory, filename) {
 function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
     baseDefault: readPromptFile(directory, PROMPT_FILES.base),
-    sceneDefaults: Object.fromEntries(BUILTIN_SCENES.map((scene) => [scene.id, readPromptFile(directory, PROMPT_FILES.scenes[scene.id])])),
+    sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])])),
     sceneTemplate: readPromptFile(directory, PROMPT_FILES.sceneTemplate),
     smartTemplate: readPromptFile(directory, PROMPT_FILES.smartTemplate)
   };
