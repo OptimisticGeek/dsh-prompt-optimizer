@@ -183,7 +183,7 @@ test('a concrete scene sends only its own prompt, overrides the saved choice, an
   assert.equal(payload.ok, true)
   assert.equal(seen.length, 1)
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system, `${DEFAULT_SYSTEM_PROMPT}\n\n## 场景规则\n\n### 代码开发\n\n侧重点：\n\n开发规则：写清目标、约束与验收。`)
+  assert.equal(seen[0].system, `${DEFAULT_SYSTEM_PROMPT}\n\n## 代码开发\n\n开发规则：写清目标、约束与验收。`)
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('这个接口报错了', { smart: false, sceneLabel: '代码开发' }))
 })
 
@@ -194,7 +194,9 @@ test('an unknown concrete id falls back to the first available scene and labels 
   assert.deepEqual(payload.group, { id: 'req', label: '需求拆解' })
   assert.equal(seen.length, 1)
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('原文', { smart: false, sceneLabel: '需求拆解' }))
-  assert.equal((seen[0].system.match(/^### /gm) || []).length, 1)
+  assert.equal((seen[0].system.match(/^### /gm) || []).length, 0)
+  assert.equal(seen[0].system.split('\n\n## 需求拆解\n\n').length - 1, 1)
+  assert.ok(seen[0].system.endsWith('\n\n## 需求拆解\n\n' + getBuiltinPromptGroups().find(g => g.id === 'req').prompt.split('\n\n').slice(1).join('\n\n')))
 })
 
 test('handleOptimizeRequest falls back to the default model and uses the saved custom base verbatim', async () => {
@@ -205,10 +207,10 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(payload.ok, true)
   assert.equal(seen.length, 1)
   assert.equal(seen[0].provider, 'default-provider')
-  assert.equal(seen[0].system.startsWith('我的自定义基础规则\n\n## 场景规则\n\n### 代码开发\n\n侧重点：\n\n把开发任务说具体'), true)
-  assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the built-in title is emitted once, not repeated from legacy prompt text')
+  assert.equal(seen[0].system.startsWith('我的自定义基础规则\n\n## 代码开发\n\n把开发任务说具体'), true)
+  assert.equal(seen[0].system.split('## 代码开发').length - 1, 1, 'the scene file declares its own title once')
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system.includes('### 需求拆解'), false)
+  assert.equal(seen[0].system.includes('## 需求拆解'), false)
 })
 
 test('handleOptimizeRequest validates input without calling the model', async () => {
@@ -267,17 +269,23 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   const concrete = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID }), 'ui-ue')
   assert.equal(concrete.smart, false); assert.equal(concrete.group.id, 'ui-ue')
   assert.ok(concrete.systemPrompt.length < smart.systemPrompt.length)
-  assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 6)
+  assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 0, 'no synthetic ### headings')
+  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 12, 'five base headings + scene-rules heading + six authored scene headings')
   assert.equal(smart.systemPrompt.includes('\n> '), false, 'scene rules are plain policy paragraphs, not quotes')
   for (const group of getBuiltinPromptGroups()) {
-    assert.ok(smart.systemPrompt.includes(`### ${group.label}\n触发条件：\n${group.triggers.map(line => '- ' + line).join('\n')}\n\n侧重点：\n\n${group.prompt}`), `smart mode must carry triggers then the clean lens for ${group.label}`)
-    assert.equal(smart.systemPrompt.split('### ' + group.label).length - 1, 1, `smart heading appears once for ${group.label}`)
-    assert.equal(smart.systemPrompt.includes('> ## ' + group.label), false)
+    const [heading, ...rest] = group.prompt.split('\n')
+    const body = rest.join('\n').trim()
+    assert.equal(heading, '## ' + group.label)
+    assert.ok(smart.systemPrompt.includes(`${heading}\n\n触发条件：\n${group.triggers.map(line => '- ' + line).join('\n')}\n\n侧重点：\n\n${body}`), `smart mode must carry authored heading, triggers then lens for ${group.label}`)
+    assert.equal(smart.systemPrompt.split('\n' + heading + '\n').length - 1, 1, `authored heading appears once for ${group.label}`)
+    assert.equal(smart.systemPrompt.includes('### ' + group.label), false)
   }
-  assert.equal((concrete.systemPrompt.match(/^### /gm) || []).length, 1)
+  assert.equal((concrete.systemPrompt.match(/^### /gm) || []).length, 0)
+  assert.equal(concrete.systemPrompt.split('## UI/UE设计').length - 1, 1)
+  assert.equal(concrete.systemPrompt.endsWith('\n\n' + getBuiltinPromptGroups().find(g => g.id === 'ui-ue').prompt), true, 'concrete output is base + the self-headed scene prompt')
   assert.equal(concrete.systemPrompt.includes('触发条件：'), false)
   assert.equal(smart.systemPrompt.includes('禁止条件'), false)
-  assert.equal(concrete.systemPrompt.includes('### 代码开发'), false)
+  assert.equal(concrete.systemPrompt.includes('## 代码开发'), false)
   // The saved catalogue is used when it differs from the built-in one.
   const custom = currentOptimizationProfile(plainConfig({ groupsJson: DEFAULT_PROMPT_GROUPS_JSON, selectedGroupId: 'qa' }), undefined)
   assert.equal(custom.smart, false)

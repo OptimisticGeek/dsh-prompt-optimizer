@@ -383,7 +383,7 @@ function newGroupId() {
 }
 
 /** Manage editable prompt groups; every save writes the accepted JSON string setting. */
-export function PromptGroupsManager({ controller, form, config, writable }) {
+export function PromptGroupsManager({ controller, form, config, writable, resetVersion = 0 }) {
   const groupsJson = config.value?.groupsJson ?? ''
   const groups = useMemo(() => parsePromptGroups(groupsJson), [groupsJson])
   const selectedGroupId = typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
@@ -399,7 +399,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
   // The editor stays tucked away until a scene card or "new scene" is clicked.
   const [editorOpen, setEditorOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [confirmReset, setConfirmReset] = useState(false)
   const [localFeedback, setLocalFeedback] = useState(null)
 
   // Follow accepted Host changes when the user has no unsaved local edits.
@@ -423,6 +422,17 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setPrompt(group.prompt)
   }
 
+  // A parent-confirmed global restore clears unsaved local drafts as well as stored values.
+  useEffect(() => {
+    if (resetVersion === 0) return
+    const firstDefault = getBuiltinPromptGroups()[0]
+    setCreating(false)
+    setEditorOpen(false)
+    setDirty(false)
+    setLocalFeedback(null)
+    applyGroup(firstDefault)
+  }, [resetVersion])
+
   const startCreate = useCallback(() => {
     if (busy || !writable || groups.length >= MAX_PROMPT_GROUPS) return
     setCreating(true)
@@ -433,7 +443,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setTriggers('')
     setPrompt('')
     setDirty(false)
-    setConfirmReset(false)
     setLocalFeedback(null)
   }, [busy, groups.length, writable])
 
@@ -446,14 +455,12 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setEditorOpen(true)
     applyGroup(next)
     setDirty(false)
-    setConfirmReset(false)
     setLocalFeedback(null)
   }, [groups])
 
   const markEdited = (setter) => (event) => {
     setter(event.target.value)
     setDirty(true)
-    setConfirmReset(false)
     setLocalFeedback(null)
   }
 
@@ -483,7 +490,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     setCreating(false)
     applyGroup(group)
     setDirty(false)
-    setConfirmReset(false)
     setLocalFeedback(null)
     setEditorOpen(true)
   }
@@ -495,7 +501,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     if (fallback !== undefined) applyGroup(fallback)
     setCreating(false)
     setDirty(false)
-    setConfirmReset(false)
     setLocalFeedback(null)
     setEditorOpen(false)
   }
@@ -525,8 +530,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       setTriggers(triggerLines.join('\n'))
       setPrompt(trimmedPrompt)
       setDirty(false)
-      setConfirmReset(false)
-      setLocalFeedback({
+        setLocalFeedback({
         tone: selected ? 'success' : 'error',
         text: selected ? (wasCreating ? `已新建场景「${trimmedLabel}」并设为当前场景。` : `已保存场景「${trimmedLabel}」。`) : '场景已保存，但设为当前场景失败，请在输入框左侧下拉框手动选择。',
       })
@@ -562,8 +566,7 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
       applyGroup(target)
       setCreating(false)
       setDirty(false)
-      setConfirmReset(false)
-      const selectionText = smartMode ? '当前优化模式仍为「智能场景」。' : (selectionPreserved ? `当前选中的固定场景仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前场景为「${target.label}」。`)
+        const selectionText = smartMode ? '当前优化模式仍为「智能场景」。' : (selectionPreserved ? `当前选中的固定场景仍为「${nextGroups.find(group => group.id === selectedGroupId)?.label ?? target.label}」。` : `当前场景为「${target.label}」。`)
       setLocalFeedback({
         tone: selectionOk ? 'success' : 'error',
         text: selectionOk ? `已删除场景「${trimmedLabel}」；${selectionText}` : `已删除场景，但当前场景保存失败，请在输入框左侧下拉框手动选择。`,
@@ -575,39 +578,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
     }
   }, [activeGroup, busy, controller, creating, editingId, form, groups, selectedGroupId, trimmedLabel, writable])
 
-  const handleRestoreGroups = useCallback(async () => {
-    if (busy || !writable) return
-    if (!confirmReset) {
-      setConfirmReset(true)
-      setLocalFeedback({ tone: 'info', text: '再次点击“确认恢复”将移除自定义场景，并还原内置场景提示词。' })
-      return
-    }
-    setBusy(true)
-    setLocalFeedback(null)
-    try {
-      // An empty setting means "not customized", so future built-in upgrades apply.
-      const accepted = await form.set('groupsJson', '')
-      if (!accepted) {
-        setLocalFeedback({ tone: 'error', text: '恢复内置场景失败：配置被拒绝或版本已变化，请重试。' })
-        return
-      }
-      let selectionOk = true
-      try { await controller.setGroup(DEFAULT_SELECTED_GROUP_ID) } catch { selectionOk = false }
-      const firstDefault = getBuiltinPromptGroups()[0]
-      applyGroup(firstDefault)
-      setCreating(false)
-      setDirty(false)
-      setConfirmReset(false)
-      setLocalFeedback({
-        tone: selectionOk ? 'success' : 'error',
-        text: selectionOk ? `已恢复内置场景，当前优化模式恢复为「智能场景」，编辑区显示「${firstDefault.label}」。` : '内置场景已恢复，但当前场景保存失败，请在输入框左侧下拉框手动选择。',
-      })
-    } catch (error) {
-      setLocalFeedback({ tone: 'error', text: `恢复内置场景失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
-    } finally {
-      setBusy(false)
-    }
-  }, [busy, confirmReset, controller, form, writable])
 
   const sceneEditing = creating || changedFromActive
 
@@ -702,7 +672,6 @@ export function PromptGroupsManager({ controller, form, config, writable }) {
             ) : (
               <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void handleDeleteGroup() }} disabled={!writable || busy || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
             )}
-            <button type="button" className={`dsh-po-settings-btn${confirmReset ? ' is-danger' : ''}`} onClick={() => { void handleRestoreGroups() }} disabled={!writable || busy} data-dsh-po-action="restore-groups">{confirmReset ? '确认恢复内置' : '恢复内置场景'}</button>
             <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSaveGroup() }} disabled={!canSaveGroup} aria-busy={busy ? 'true' : 'false'} data-dsh-po-action="save-group">{busy ? '保存中…' : creating ? '创建场景' : '保存场景'}</button>
           </div>
           {localFeedback !== null ? <p role={localFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${localFeedback.tone}`} data-dsh-po-group-feedback={localFeedback.tone}>{localFeedback.text}</p> : null}
@@ -731,6 +700,10 @@ export function PromptOptimizerSettings({ controller, form }) {
   const [autoFeedback, setAutoFeedback] = useState(null)
   const [standardOpen, setStandardOpen] = useState(false)
   const [previewView, setPreviewView] = useState('readable')
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const [resetFeedback, setResetFeedback] = useState(null)
+  const [resetVersion, setResetVersion] = useState(0)
   const acceptedRef = useRef(acceptedPrompt)
   // Always preview the accepted (saved) configuration, never an unsaved draft.
   const smartPreview = useMemo(() => buildSmartPromptPreview({
@@ -748,7 +721,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const tooLong = normalized.length > MAX_SYSTEM_PROMPT_CHARS
   const changed = normalized !== acceptedPrompt
   const canSave = writable && !saving && !tooLong && changed
-  const canReset = writable && !saving && (customized || normalized !== DEFAULT_SYSTEM_PROMPT)
+  const canRestoreDefaults = writable && !saving && !resetting
 
   const handleDraft = useCallback((event) => {
     const next = event.target.value
@@ -784,26 +757,52 @@ export function PromptOptimizerSettings({ controller, form }) {
     }
   }, [canSave, form, normalized])
 
-  const handleReset = useCallback(async () => {
-    if (!canReset) return
-    setSaving(true)
+  const openRestoreDefaults = useCallback(() => {
+    if (!writable || saving || resetting) return
+    setResetConfirmOpen(true)
+    setResetFeedback(null)
+  }, [resetting, saving, writable])
+
+  const cancelRestoreDefaults = useCallback(() => {
+    if (resetting) return
+    setResetConfirmOpen(false)
+    setResetFeedback(null)
+  }, [resetting])
+
+  // Both reset actions are one operation: base prompt + scenes + selection. The
+  // confirmation panel is the second step; nothing is written before it is accepted.
+  const confirmRestoreDefaults = useCallback(async () => {
+    if (!canRestoreDefaults || !resetConfirmOpen) return
+    setResetting(true)
+    setResetFeedback(null)
     setFeedback(null)
-    try {
-      const accepted = await form.set('systemPrompt', '')
-      if (!accepted) {
-        setFeedback({ tone: 'error', text: '恢复默认失败：配置被拒绝或版本已变化，请重试。' })
-        return
-      }
+    let promptOk = false
+    let groupsOk = false
+    let errorDetail = ''
+    try { promptOk = Boolean(await form.set('systemPrompt', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
+    try { groupsOk = Boolean(await form.set('groupsJson', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
+    if (promptOk) {
       setDraft(DEFAULT_SYSTEM_PROMPT)
       setDirtyState(false)
       acceptedRef.current = DEFAULT_SYSTEM_PROMPT
-      setFeedback({ tone: 'success', text: '已恢复内置默认基础提示词，后续会随插件升级自动更新。' })
-    } catch (error) {
-      setFeedback({ tone: 'error', text: `恢复默认失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
-    } finally {
-      setSaving(false)
     }
-  }, [canReset, form])
+    let selectionOk = true
+    if (groupsOk) {
+      try { await controller.setGroup(DEFAULT_SELECTED_GROUP_ID) } catch { selectionOk = false }
+      setResetVersion(value => value + 1)
+    }
+    if (promptOk && groupsOk && selectionOk) {
+      setResetConfirmOpen(false)
+      setResetFeedback({ tone: 'success', text: '已恢复默认：基础提示词、内置场景和「智能场景」选择均已还原，自定义场景已移除。' })
+    } else if (promptOk && groupsOk) {
+      setResetConfirmOpen(false)
+      setResetFeedback({ tone: 'error', text: '基础提示词与内置场景已恢复，但优化模式未能切回「智能场景」，请在输入框左侧下拉框手动选择。' })
+    } else {
+      const missing = [!promptOk ? '基础提示词' : '', !groupsOk ? '内置场景' : ''].filter(Boolean).join('、')
+      setResetFeedback({ tone: 'error', text: `恢复默认未完成：${missing}未能恢复${errorDetail ? `（${errorDetail}）` : ''}，请检查与 DSH Host 的连接后重试。` })
+    }
+    setResetting(false)
+  }, [canRestoreDefaults, controller, form, resetConfirmOpen])
 
   // Collapsing the base-prompt editor discards an unsaved draft.
   const handleCloseStandard = useCallback(() => {
@@ -879,7 +878,6 @@ export function PromptOptimizerSettings({ controller, form }) {
             <div className="dsh-po-settings-actions">
               <span className={`dsh-po-settings-dirty${changed ? ' is-dirty' : ''}`}>{changed ? '有未保存的基础提示词更改' : '基础提示词已同步'}</span>
               <div className="dsh-po-settings-buttons">
-                <button type="button" className="dsh-po-settings-btn" onClick={() => { void handleReset() }} disabled={!canReset} title="恢复插件内置的默认基础提示词" data-dsh-po-action="reset-prompt">恢复默认</button>
                 <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSave() }} disabled={!canSave} aria-busy={saving ? 'true' : 'false'} data-dsh-po-action="save-prompt">{saving ? '保存中…' : '保存'}</button>
               </div>
               {feedback !== null ? <p role={feedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${feedback.tone}`} data-dsh-po-feedback={feedback.tone}>{feedback.text}</p> : null}
@@ -887,7 +885,29 @@ export function PromptOptimizerSettings({ controller, form }) {
           </>
         ) : null}
       </section>
-      <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />
+      <PromptGroupsManager controller={controller} form={form} config={config} writable={writable} resetVersion={resetVersion} />
+      <section className="dsh-po-settings-card dsh-po-reset-card" data-dsh-po-section="restore-defaults" aria-labelledby="dsh-po-reset-title">
+        <div className="dsh-po-reset-head">
+          <div className="dsh-po-reset-copy">
+            <h4 className="dsh-po-section-title" id="dsh-po-reset-title">恢复默认</h4>
+            <p className="dsh-po-section-desc">把基础提示词、所有场景及当前优化模式恢复为内置默认，并移除自定义场景；不会改动「自动优化」开关。</p>
+          </div>
+          <button type="button" className={`dsh-po-settings-btn${resetConfirmOpen ? ' is-armed' : ''}`} onClick={openRestoreDefaults} disabled={!canRestoreDefaults} aria-haspopup="dialog" aria-expanded={resetConfirmOpen} aria-controls="dsh-po-reset-confirm" data-dsh-po-action="restore-defaults">恢复默认</button>
+        </div>
+        {resetConfirmOpen ? (
+          <div id="dsh-po-reset-confirm" className="dsh-po-reset-confirm" role="alertdialog" aria-modal="false" aria-labelledby="dsh-po-reset-confirm-title" aria-describedby="dsh-po-reset-confirm-desc" data-dsh-po-confirm="restore-defaults" onKeyDown={(event) => { if (event.key === 'Escape') cancelRestoreDefaults() }}>
+            <div className="dsh-po-reset-confirm-copy">
+              <h5 id="dsh-po-reset-confirm-title">确认恢复默认？</h5>
+              <p id="dsh-po-reset-confirm-desc">这会覆盖已保存的基础提示词，移除自定义场景并还原内置场景，同时把优化模式切回「智能场景」。此操作无法撤销。</p>
+            </div>
+            <div className="dsh-po-settings-buttons">
+              <button type="button" className="dsh-po-settings-btn" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>
+              <button type="button" className="dsh-po-settings-btn is-danger" onClick={() => { void confirmRestoreDefaults() }} disabled={!writable || resetting} aria-busy={resetting ? 'true' : 'false'} data-dsh-po-action="confirm-restore-defaults">{resetting ? '恢复中…' : '确认恢复默认'}</button>
+            </div>
+          </div>
+        ) : null}
+        {resetFeedback !== null ? <p role={resetFeedback.tone === 'error' ? 'alert' : 'status'} className={`dsh-po-settings-feedback is-${resetFeedback.tone}`} data-dsh-po-reset-feedback={resetFeedback.tone}>{resetFeedback.text}</p> : null}
+      </section>
       <section className="dsh-po-settings-card dsh-po-preview-card" data-dsh-po-section="smart-preview" aria-labelledby="dsh-po-preview-title">
         <div className="dsh-po-section-head">
           <span className="dsh-po-section-icon" aria-hidden="true"><PreviewIcon /></span>

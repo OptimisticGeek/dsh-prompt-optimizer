@@ -116,13 +116,13 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
 
 test('built bundle exposes six scenes plus smart, the original scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复内置场景', '基础提示词', '融合提示词']) {
+  for (const text of ['优化提示词', '自动优化', '场景', '新建场景', '恢复默认', '确认恢复默认？', '基础提示词', '融合提示词']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
   for (const scene of ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通']) {
     assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
   }
-  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '已智能优化并发送']) {
+  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送']) {
     assert.equal(source.includes(stale), false, `old UI text should be removed: ${stale}`)
   }
   for (const unrequested of ['未选择场景', '仅通用规则', '全部场景', '通用场景', 'smart-v2', 'normalizeStoredSceneId']) {
@@ -178,7 +178,7 @@ test('built bundle exposes six scenes plus smart, the original scene selector la
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
   // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
-  for (const text of ['智能场景', '需求拆解', '恢复为「智能场景」', '默认由「智能场景」自动选用', '点击即可编辑']) {
+  for (const text of ['智能场景', '需求拆解', '「智能场景」选择均已还原', '默认由「智能场景」自动选用', '点击即可编辑']) {
     assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
@@ -213,7 +213,7 @@ test('scene settings stay compact by default, open the editor on demand, and des
   const conditional = components.indexOf('{editorOpen ? (')
   const editor = components.indexOf('id="dsh-po-scene-editor"')
   assert.ok(conditional > 0 && editor > conditional, 'scene editor is rendered only while editorOpen is true')
-  for (const hook of ['edit-group', 'new-group', 'close-group', 'cancel-new-group', 'save-group', 'delete-group', 'restore-groups']) {
+  for (const hook of ['edit-group', 'new-group', 'close-group', 'cancel-new-group', 'save-group', 'delete-group']) {
     assert.ok(components.includes(`data-dsh-po-action="${hook}"`), `missing scene action: ${hook}`)
   }
   for (const field of ['groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt', 'systemPrompt']) {
@@ -228,9 +228,10 @@ test('base prompt comes before scenes, starts collapsed, uses plain copy, and th
   const css = await readFile(new URL('../src/client/styles.js', import.meta.url), 'utf8')
   const bundle = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const standard = components.indexOf('data-dsh-po-section="standard"')
-  const scenes = components.indexOf('<PromptGroupsManager controller={controller} form={form} config={config} writable={writable} />')
+  const scenes = components.indexOf('<PromptGroupsManager controller={controller} form={form} config={config} writable={writable} resetVersion={resetVersion} />')
+  const restore = components.indexOf('data-dsh-po-section="restore-defaults"')
   const preview = components.indexOf('data-dsh-po-section="smart-preview"')
-  assert.ok(standard > 0 && scenes > standard && preview > scenes, 'page order is base prompt → scenes → smart merged preview')
+  assert.ok(standard > 0 && scenes > standard && restore > scenes && preview > restore, 'page order is base prompt → scenes → unified restore-defaults → smart merged preview')
   assert.ok(components.includes('data-dsh-po-action="toggle-standard"'), 'base prompt editor has an expand/collapse control')
   assert.match(components, /const \[standardOpen, setStandardOpen\] = useState\(false\)/, 'base prompt starts collapsed')
   const standardConditional = components.indexOf('{standardOpen ? (')
@@ -282,7 +283,7 @@ test('expanded base prompt renders with the real Fragment binding instead of cra
       if (node.props['data-dsh-po-action'] === 'toggle-standard') found.push(`toggle:${node.children.join('')}`)
       if (node.props.id === 'dsh-po-system-prompt') found.push(`textarea:${String(node.props.value).length}`)
       if (node.props['data-dsh-po-action'] === 'save-prompt') found.push('save-prompt')
-      if (node.props['data-dsh-po-action'] === 'reset-prompt') found.push('reset-prompt')
+      if (node.props['data-dsh-po-action'] === 'restore-defaults') found.push('restore-defaults')
       if (node.props['data-dsh-po-preview-total'] !== undefined) found.push(`preview:${node.children.join('')}`)
     }
     walk(node.children)
@@ -290,6 +291,7 @@ test('expanded base prompt renders with the real Fragment binding instead of cra
   walk(tree)
   assert.ok(found.includes('toggle:收起'), 'expanded base prompt offers collapse')
   assert.ok(found.includes('textarea:2050'), 'expanded base prompt renders its editable draft')
-  assert.ok(found.includes('save-prompt') && found.includes('reset-prompt'), 'expanded base prompt renders its actions')
+  assert.ok(found.includes('save-prompt') && !found.includes('reset-prompt'), 'expanded base prompt only saves; reset is no longer a separate base action')
+  assert.ok(found.includes('restore-defaults'), 'one global restore-defaults action renders outside the base editor')
   assert.ok(found.includes('preview:总占用 4200 字符'), 'smart preview remains rendered with total occupancy')
 })
