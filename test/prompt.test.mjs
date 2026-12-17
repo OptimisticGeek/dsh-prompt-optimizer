@@ -7,7 +7,7 @@ import {
   buildOptimizationSystemPrompt, buildOptimizationUserPrompt, findPromptGroup, getBuiltinPromptGroups,
   isSmartGroupId, normalizeSystemPrompt, parsePromptGroups, resolveSelectedGroup, resolveSystemPrompt,
   serializePromptGroups,
-} from '../src/shared/prompt.js'
+} from '../src/host/prompt-files.js'
 
 test('the base prompt understands intent first and lets quality, not original length, determine size and structure', () => {
   assert.equal(DEFAULT_SYSTEM_PROMPT.length, 2050)

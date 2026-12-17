@@ -5,7 +5,7 @@ import { OPTIMIZATION_REASONING_EFFORT, publicError, publicMessageForCode, runOp
 import {
   DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SYSTEM_PROMPT, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
   getBuiltinPromptGroups, parsePromptGroups, serializePromptGroups,
-} from '../src/shared/prompt.js'
+} from '../src/host/prompt-files.js'
 
 function chunkStream(chunks) { return { async *[Symbol.asyncIterator]() { for (const chunk of chunks) yield chunk } } }
 function textTurn(text) { return [{ type: 'text-delta', index: 0, text }, { type: 'finish', reason: { kind: 'stop' } }] }

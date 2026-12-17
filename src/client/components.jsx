@@ -10,7 +10,7 @@ import {
   getBuiltinPromptGroups, isSmartGroupId,
   normalizeSystemPrompt, parsePromptGroups, resolveSelectedGroup,
   serializePromptGroups,
-} from '../shared/prompt.js'
+} from './prompt-assets.js'
 
 function SparklesIcon({ size = 14 }) {
   return (

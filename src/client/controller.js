@@ -2,7 +2,7 @@
 import { requestOptimization } from './api.js'
 import {
   DEFAULT_SELECTED_GROUP_ID, parsePromptGroups, resolveSelectedGroup,
-} from '../shared/prompt.js'
+} from './prompt-assets.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
 

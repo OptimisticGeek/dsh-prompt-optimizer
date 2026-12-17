@@ -1,4 +1,4 @@
-import { MAX_OUTPUT_TOKENS, buildOptimizationUserPrompt } from '../shared/prompt.js'
+import { MAX_OUTPUT_TOKENS, buildOptimizationUserPrompt } from './prompt-files.js'
 
 /** Error whose code and message are safe to return to the browser. */
 export class OptimizerError extends Error {

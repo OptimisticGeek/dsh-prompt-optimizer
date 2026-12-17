@@ -52,7 +52,7 @@ async function loadApiKey() {
 }
 const apiKey = await loadApiKey()
 const hash = text => crypto.createHash('sha256').update(text).digest('hex')
-const currentModule = await import(pathToFileURL(path.join(root, 'src', 'shared', 'prompt.js')).href)
+const currentModule = await import(pathToFileURL(path.join(root, 'src', 'host', 'prompt-files.js')).href)
 const baselineSource = execFileSync('git', ['show', baselineRef + ':src/shared/prompt.js'], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
 const baselineFile = path.join(os.tmpdir(), 'dsh-prompt-intent-baseline-' + process.pid + '-' + Date.now() + '.mjs')
 await writeFile(baselineFile, baselineSource, 'utf8')
