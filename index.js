@@ -901,7 +901,7 @@ var TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu;
 var SECTION_MARKER = /^<!--\s*dsh:(system|user)\s*-->\s*$/gmu;
 var TEMPLATE_RULES = Object.freeze({
   scene: Object.freeze({
-    system: Object.freeze({ required: ["basePrompt", "sceneLabel", "sceneBody"], allowed: ["basePrompt", "sceneLabel", "sceneBody"] }),
+    system: Object.freeze({ required: ["basePrompt", "scenePrompt"], allowed: ["basePrompt", "scenePrompt"] }),
     user: Object.freeze({ required: ["sceneLabel", "input"], allowed: ["sceneLabel", "input"] })
   }),
   smart: Object.freeze({
@@ -912,15 +912,39 @@ var TEMPLATE_RULES = Object.freeze({
 function normalizePromptAsset(raw) {
   return String(raw ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n").trim();
 }
+function cleanTemplateSection(raw) {
+  return String(raw).split("\n").map((line) => line.replace(/[ \t]+$/u, "")).join("\n").trim();
+}
 function parseInjectionTemplate(filename, raw) {
   const normalized = normalizePromptAsset(raw);
   if (normalized === "") throw new Error(filename + ": template is empty");
   const markers = [...normalized.matchAll(SECTION_MARKER)];
-  if (markers.length !== 2 || markers[0].index !== 0 || markers[0][1] !== "system" || markers[1][1] !== "user") {
-    throw new Error(filename + ": expected exactly two sections in order: <!-- dsh:system --> then <!-- dsh:user -->");
+  let systemRaw;
+  let userRaw;
+  if (markers.length > 0) {
+    if (markers.length !== 2 || markers[0].index !== 0 || markers[0][1] !== "system" || markers[1][1] !== "user") {
+      throw new Error(filename + ": expected exactly two sections in order: <!-- dsh:system --> then <!-- dsh:user -->");
+    }
+    systemRaw = normalized.slice(markers[0][0].length, markers[1].index);
+    userRaw = normalized.slice(markers[1].index + markers[1][0].length);
+  } else {
+    const lines = normalized.split("\n");
+    let inputLine = -1;
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      if (lines[index].includes("{{input}}")) {
+        inputLine = index;
+        break;
+      }
+    }
+    if (inputLine < 0) throw new Error(filename + ": cannot find the user paragraph containing {{input}} (or add <!-- dsh:system --> / <!-- dsh:user --> markers)");
+    let start = inputLine;
+    while (start > 0 && lines[start - 1].trim() !== "") start -= 1;
+    if (start === 0) throw new Error(filename + ": needs a blank line between system text and the user paragraph containing {{input}}");
+    systemRaw = lines.slice(0, start).join("\n");
+    userRaw = lines.slice(start).join("\n");
   }
-  const system = normalized.slice(markers[0][0].length, markers[1].index).trim();
-  const user = normalized.slice(markers[1].index + markers[1][0].length).trim();
+  const system = cleanTemplateSection(systemRaw);
+  const user = cleanTemplateSection(userRaw);
   if (system === "" || user === "") throw new Error(filename + ": both system and user template sections must be non-empty");
   return { system, user };
 }
@@ -1035,19 +1059,25 @@ function createPromptKit({ baseDefault, sceneDefaults, sceneTemplate, smartTempl
     if (isSmartGroupId2(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
     return findPromptGroup2(groups, selectedGroupId);
   }
-  function sceneBody(group) {
+  function sceneParts(group) {
     const normalized = String(group.prompt ?? "").replace(/\r\n?/g, "\n").trim();
-    const bodyLines = normalized.split("\n");
-    const heading = bodyLines[0]?.match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u);
-    if (heading === null || heading === void 0 || heading[1] !== String(group.label ?? "").trim()) return normalized;
-    return bodyLines.slice(1).join("\n").trim();
+    const lines = normalized.split("\n");
+    const heading = lines[0]?.match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u);
+    if (heading !== null && heading !== void 0) {
+      return { heading: lines[0].trimEnd(), body: lines.slice(1).join("\n").trim() };
+    }
+    return { heading: "## " + String(group.label ?? "").trim(), body: normalized };
+  }
+  function renderScenePrompt(group) {
+    const { heading, body } = sceneParts(group);
+    return body === "" ? heading : heading + "\n\n" + body;
   }
   function smartSceneProfile(group) {
-    const body = sceneBody(group);
+    const { heading, body } = sceneParts(group);
     const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS);
     const legacy = triggers.length === 0 ? String(group.description ?? "").trim() : "";
     const triggerLines = triggers.length > 0 ? triggers : legacy === "" ? [] : [legacy];
-    const profile = ["### " + group.label];
+    const profile = [heading, ""];
     if (triggerLines.length > 0) profile.push("触发条件：", ...triggerLines.map((line) => "- " + line), "");
     profile.push("侧重点：", "", body);
     return profile.join("\n");
@@ -1063,8 +1093,7 @@ function createPromptKit({ baseDefault, sceneDefaults, sceneTemplate, smartTempl
       const group = focused[0];
       return renderTemplate(SCENE_TEMPLATE_FILENAME, "system", templates2.scene.system, {
         basePrompt: effectiveBase,
-        sceneLabel: String(group.label ?? ""),
-        sceneBody: sceneBody(group)
+        scenePrompt: renderScenePrompt(group)
       });
     }
     return renderTemplate(SMART_TEMPLATE_FILENAME, "system", templates2.smart.system, {

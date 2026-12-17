@@ -41,6 +41,7 @@ export const CSS = `
 .dsh-po-settings-btn.is-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#4d6bfe);color:#fff;font-weight:600}
 .dsh-po-settings-btn.is-accent{color:var(--dsw-alias-state-business-primary,#4d6bfe);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 34%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 8%,transparent)}
 .dsh-po-settings-btn.is-danger{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 32%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 6%,transparent)}
+.dsh-po-settings-btn.is-armed{color:var(--dsw-alias-state-error-primary,#dc2626);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 32%,transparent)}
 .dsh-po-settings-btn:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
 @media (hover:hover){
 .dsh-po-settings-btn:not(:disabled):not(.is-primary):not(.is-accent):not(.is-danger):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15))}
@@ -134,6 +135,15 @@ export const CSS = `
 .dsh-po-standard-status.is-custom::before{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
 .dsh-po-standard-editor{display:flex;flex-direction:column;gap:10px}
 .dsh-po-settings-help{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
+
+/* Settings: one confirmed restore-defaults operation for base, scenes and mode. */
+.dsh-po-reset-card{gap:14px}
+.dsh-po-reset-head{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap}
+.dsh-po-reset-copy{display:flex;flex-direction:column;gap:4px;flex:1 1 240px;min-width:0}
+.dsh-po-reset-confirm{display:flex;flex-direction:column;gap:12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 34%,transparent);border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#dc2626) 6%,transparent)}
+.dsh-po-reset-confirm-copy{display:flex;flex-direction:column;gap:4px}
+.dsh-po-reset-confirm h5{margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--dsw-alias-label-primary,inherit)}
+.dsh-po-reset-confirm p{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary,#6b7280)}
 
 /* Settings: smart-mode merged prompt preview. */
 .dsh-po-preview-card{gap:14px}

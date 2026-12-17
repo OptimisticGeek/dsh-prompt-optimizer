@@ -16,7 +16,7 @@ const promptDir = path.join(root, 'prompt')
 const providerUrl = pathToFileURL(path.join(root, 'src', 'host', 'prompt-files.js')).href
 const builtUrl = pathToFileURL(path.join(root, 'index.js')).href
 
-test('prompt directory holds one markdown default per base/scene plus exactly two sectioned templates', async () => {
+test('prompt directory holds one self-headed markdown scene per code, the base, and exactly two plain templates', async () => {
   assert.equal(PROMPT_DIRECTORY, promptDir)
   assert.equal(PROMPT_FILES.base, 'base_default.md')
   assert.deepEqual(Object.keys(PROMPT_FILES.scenes), BUILTIN_SCENES.map(s => s.id))
@@ -31,11 +31,21 @@ test('prompt directory holds one markdown default per base/scene plus exactly tw
     assert.ok(raw.trim().length > 0, name + ' is non-empty')
     assert.equal(raw.includes('{{') && name.endsWith('_default.md') && !name.startsWith('scene_') && !name.startsWith('smart_'), false, name + ' is plain prompt text without template placeholders')
   }
+  for (const group of DEFAULT_PROMPT_GROUPS) {
+    const raw = await readFile(path.join(promptDir, PROMPT_FILES.scenes[group.id]), 'utf8')
+    assert.ok(raw.startsWith('## ' + group.label + '\n\n'), group.id + '_default.md declares its scene with a ## heading')
+    assert.equal((raw.match(/^## /gm) || []).length, 1, group.id + ' has exactly one ## scene declaration')
+    assert.equal(group.prompt, raw.replace(/^\uFEFF/u, '').replace(/\r\n?/g, '\n').trim(), 'runtime prompt equals the independent file')
+  }
+  assert.equal(DEFAULT_SYSTEM_PROMPT.startsWith('#'), false, 'base_default.md is the shared policy, not a scene')
   const scene = await readFile(path.join(promptDir, PROMPT_FILES.sceneTemplate), 'utf8')
   const smart = await readFile(path.join(promptDir, PROMPT_FILES.smartTemplate), 'utf8')
   for (const raw of [scene, smart]) {
-    assert.equal(raw.indexOf('<!-- dsh:system -->') >= 0 && raw.indexOf('<!-- dsh:user -->') > raw.indexOf('<!-- dsh:system -->'), true)
+    assert.equal(raw.includes('<!-- dsh:'), false, 'default templates are plain readable Markdown without HTML markers')
+    assert.ok(raw.trim().split('\n').at(-1) === '"{{input}}"', 'last line is the quoted input placeholder in the user paragraph')
+    assert.ok(raw.includes('改写末尾原文。'))
   }
+  assert.ok(scene.includes('{{scenePrompt}}') && scene.includes('{{basePrompt}}'))
   assert.ok(smart.includes('{{scenes}}') && smart.includes('先看原话是在向 AI/助手要工作成果'), 'smart routing guidance lives in the editable template')
   assert.ok(promptDir.length > 0 && DEFAULT_PROMPT_GROUPS.every(g => g.prompt.length > 0) && DEFAULT_SYSTEM_PROMPT.length > 0)
 })
@@ -48,9 +58,9 @@ test('Host runtime reads edited prompt and template files from DSH_PROMPT_DIR, i
     await append('base_default.md', '\n\nCUSTOM_BASE_FILE_MARKER')
     await append('req_default.md', ' CUSTOM_REQ_FILE_MARKER')
     const sceneFile = path.join(temp, 'scene_template.md')
-    await writeFile(sceneFile, (await readFile(sceneFile, 'utf8')).replace('## 场景规则', '## 文件场景模板标记').replace('侧重点：', '专属侧重点：').replace('改写末尾原文。', '请按文件场景模板改写。'), 'utf8')
+    await writeFile(sceneFile, (await readFile(sceneFile, 'utf8')).replace('{{scenePrompt}}', '{{scenePrompt}}\n\nSCENE_TEMPLATE_FILE_MARKER').replace('改写末尾原文。', '请按文件场景模板改写。'), 'utf8')
     const smartFile = path.join(temp, 'smart_template.md')
-    await writeFile(smartFile, (await readFile(smartFile, 'utf8')).replace('## 场景规则', '## 文件智能模板标记').replace('改写末尾原文。', '请按文件智能模板改写。'), 'utf8')
+    await writeFile(smartFile, (await readFile(smartFile, 'utf8')).replace('## 场景规则', '## 文件智能模板标记').replace('{{scenes}}', '{{scenes}}\n\nSMART_TEMPLATE_FILE_MARKER').replace('改写末尾原文。', '请按文件智能模板改写。'), 'utf8')
     const script = [
       'const src = await import(' + JSON.stringify(providerUrl) + ')',
       'const built = await import(' + JSON.stringify(builtUrl) + ')',
@@ -65,12 +75,13 @@ test('Host runtime reads edited prompt and template files from DSH_PROMPT_DIR, i
     assert.equal(result.status, 0, result.stderr)
     const seen = JSON.parse(result.stdout.trim().split('\n').at(-1))
     assert.ok(seen.base.endsWith('CUSTOM_BASE_FILE_MARKER'))
-    assert.ok(seen.req.endsWith('CUSTOM_REQ_FILE_MARKER'))
-    assert.ok(seen.explicit.includes('## 文件场景模板标记') && seen.explicit.includes('CUSTOM_BASE_FILE_MARKER') && seen.explicit.includes('CUSTOM_REQ_FILE_MARKER'))
-    assert.ok(seen.explicit.includes('## 需求拆解') && seen.explicit.includes('专属侧重点：'))
-    assert.ok(seen.explicit.includes('## 文件场景模板标记') && seen.explicit.includes('{{basePrompt}}') === false)
+    assert.ok(seen.req.startsWith('## 需求拆解\n\n') && seen.req.endsWith('CUSTOM_REQ_FILE_MARKER'))
+    assert.ok(seen.explicit.includes('CUSTOM_BASE_FILE_MARKER') && seen.explicit.includes('## 需求拆解\n\n') && seen.explicit.includes('CUSTOM_REQ_FILE_MARKER'))
+    assert.ok(seen.explicit.includes('SCENE_TEMPLATE_FILE_MARKER'), 'concrete system comes from edited scene_template.md')
+    assert.ok(seen.explicit.includes('{{basePrompt}}') === false && seen.explicit.includes('### 需求拆解') === false, 'no unresolved placeholder or duplicate synthetic title')
     assert.ok(seen.userExplicit.startsWith('请按文件场景模板改写。按“需求拆解”场景的侧重点改写。'))
-    assert.ok(seen.smart.includes('## 文件智能模板标记') && seen.smart.includes('先看原话是在向 AI/助手要工作成果') && seen.smart.includes('CUSTOM_REQ_FILE_MARKER'))
+    assert.ok(seen.smart.includes('## 文件智能模板标记') && seen.smart.includes('SMART_TEMPLATE_FILE_MARKER'), 'smart system comes from edited marker-free smart_template.md')
+    assert.ok(seen.smart.includes('先看原话是在向 AI/助手要工作成果') && seen.smart.includes('## 需求拆解\n\n触发条件：'))
     assert.ok(seen.userSmart.startsWith('请按文件智能模板改写。'))
     assert.equal(seen.built, seen.explicit, 'built Host entry must use the same runtime-loaded files')
   } finally { await rm(temp, { recursive: true, force: true }) }
@@ -81,11 +92,12 @@ test('invalid or incomplete prompt templates fail fast with actionable errors', 
   const variants = overrides => createPromptKit({ ...good, ...overrides })
   assert.throws(() => variants({ baseDefault: '  \n' }), /base_default\.md: base prompt is empty/)
   assert.throws(() => variants({ sceneDefaults: { ...good.sceneDefaults, req: '' } }), /req_default\.md: scene prompt is empty or missing/)
-  assert.throws(() => variants({ sceneTemplate: good.sceneTemplate.replace('{{sceneBody}}', '') }), /scene_template\.md system: missing required placeholder \{\{sceneBody\}\}/)
+  assert.throws(() => variants({ sceneTemplate: good.sceneTemplate.replace('{{scenePrompt}}', '') }), /scene_template\.md system: missing required placeholder \{\{scenePrompt\}\}/)
   assert.throws(() => variants({ smartTemplate: good.smartTemplate.replace('{{scenes}}', '{{sceneList}}') }), /smart_template\.md system: unknown placeholder \{\{sceneList\}\}/)
-  assert.throws(() => variants({ smartTemplate: good.smartTemplate.replace('<!-- dsh:user -->', '') }), /expected exactly two sections/)
-  const [sceneSystem, sceneUser] = good.sceneTemplate.split('<!-- dsh:user -->')
-  assert.throws(() => variants({ sceneTemplate: sceneSystem + '<!-- dsh:user -->' + sceneUser.replaceAll('{{sceneLabel}}', '') }), /scene_template\.md user: missing required placeholder \{\{sceneLabel\}\}/)
+  assert.throws(() => variants({ smartTemplate: good.smartTemplate.replace('{{input}}', '') }), /smart_template\.md: cannot find the user paragraph containing \{\{input\}\}/)
+  assert.throws(() => variants({ sceneTemplate: good.sceneTemplate.replace('按“{{sceneLabel}}”场景的侧重点改写。', '') }), /scene_template\.md user: missing required placeholder \{\{sceneLabel\}\}/)
+  assert.throws(() => variants({ smartTemplate: 'SYSTEM WITHOUT BLANK LINE\n"{{input}}"' }), /needs a blank line between system text and the user paragraph/)
+  assert.throws(() => variants({ sceneTemplate: '<!-- dsh:system -->\nONLY SYSTEM\n<!-- wrong -->' }), /expected exactly two sections in order/)
   assert.throws(() => createPromptKit(), /base_default\.md: base prompt is empty/)
 })
 
@@ -98,7 +110,8 @@ test('asset normalization and placeholder substitution never reinterpret prompt 
   const customGroups = [{ id: 'x', label: 'X场景', prompt: '正文保留 {{basePrompt}} 字面量' }]
   const sys = kit.buildOptimizationSystemPrompt({ basePrompt: customBase, groups: customGroups })
   assert.ok(sys.includes(customBase))
-  assert.ok(sys.includes('正文保留 {{basePrompt}} 字面量'))
+  assert.ok(sys.includes('## X场景\n\n侧重点：\n\n正文保留 {{basePrompt}} 字面量'), 'heading-less custom prompts get one generated ## heading while literal placeholders stay untouched')
+  assert.equal(sys.split('## X场景').length - 1, 1)
   assert.ok(!sys.includes('{{scenes}} 替换值'))
   const user = kit.buildOptimizationUserPrompt('原文 {{input}} $& 引号“保留”', { smart: true })
   assert.ok(user.endsWith('\n"原文 {{input}} $& 引号“保留”"'))
@@ -117,7 +130,7 @@ test('source and built Host no longer embed built-in prompt bodies; browser bund
     assert.equal(hostBundle.includes(marker), false, 'Host bundle must load prompt text from files: ' + marker)
   }
   const clientBundle = await readFile(path.join(root, 'client.js'), 'utf8')
-  assert.ok(clientBundle.includes('只交一份可直接使用的成品') && clientBundle.includes('先看原话是在向 AI/助手要工作成果') && clientBundle.includes('{{sceneBody}}'), 'browser text modules come from prompt files')
+  assert.ok(clientBundle.includes('只交一份可直接使用的成品') && clientBundle.includes('先看原话是在向 AI/助手要工作成果') && clientBundle.includes('{{scenePrompt}}') && clientBundle.includes('## 需求拆解'), 'browser text modules come from prompt files')
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   assert.ok(pkg.files.includes('prompt'), 'packaged artifact includes prompt directory')
 })

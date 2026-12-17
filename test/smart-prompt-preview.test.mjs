@@ -5,7 +5,7 @@ import {
 } from '../src/host/prompt-files.js'
 import { buildSmartPromptPreview, parseReadablePrompt } from '../src/client/smart-prompt-preview.js'
 
-test('smart preview equals the Host builder output and shows each clean scene section once', () => {
+test('smart preview equals the Host builder output and shows each self-declared ## scene heading once', () => {
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
   const expected = buildOptimizationSystemPrompt({ basePrompt: '', groups: getBuiltinPromptGroups(), groupId: undefined })
   assert.equal(preview.text, expected)
@@ -16,14 +16,17 @@ test('smart preview equals the Host builder output and shows each clean scene se
   assert.deepEqual({ base: preview.base, scenes: preview.scenes, total: preview.total }, { base: 2050, scenes: 2150, total: 4200 })
   assert.equal(preview.text.includes('\n> '), false, 'scene policies are no longer blockquoted')
   for (const group of getBuiltinPromptGroups()) {
-    assert.equal(preview.text.split(`### ${group.label}`).length - 1, 1, `scene heading appears once: ${group.label}`)
-    assert.equal(preview.text.includes(`> ## ${group.label}`), false, `duplicate quoted heading is gone: ${group.label}`)
-    assert.ok(preview.text.includes(`\n\n侧重点：\n\n${group.prompt}`), `missing plain lens body for ${group.label}`)
+    const [heading, ...rest] = group.prompt.split('\n')
+    const body = rest.join('\n').trim()
+    assert.equal(heading, `## ${group.label}`)
+    assert.equal(preview.text.split(`\n${heading}\n`).length - 1, 1, `authored scene heading appears once: ${group.label}`)
+    assert.equal(preview.text.includes(`### ${group.label}`), false, `no synthetic duplicate title: ${group.label}`)
+    assert.ok(preview.text.includes(`${heading}\n\n触发条件：\n${group.triggers.map(line => '- ' + line).join('\n')}\n\n侧重点：\n\n${body}`), `missing triggers and authored lens for ${group.label}`)
     for (const trigger of group.triggers) assert.ok(preview.text.includes(`- ${trigger}`), `missing trigger for ${group.label}`)
   }
 })
 
-test('smart preview follows customized saved base prompt and scenes and drops only a duplicate matching title', () => {
+test('smart preview follows customized saved base prompt and scenes and preserves their authored headings once', () => {
   const groups = [{ id: 'custom-review', label: '自定义审阅', description: '审阅文本', triggers: ['需要审阅时'], prompt: '## 自定义审阅\n只指出关键问题。' }]
   const groupsJson = JSON.stringify(groups)
   const preview = buildSmartPromptPreview({ systemPrompt: '自定义基础规则。', groupsJson })
@@ -31,8 +34,9 @@ test('smart preview follows customized saved base prompt and scenes and drops on
   assert.equal(preview.text, expected)
   assert.equal(preview.sceneCount, 1)
   assert.equal(preview.base, '自定义基础规则。'.length)
-  assert.ok(preview.text.endsWith('### 自定义审阅\n触发条件：\n- 需要审阅时\n\n侧重点：\n\n只指出关键问题。'))
-  assert.equal(preview.text.split('### 自定义审阅').length - 1, 1)
+  assert.ok(preview.text.endsWith('## 自定义审阅\n\n触发条件：\n- 需要审阅时\n\n侧重点：\n\n只指出关键问题。'))
+  assert.equal(preview.text.split('## 自定义审阅').length - 1, 1)
+  assert.equal(preview.text.includes('### 自定义审阅'), false)
   assert.equal(preview.text.includes('> ## 自定义审阅'), false)
   assert.equal(preview.total, preview.text.length)
   assert.equal(preview.scenes, preview.total - preview.base)
@@ -42,8 +46,8 @@ test('readable prompt view keeps the full wording and exposes headings, grouped 
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
-  assert.deepEqual(topHeadings, ['先读懂，再决定怎么改', '把模糊需求改成可执行任务', '只补必要的', '成品质量与篇幅', '尺度示例（只学幅度，不照搬）', '场景规则'])
-  assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 3).length, 6)
+  assert.deepEqual(topHeadings, ['先读懂，再决定怎么改', '把模糊需求改成可执行任务', '只补必要的', '成品质量与篇幅', '尺度示例（只学幅度，不照搬）', '场景规则', '需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通'])
+  assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 3).length, 0, 'built-in scene headings are all ## declared in their own files')
   assert.equal(blocks.filter(block => block.type === 'list' && block.ordered).length, 0, 'the base now states one comprehension flow instead of nested intensity tiers')
   assert.deepEqual(blocks.filter(block => block.type === 'list' && !block.ordered).map(block => block.items.length), [3, 3, 4, 5, 4, 2, 2, 2, 2, 2, 2])
   assert.equal(blocks.filter(block => block.type === 'quote').length, 0, 'built-in scene policies no longer render as quotes')
