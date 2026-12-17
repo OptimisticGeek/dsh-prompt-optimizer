@@ -886,76 +886,70 @@ var MAX_GROUP_LABEL_CHARS = 24;
 var MAX_GROUP_DESCRIPTION_CHARS = 120;
 var MAX_GROUP_TRIGGERS_CHARS = 360;
 var MAX_GROUP_PROMPT_CHARS = 8e3;
-var BASE_PROMPT_FILENAME = "base_default.md";
-var SCENE_TEMPLATE_FILENAME = "scene_template.md";
-var SMART_TEMPLATE_FILENAME = "smart_template.md";
+var SMART_PROMPT_FILENAME = "smart_default.md";
+var INPUT_SECTION_HEADING = "## 待优化原文";
+var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n{{input}}";
 var BUILTIN_SCENE_IDS = Object.freeze(["req", "ui-ue", "dev", "qa", "ops", "comm"]);
 var TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu;
-var SECTION_MARKER = /^<!--\s*dsh:(system|user)\s*-->\s*$/gmu;
-var TEMPLATE_RULES = Object.freeze({
-  scene: Object.freeze({
-    system: Object.freeze({ required: ["basePrompt", "scenePrompt"], allowed: ["basePrompt", "scenePrompt"] }),
-    user: Object.freeze({ required: ["sceneLabel", "input"], allowed: ["sceneLabel", "input"] })
-  }),
-  smart: Object.freeze({
-    system: Object.freeze({ required: ["basePrompt", "scenes"], allowed: ["basePrompt", "scenes"] }),
-    user: Object.freeze({ required: ["input"], allowed: ["input"] })
-  })
-});
+var LEGACY_INJECTION_HEADING_LINE = /^##[ \t]+待优化(?:正文|原文)[ \t]*$/u;
 function normalizePromptAsset(raw) {
   return String(raw ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n").trim();
 }
 function cleanTemplateSection(raw) {
   return String(raw).split("\n").map((line) => line.replace(/[ \t]+$/u, "")).join("\n").trim();
 }
-function parseInjectionTemplate(filename, raw) {
-  const normalized = normalizePromptAsset(raw);
-  if (normalized === "") throw new Error(filename + ": template is empty");
-  const markers = [...normalized.matchAll(SECTION_MARKER)];
-  let systemRaw;
-  let userRaw;
-  if (markers.length > 0) {
-    if (markers.length !== 2 || markers[0].index !== 0 || markers[0][1] !== "system" || markers[1][1] !== "user") {
-      throw new Error(filename + ": expected exactly two sections in order: <!-- dsh:system --> then <!-- dsh:user -->");
-    }
-    systemRaw = normalized.slice(markers[0][0].length, markers[1].index);
-    userRaw = normalized.slice(markers[1].index + markers[1][0].length);
-  } else {
-    const lines = normalized.split("\n");
-    let inputLine = -1;
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
-      if (lines[index].includes("{{input}}")) {
-        inputLine = index;
-        break;
-      }
-    }
-    if (inputLine < 0) throw new Error(filename + ": cannot find the user paragraph containing {{input}} (or add <!-- dsh:system --> / <!-- dsh:user --> markers)");
-    let start = inputLine;
-    while (start > 0 && lines[start - 1].trim() !== "") start -= 1;
-    if (start === 0) throw new Error(filename + ": needs a blank line between system text and the user paragraph containing {{input}}");
-    systemRaw = lines.slice(0, start).join("\n");
-    userRaw = lines.slice(start).join("\n");
+function compileSmartRules(filename, raw) {
+  const normalized = cleanTemplateSection(normalizePromptAsset(raw));
+  if (normalized === "") throw new Error(filename + ": smart prompt is empty");
+  if (normalized.split("\n").some((line) => LEGACY_INJECTION_HEADING_LINE.test(line.trim()))) {
+    throw new Error(filename + ': remove the editable input section; "' + INPUT_SECTION_HEADING + '" is appended automatically by code');
   }
-  const system = cleanTemplateSection(systemRaw);
-  const user = cleanTemplateSection(userRaw);
-  if (system === "" || user === "") throw new Error(filename + ": both system and user template sections must be non-empty");
-  return { system, user };
+  const found = [...normalized.matchAll(TEMPLATE_PLACEHOLDER)].map((match) => match[1]);
+  for (const key of found) if (key !== "scenes") throw new Error(filename + " system: unknown placeholder {{" + key + "}}");
+  if (!found.includes("scenes")) throw new Error(filename + " system: missing required placeholder {{scenes}}");
+  return normalized;
 }
-function compileTemplate(filename, kind, raw) {
-  const sections = parseInjectionTemplate(filename, raw);
-  for (const name2 of ["system", "user"]) {
-    const rule = TEMPLATE_RULES[kind][name2];
-    const found = [...sections[name2].matchAll(TEMPLATE_PLACEHOLDER)].map((match) => match[1]);
-    for (const key of found) if (!rule.allowed.includes(key)) throw new Error(filename + " " + name2 + ": unknown placeholder {{" + key + "}}");
-    for (const key of rule.required) if (!found.includes(key)) throw new Error(filename + " " + name2 + ": missing required placeholder {{" + key + "}}");
-  }
-  return sections;
+function stripLegacyInputSection(raw) {
+  const lines = cleanTemplateSection(raw).split("\n");
+  const index = lines.findIndex((line) => LEGACY_INJECTION_HEADING_LINE.test(line.trim()));
+  return index < 0 ? cleanTemplateSection(raw) : cleanTemplateSection(lines.slice(0, index).join("\n"));
 }
 function renderTemplate(filename, section, source, values) {
   return source.replace(TEMPLATE_PLACEHOLDER, (match, key) => {
     if (!Object.hasOwn(values, key)) throw new Error(filename + " " + section + ": no value for placeholder {{" + key + "}}");
     return String(values[key]);
   });
+}
+function headingLevelOf(line) {
+  const match = String(line ?? "").match(/^(#{1,6})[ \t]+/u);
+  return match === null ? 0 : match[1].length;
+}
+function extractSceneBlock(systemTemplate) {
+  const lines = String(systemTemplate ?? "").split("\n");
+  const placeholderIndex = lines.findIndex((line) => line.includes("{{scenes}}"));
+  if (placeholderIndex < 0) return "";
+  let supportHeading = -1;
+  for (let index = placeholderIndex; index >= 0; index -= 1) {
+    if (headingLevelOf(lines[index]) > 0) {
+      supportHeading = index;
+      break;
+    }
+  }
+  let blockStart = supportHeading;
+  for (let index = supportHeading - 1; index >= 0; index -= 1) {
+    if (headingLevelOf(lines[index]) > 0) {
+      blockStart = index;
+      break;
+    }
+  }
+  let blockEnd = lines.length;
+  for (let index = placeholderIndex + 1; index < lines.length; index += 1) {
+    if (headingLevelOf(lines[index]) > 0) {
+      blockEnd = index;
+      break;
+    }
+  }
+  return lines.slice(blockStart, blockEnd).join("\n").trim();
 }
 function parseFrontMatterScalar(raw) {
   const value = String(raw ?? "").trim();
@@ -1023,9 +1017,8 @@ function parseScenePromptFile(id, raw) {
   if (prompt.split("\n")[0] !== "## " + label) throw new Error(filename + ': scene prompt must start with its heading "## ' + label + '" matching label');
   return { id, label, description, triggers: meta.triggers, prompt };
 }
-function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate } = {}) {
-  const base = normalizePromptAsset(baseDefault);
-  if (base === "") throw new Error(BASE_PROMPT_FILENAME + ": base prompt is empty");
+function createPromptKit({ smartDefault, sceneFiles } = {}) {
+  const smartRules = compileSmartRules(SMART_PROMPT_FILENAME, smartDefault);
   const scenes = [];
   for (const id of BUILTIN_SCENE_IDS) {
     const filename = id + "_default.md";
@@ -1045,11 +1038,9 @@ function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate
     if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
     scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt }));
   }
-  const templates2 = Object.freeze({
-    scene: Object.freeze(compileTemplate(SCENE_TEMPLATE_FILENAME, "scene", sceneTemplate)),
-    smart: Object.freeze(compileTemplate(SMART_TEMPLATE_FILENAME, "smart", smartTemplate))
-  });
-  const DEFAULT_SYSTEM_PROMPT2 = base;
+  const templates2 = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE });
+  const defaultSceneBlock = extractSceneBlock(smartRules);
+  const DEFAULT_SMART_PROMPT2 = smartRules;
   const DEFAULT_PROMPT_GROUPS2 = Object.freeze(scenes);
   const DEFAULT_PROMPT_GROUPS_JSON2 = JSON.stringify(DEFAULT_PROMPT_GROUPS2);
   function isSmartGroupId2(value) {
@@ -1068,8 +1059,11 @@ function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate
   function normalizeSystemPrompt2(raw) {
     return String(raw ?? "").replace(/^\uFEFF/u, "").trim();
   }
-  function resolveSystemPrompt2(raw) {
-    return normalizeSystemPrompt2(raw) || DEFAULT_SYSTEM_PROMPT2;
+  function resolveSmartPrompt2(raw) {
+    const normalized = normalizeSystemPrompt2(raw);
+    if (normalized === "") return DEFAULT_SMART_PROMPT2;
+    const rules = stripLegacyInputSection(normalized);
+    return rules === "" ? DEFAULT_SMART_PROMPT2 : rules;
   }
   function normalizeConditionList(value, maxChars) {
     const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(/\r?\n/u) : [];
@@ -1133,53 +1127,51 @@ function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate
     }
     return { heading: "## " + String(group.label ?? "").trim(), body: normalized };
   }
-  function renderScenePrompt(group) {
-    const { heading, body } = sceneParts(group);
-    return body === "" ? heading : heading + "\n\n" + body;
+  function demoteHeading(line, level) {
+    const match = String(line ?? "").match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u);
+    return match === null ? String(line ?? "") : "#".repeat(level) + " " + match[1];
   }
   function smartSceneProfile(group) {
     const { heading, body } = sceneParts(group);
     const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS);
     const legacy = triggers.length === 0 ? String(group.description ?? "").trim() : "";
     const triggerLines = triggers.length > 0 ? triggers : legacy === "" ? [] : [legacy];
-    const profile = [heading, ""];
+    const nested = body.split("\n").map((line) => {
+      const match = line.match(/^(#{1,6})[ \t]+/u);
+      return match !== null && match[1].length <= 3 ? demoteHeading(line, 4) : line;
+    }).join("\n");
+    const profile = [demoteHeading(heading, 3), ""];
     if (triggerLines.length > 0) profile.push("触发条件：", ...triggerLines.map((line) => "- " + line), "");
-    profile.push("侧重点：", "", body);
+    profile.push("侧重点：", "", nested);
     return profile.join("\n");
   }
-  function buildOptimizationSystemPrompt2({ basePrompt, groups, groupId } = {}) {
-    const effectiveBase = resolveSystemPrompt2(basePrompt);
+  function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
+    const effectivePrompt = resolveSmartPrompt2(smartPrompt);
     const list = Array.isArray(groups) ? groups : parsePromptGroups2(groups);
     const concreteScene = typeof groupId === "string" && groupId !== "" && !isSmartGroupId2(groupId);
     const picked = concreteScene ? findPromptGroup2(list, groupId) : void 0;
     const focused = concreteScene ? picked === void 0 ? [] : [picked] : list;
-    if (focused.length === 0) return effectiveBase;
-    if (concreteScene) {
-      const group = focused[0];
-      return renderTemplate(SCENE_TEMPLATE_FILENAME, "system", templates2.scene.system, {
-        basePrompt: effectiveBase,
-        scenePrompt: renderScenePrompt(group)
-      });
+    let systemSource = effectivePrompt;
+    if (!systemSource.includes("{{scenes}}")) {
+      if (focused.length === 0 || defaultSceneBlock === "") return systemSource;
+      systemSource += "\n\n" + defaultSceneBlock;
     }
-    return renderTemplate(SMART_TEMPLATE_FILENAME, "system", templates2.smart.system, {
-      basePrompt: effectiveBase,
-      scenes: focused.map(smartSceneProfile).join("\n\n")
-    });
+    const sceneProfiles = focused.map(smartSceneProfile).join("\n\n");
+    const rendered = renderTemplate(SMART_PROMPT_FILENAME, "system", systemSource, { scenes: sceneProfiles });
+    return sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
   }
-  function buildOptimizationUserPrompt2(inputText, { smart = true, sceneLabel } = {}) {
-    const label = typeof sceneLabel === "string" ? sceneLabel.trim() : "";
-    const useSmart = smart === true || label === "";
-    return useSmart ? renderTemplate(SMART_TEMPLATE_FILENAME, "user", templates2.smart.user, { input: String(inputText ?? "") }) : renderTemplate(SCENE_TEMPLATE_FILENAME, "user", templates2.scene.user, { sceneLabel: label, input: String(inputText ?? "") });
+  function buildOptimizationUserPrompt2(inputText) {
+    return INPUT_SECTION_HEADING + "\n\n" + String(inputText ?? "");
   }
   return Object.freeze({
-    DEFAULT_SYSTEM_PROMPT: DEFAULT_SYSTEM_PROMPT2,
+    DEFAULT_SMART_PROMPT: DEFAULT_SMART_PROMPT2,
     DEFAULT_PROMPT_GROUPS: DEFAULT_PROMPT_GROUPS2,
     DEFAULT_PROMPT_GROUPS_JSON: DEFAULT_PROMPT_GROUPS_JSON2,
     isSmartGroupId: isSmartGroupId2,
     serializePromptGroups: serializePromptGroups2,
     getBuiltinPromptGroups: getBuiltinPromptGroups2,
     normalizeSystemPrompt: normalizeSystemPrompt2,
-    resolveSystemPrompt: resolveSystemPrompt2,
+    resolveSmartPrompt: resolveSmartPrompt2,
     parsePromptGroups: parsePromptGroups2,
     findPromptGroup: findPromptGroup2,
     resolveSelectedGroup: resolveSelectedGroup2,
@@ -1191,17 +1183,15 @@ function createPromptKit({ baseDefault, sceneFiles, sceneTemplate, smartTemplate
 
 // src/host/prompt-files.js
 var PROMPT_FILES = Object.freeze({
-  base: BASE_PROMPT_FILENAME,
-  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, id + "_default.md"]))),
-  sceneTemplate: SCENE_TEMPLATE_FILENAME,
-  smartTemplate: SMART_TEMPLATE_FILENAME
+  smart: SMART_PROMPT_FILENAME,
+  scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, id + "_default.md"])))
 });
 function resolvePromptDirectory() {
   const override = typeof process.env.DSH_PROMPT_DIR === "string" && process.env.DSH_PROMPT_DIR.trim() !== "" ? path.resolve(process.env.DSH_PROMPT_DIR) : void 0;
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = override === void 0 ? [path.join(here, "prompt"), path.join(here, "..", "..", "prompt")] : [override];
-  const found = candidates.find((directory) => existsSync(path.join(directory, BASE_PROMPT_FILENAME)));
-  if (found === void 0) throw new Error("无法定位 prompt 目录（需要 " + BASE_PROMPT_FILENAME + "）：" + candidates.join(" ; "));
+  const found = candidates.find((directory) => existsSync(path.join(directory, SMART_PROMPT_FILENAME)));
+  if (found === void 0) throw new Error("无法定位 prompt 目录（需要 " + SMART_PROMPT_FILENAME + "）：" + candidates.join(" ; "));
   return found;
 }
 var PROMPT_DIRECTORY = resolvePromptDirectory();
@@ -1219,22 +1209,20 @@ function readPromptFile(directory, filename) {
 }
 function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
-    baseDefault: readPromptFile(directory, PROMPT_FILES.base),
-    sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])])),
-    sceneTemplate: readPromptFile(directory, PROMPT_FILES.sceneTemplate),
-    smartTemplate: readPromptFile(directory, PROMPT_FILES.smartTemplate)
+    smartDefault: readPromptFile(directory, PROMPT_FILES.smart),
+    sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])]))
   };
 }
 var promptKit = createPromptKit(loadPromptAssets());
 var {
-  DEFAULT_SYSTEM_PROMPT,
+  DEFAULT_SMART_PROMPT,
   DEFAULT_PROMPT_GROUPS,
   DEFAULT_PROMPT_GROUPS_JSON,
   isSmartGroupId,
   serializePromptGroups,
   getBuiltinPromptGroups,
   normalizeSystemPrompt,
-  resolveSystemPrompt,
+  resolveSmartPrompt,
   parsePromptGroups,
   findPromptGroup,
   resolveSelectedGroup,
@@ -1255,14 +1243,15 @@ var OptimizerError = class extends Error {
 var KNOWN_MESSAGES = {
   EMPTY_INPUT: "请先输入需要优化的内容。",
   INPUT_TOO_LONG: "输入内容过长，请精简后重试。",
-  SYSTEM_PROMPT_TOO_LONG: "通用提示词标准超出长度上限，请在插件配置中缩短后重试。",
+  SYSTEM_PROMPT_TOO_LONG: "智能提示词超出长度上限，请在插件配置中缩短后重试。",
   NO_MODEL: "未找到可用的模型，请先在 DSH 中选择模型或配置默认模型。",
   LLM_UNAVAILABLE: "模型服务尚未就绪，请稍后重试。",
   TIMEOUT: "模型响应超时，原始文本未改动，请稍后重试。",
   EMPTY_RESPONSE: "模型没有返回可用的优化结果，原始文本未改动，请重试。",
   OUTPUT_TRUNCATED: "优化结果超出长度上限，原始文本未改动，请缩短输入后重试。",
   UNEXPECTED_OUTPUT: "模型返回了非文本结果，原始文本未改动，请重试。",
-  EMPTY_OPTIMIZED: "模型返回了空结果，原始文本未改动，请重试。"
+  EMPTY_OPTIMIZED: "模型返回了空结果，原始文本未改动，请重试。",
+  MODEL_MISSING_INPUT: "模型反馈没有收到待优化原文，原始文本未改动，请重试。"
 };
 var GENERIC_MESSAGE = "优化失败，原始文本未改动，请稍后重试。";
 var STATUS_BY_CODE = Object.freeze({
@@ -1311,6 +1300,7 @@ function readConfigValue(ref, fallback) {
   }
   return ref === void 0 ? fallback : ref;
 }
+var EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为空|缺失|未提供)|(?:未|没有)(?:看到|收到|提供|检测到|识别到).{0,12}待优化(?:正文|原文)|请(?:先)?(?:粘贴|提供|输入|补充|发送).{0,12}(?:待优化(?:正文|原文)|需要改写的原文))/u;
 var OPTIMIZATION_REASONING_EFFORT = "high";
 async function selectReasoningEffort({ llm, route, signal } = {}) {
   if (!llm || typeof llm.resolveModelInfo !== "function" || !route || typeof route.provider !== "string" || typeof route.model !== "string") return void 0;
@@ -1390,7 +1380,7 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (textPartials.length === 0) throw publicError("EMPTY_RESPONSE");
   return textPartials.join("");
 }
-async function runOptimization({ llm, route, systemPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort, smart = true, sceneLabel }) {
+async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort }) {
   const effort = reasoningEffort === void 0 ? await selectReasoningEffort({ llm, route, signal }) : reasoningEffort;
   const raw = await streamModelText({
     llm,
@@ -1399,10 +1389,11 @@ async function runOptimization({ llm, route, systemPrompt, text, signal, maxToke
     signal,
     maxTokens,
     reasoningEffort: effort,
-    messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smart, sceneLabel }) }] }]
+    messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }]
   });
   const optimizedText = String(raw ?? "").trim();
   if (optimizedText === "") throw publicError("EMPTY_OPTIMIZED");
+  if (EMPTY_INPUT_META_REPLY.test(optimizedText)) throw publicError("MODEL_MISSING_INPUT");
   return { optimizedText };
 }
 
@@ -1434,7 +1425,7 @@ function fingerprint(value) {
 function migrateLegacySystemPrompt(raw) {
   if (typeof raw !== "string") return raw;
   const normalized = normalizeSystemPrompt(raw);
-  if (normalized === "" || normalized === DEFAULT_SYSTEM_PROMPT) return "";
+  if (normalized === "" || normalized === DEFAULT_SMART_PROMPT) return "";
   return LEGACY_SYSTEM_PROMPT_HASHES.includes(fingerprint(normalized)) ? "" : raw;
 }
 function migrateLegacyGroupsJson(raw) {
@@ -1448,7 +1439,7 @@ function migrateLegacyGroupsJson(raw) {
 var name = PLUGIN_ID;
 var inject = ["llm"];
 var Config = Schema.object({
-  /** Shared quality standard; empty follows the built-in default. */
+  /** Editable smart prompt; empty follows the built-in default. */
   systemPrompt: Schema.string().default("").volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: Schema.boolean().default(false).volatile(),
@@ -1465,12 +1456,12 @@ function errorResponse(error) {
   return json({ ok: false, error: { code: failure.code, message: failure.message } }, failure.status);
 }
 function currentSystemPrompt(config) {
-  const prompt = resolveSystemPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, "")));
+  const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, "")));
   if (prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw publicError("SYSTEM_PROMPT_TOO_LONG");
   return prompt;
 }
 function currentOptimizationProfile(config, requestedGroupId) {
-  const basePrompt = currentSystemPrompt(config);
+  const smartPrompt = currentSystemPrompt(config);
   const groups = parsePromptGroups(migrateLegacyGroupsJson(readConfigValue(config?.groupsJson, "")));
   const selectedGroupId = readConfigValue(config?.selectedGroupId, DEFAULT_SELECTED_GROUP_ID);
   const preferredId = typeof requestedGroupId === "string" && requestedGroupId !== "" ? requestedGroupId : selectedGroupId;
@@ -1480,8 +1471,9 @@ function currentOptimizationProfile(config, requestedGroupId) {
     group,
     groups,
     smart,
+    smartPrompt,
     systemPrompt: buildOptimizationSystemPrompt({
-      basePrompt,
+      smartPrompt,
       groups,
       groupId: smart ? void 0 : group.id
     })
@@ -1513,14 +1505,13 @@ async function handleOptimizeRequest(ctx, config, request) {
     const route = resolveModelRoute(ctx, sessionId);
     if (route === void 0) throw publicError("NO_MODEL");
     const llm = ctx?.llm ?? ctx?.get?.("llm");
-    const { group, smart, systemPrompt } = currentOptimizationProfile(config, body?.groupId);
+    const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
     const { optimizedText } = await runOptimization({
       llm,
       route,
       text,
       signal: controller.signal,
-      smart,
-      sceneLabel: smart ? void 0 : group.label,
+      smartPrompt,
       systemPrompt
     });
     return json({ ok: true, optimizedText, group: { id: group.id, label: group.label } });

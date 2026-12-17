@@ -50,11 +50,13 @@ const modules = { baseline, current }
 
 function profileOf(module, variant) {
   const groups = module.getBuiltinPromptGroups()
+  const smartPrompt = module.DEFAULT_SMART_PROMPT ?? module.DEFAULT_SYSTEM_PROMPT
   return {
     groups,
+    smartPrompt,
     snapshot: {
       variant,
-      baseChars: module.DEFAULT_SYSTEM_PROMPT.length,
+      smartPromptChars: smartPrompt.length,
       descriptionsChars: groups.reduce((n, g) => n + (g.description ?? '').length, 0),
       promptsChars: groups.reduce((n, g) => n + g.prompt.length, 0),
       groups: JSON.parse(JSON.stringify(groups)),
@@ -109,9 +111,10 @@ async function optimize(variant, record) {
   const group = entry.groups.find(g => g.id === record.sceneId)
   if (!group) throw new Error('missing scene ' + record.sceneId)
   const smart = mode === 'smart'
-  const system = module.buildOptimizationSystemPrompt(smart
-    ? { basePrompt: module.DEFAULT_SYSTEM_PROMPT, groups: entry.groups }
-    : { basePrompt: module.DEFAULT_SYSTEM_PROMPT, groups: entry.groups, groupId: group.id })
+  const system = module.buildOptimizationSystemPrompt({
+    smartPrompt: entry.smartPrompt, basePrompt: entry.smartPrompt,
+    groups: entry.groups, ...(smart ? {} : { groupId: group.id }),
+  })
   const user = module.buildOptimizationUserPrompt(record.input, smart ? { smart: true } : { smart: false, sceneLabel: group.label })
   const startedAt = Date.now()
   try {

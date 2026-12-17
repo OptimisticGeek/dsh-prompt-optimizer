@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { Config } from '../index.js'
 import {
-  DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SYSTEM_PROMPT, SMART_GROUP_ID, getBuiltinPromptGroups,
+  DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, SMART_GROUP_ID, getBuiltinPromptGroups,
 } from '../src/host/prompt-files.js'
 import {
   LEGACY_GROUPS_JSON_HASHES, LEGACY_SYSTEM_PROMPT_HASHES, migrateLegacyGroupsJson,
@@ -14,7 +14,7 @@ import {
 const sha = value => createHash('sha256').update(value, 'utf8').digest('hex')
 
 test('the legacy fingerprint lists are frozen and never contain the current defaults', () => {
-  assert.equal(LEGACY_SYSTEM_PROMPT_HASHES.includes(sha(DEFAULT_SYSTEM_PROMPT)), false)
+  assert.equal(LEGACY_SYSTEM_PROMPT_HASHES.includes(sha(DEFAULT_SMART_PROMPT)), false)
   assert.equal(LEGACY_GROUPS_JSON_HASHES.includes(sha(DEFAULT_PROMPT_GROUPS_JSON)), false)
   assert.equal(new Set(LEGACY_SYSTEM_PROMPT_HASHES).size, LEGACY_SYSTEM_PROMPT_HASHES.length)
   assert.equal(new Set(LEGACY_GROUPS_JSON_HASHES).size, LEGACY_GROUPS_JSON_HASHES.length)
@@ -24,7 +24,7 @@ test('an untouched saved default becomes "not customized", so the current built-
   // Empty and the current default both mean "not customized".
   assert.equal(migrateLegacySystemPrompt(''), '')
   assert.equal(migrateLegacySystemPrompt('   '), '')
-  assert.equal(migrateLegacySystemPrompt(DEFAULT_SYSTEM_PROMPT), '')
+  assert.equal(migrateLegacySystemPrompt(DEFAULT_SMART_PROMPT), '')
   assert.equal(migrateLegacyGroupsJson(''), '')
   assert.equal(migrateLegacyGroupsJson(DEFAULT_PROMPT_GROUPS_JSON), '')
 
@@ -40,7 +40,7 @@ test('an untouched saved default becomes "not customized", so the current built-
 })
 
 test('any edited or custom text is preserved byte for byte', () => {
-  const custom = '我的自定义基础规则'
+  const custom = '我的自定义智能提示词规则'
   assert.equal(migrateLegacySystemPrompt(custom), custom)
   assert.equal(migrateLegacySystemPrompt('  ' + custom + '  '), '  ' + custom + '  ')
   assert.equal(migrateLegacySystemPrompt(undefined), undefined)
@@ -66,7 +66,7 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(Config.dict.selectedGroupId.type, 'string')
   assert.equal(Config.dict.groupsJson.type, 'string')
   const fresh = Config({})
-  assert.equal(fresh.systemPrompt.get(), '', 'an empty base prompt follows the built-in default')
+  assert.equal(fresh.systemPrompt.get(), '', 'an empty smart prompt follows the built-in default')
   assert.equal(fresh.groupsJson.get(), '', 'an empty catalogue follows the built-in default')
   assert.equal(fresh.optimizeBeforeSend.get(), false)
   assert.equal(fresh.selectedGroupId.get(), SMART_GROUP_ID)

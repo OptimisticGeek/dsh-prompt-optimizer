@@ -88,7 +88,7 @@ test('first click only opens confirmation; cancel makes no writes', async () => 
   const dialog = byConfirm(opened, 'restore-defaults')
   assert.equal(dialog.props.role, 'alertdialog')
   const text = JSON.stringify(dialog)
-  for (const phrase of ['确认恢复默认？', '基础提示词', '自定义场景', '「智能场景」', '无法撤销', '取消']) assert.ok(text.includes(phrase), 'dialog explains: ' + phrase)
+  for (const phrase of ['确认恢复默认？', '智能提示词', '自定义场景', '「智能场景」', '无法撤销', '取消']) assert.ok(text.includes(phrase), 'dialog explains: ' + phrase)
   assert.equal(byAction(opened, 'confirm-restore-defaults').props.disabled, false)
   assert.ok(byAction(opened, 'confirm-restore-defaults').props.className.split(/\s+/u).includes('is-warning'), 'confirm action uses the same warning tone')
   byAction(opened, 'cancel-restore-defaults').props.onClick()
@@ -135,7 +135,7 @@ test('partial or rejected restore keeps confirmation visible with an error inste
   assert.ok(byConfirm(after, 'restore-defaults'), 'confirmation stays open for retry')
   const feedback = byFeedback(after, 'reset-feedback')
   assert.equal(feedback.props['data-dsh-po-reset-feedback'], 'error')
-  assert.ok(feedback.children.join('').includes('基础提示词') && feedback.children.join('').includes('未能恢复'))
+  assert.ok(feedback.children.join('').includes('智能提示词') && feedback.children.join('').includes('未能恢复'))
   assert.equal(ui.groupCalls.includes('smart'), true, 'already-cleared scenes can still return selection to smart')
 })
 

@@ -1,20 +1,23 @@
 /**
- * Client-side preview of the exact system prompt smart mode sends.
+ * Client-side preview of the exact smart prompt smart mode sends.
  * It reuses the same shared builder as the Host, fed only with accepted
  * (saved) settings so unsaved drafts never appear in the preview.
  */
-import { buildOptimizationSystemPrompt, parsePromptGroups, resolveSystemPrompt } from './prompt-assets.js'
+import { buildOptimizationSystemPrompt, buildOptimizationUserPrompt, parsePromptGroups, resolveSmartPrompt } from './prompt-assets.js'
 
 /** @returns {{ text: string, total: number, base: number, scenes: number, sceneCount: number }} */
 export function buildSmartPromptPreview({ systemPrompt = '', groupsJson = '' } = {}) {
-  const basePrompt = resolveSystemPrompt(systemPrompt)
+  const smartPrompt = resolveSmartPrompt(systemPrompt)
   const groups = parsePromptGroups(groupsJson)
-  const text = buildOptimizationSystemPrompt({ basePrompt, groups, groupId: undefined })
+  const systemText = buildOptimizationSystemPrompt({ smartPrompt, groups, groupId: undefined })
+  const injection = buildOptimizationUserPrompt('{{input}}', { smartPrompt })
+  const text = systemText + '\n\n' + injection
+  const base = smartPrompt.includes('{{scenes}}') ? smartPrompt.replace('{{scenes}}', '').length : smartPrompt.length
   return {
     text,
     total: text.length,
-    base: basePrompt.length,
-    scenes: text.length - basePrompt.length,
+    base,
+    scenes: text.length - base,
     sceneCount: groups.length,
   }
 }
@@ -34,7 +37,7 @@ function parseLines(lines) {
   while (i < lines.length) {
     const line = lines[i]
     if (line.trim() === '') { i += 1; continue }
-    const heading = line.match(/^(#{2,3})\s+(.*)$/u)
+    const heading = line.match(/^(#{2,4})\s+(.*)$/u)
     if (heading) {
       blocks.push({ type: 'heading', level: heading[1].length, text: heading[2] })
       i += 1
@@ -62,7 +65,7 @@ function parseLines(lines) {
       continue
     }
     const paragraph = []
-    while (i < lines.length && lines[i].trim() !== '' && !/^(#{2,3}\s|>|- |\s*\d+\.\s)/u.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() !== '' && !/^(#{2,4}\s|>|- |\s*\d+\.\s)/u.test(lines[i])) {
       paragraph.push(lines[i])
       i += 1
     }

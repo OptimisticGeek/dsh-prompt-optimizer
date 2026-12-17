@@ -4,7 +4,7 @@ import { resolveToolbarAction } from './toolbar-action.js'
 import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
 import { buildSmartPromptPreview, parseReadablePrompt } from './smart-prompt-preview.js'
 import {
-  DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SYSTEM_PROMPT,
+  DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SMART_PROMPT,
   MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS,
   MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
   getBuiltinPromptGroups, isSmartGroupId,
@@ -73,9 +73,8 @@ function PreviewIcon({ size = 16 }) {
 function ReadablePromptBlock({ block, inQuote = false }) {
   if (block.type === 'heading') {
     if (inQuote) return <p className="dsh-po-readable-heading is-quoted">{block.text}</p>
-    return block.level === 2
-      ? <h5 className="dsh-po-readable-heading">{block.text}</h5>
-      : <h6 className="dsh-po-readable-heading is-scene">{block.text}</h6>
+    if (block.level === 2) return <h5 className="dsh-po-readable-heading">{block.text}</h5>
+    return <h6 className={`dsh-po-readable-heading${block.level === 3 ? ' is-scene' : ' is-nested'}`}>{block.text}</h6>
   }
   if (block.type === 'quote') {
     return <blockquote className="dsh-po-readable-quote">{block.blocks.map((child, index) => <ReadablePromptBlock key={index} block={child} inQuote />)}</blockquote>
@@ -682,14 +681,14 @@ export function PromptGroupsManager({ controller, form, config, writable, resetV
   )
 }
 
-/** Plugins-page form: model behaviour, scenes, and shared standard. */
+/** Plugins-page form: model behaviour, scenes, and the smart prompt. */
 export function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot(form)
   const ready = config.status === 'ready' && config.value !== undefined
   // An empty setting means "not customized": the built-in default is in effect and follows plugin upgrades.
   const stored = ready ? normalizeSystemPrompt(config.value.systemPrompt) : ''
   const customized = stored !== ''
-  const acceptedPrompt = stored === '' ? DEFAULT_SYSTEM_PROMPT : stored
+  const acceptedPrompt = stored === '' ? DEFAULT_SMART_PROMPT : stored
   const acceptedAuto = ready && config.value.optimizeBeforeSend === true
   const writable = ready && config.writable === true
   const [draft, setDraft] = useState(acceptedPrompt)
@@ -735,8 +734,8 @@ export function PromptOptimizerSettings({ controller, form }) {
     setSaving(true)
     setFeedback(null)
     // Saving text identical to the built-in default stores "not customized" instead.
-    const value = normalized === DEFAULT_SYSTEM_PROMPT ? '' : normalized
-    const nextAccepted = value === '' ? DEFAULT_SYSTEM_PROMPT : value
+    const value = normalized === DEFAULT_SMART_PROMPT ? '' : normalized
+    const nextAccepted = value === '' ? DEFAULT_SMART_PROMPT : value
     try {
       const accepted = await form.set('systemPrompt', value)
       if (!accepted) {
@@ -748,7 +747,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       acceptedRef.current = nextAccepted
       setFeedback({
         tone: 'success',
-        text: value === '' ? '已恢复内置默认基础提示词，后续会随插件升级自动更新。' : '已保存基础提示词，后续优化将使用新配置。',
+        text: value === '' ? '已恢复内置默认智能提示词，后续会随插件升级自动更新。' : '已保存智能提示词，后续优化将使用新配置。',
       })
     } catch (error) {
       setFeedback({ tone: 'error', text: `保存失败：${typeof error?.message === 'string' ? error.message : '请检查与 DSH Host 的连接。'}` })
@@ -782,9 +781,9 @@ export function PromptOptimizerSettings({ controller, form }) {
     try { promptOk = Boolean(await form.set('systemPrompt', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
     try { groupsOk = Boolean(await form.set('groupsJson', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
     if (promptOk) {
-      setDraft(DEFAULT_SYSTEM_PROMPT)
+      setDraft(DEFAULT_SMART_PROMPT)
       setDirtyState(false)
-      acceptedRef.current = DEFAULT_SYSTEM_PROMPT
+      acceptedRef.current = DEFAULT_SMART_PROMPT
     }
     let selectionOk = true
     if (groupsOk) {
@@ -793,12 +792,12 @@ export function PromptOptimizerSettings({ controller, form }) {
     }
     if (promptOk && groupsOk && selectionOk) {
       setResetConfirmOpen(false)
-      setResetFeedback({ tone: 'success', text: '已恢复默认：基础提示词、内置场景和「智能场景」选择均已还原，自定义场景已移除。' })
+      setResetFeedback({ tone: 'success', text: '已恢复默认：智能提示词、内置场景和「智能场景」选择均已还原，自定义场景已移除。' })
     } else if (promptOk && groupsOk) {
       setResetConfirmOpen(false)
-      setResetFeedback({ tone: 'error', text: '基础提示词与内置场景已恢复，但优化模式未能切回「智能场景」，请在输入框左侧下拉框手动选择。' })
+      setResetFeedback({ tone: 'error', text: '智能提示词与内置场景已恢复，但优化模式未能切回「智能场景」，请在输入框左侧下拉框手动选择。' })
     } else {
-      const missing = [!promptOk ? '基础提示词' : '', !groupsOk ? '内置场景' : ''].filter(Boolean).join('、')
+      const missing = [!promptOk ? '智能提示词' : '', !groupsOk ? '内置场景' : ''].filter(Boolean).join('、')
       setResetFeedback({ tone: 'error', text: `恢复默认未完成：${missing}未能恢复${errorDetail ? `（${errorDetail}）` : ''}，请检查与 DSH Host 的连接后重试。` })
     }
     setResetting(false)
@@ -859,24 +858,24 @@ export function PromptOptimizerSettings({ controller, form }) {
           <span className="dsh-po-section-icon" aria-hidden="true"><StandardIcon /></span>
           <div className="dsh-po-section-copy">
             <div className="dsh-po-section-title-line">
-              <h4 className="dsh-po-section-title" id="dsh-po-standard-title"><label htmlFor={standardOpen ? 'dsh-po-system-prompt' : undefined}>基础提示词</label></h4>
+              <h4 className="dsh-po-section-title" id="dsh-po-standard-title"><label htmlFor={standardOpen ? 'dsh-po-system-prompt' : undefined}>智能提示词</label></h4>
               <span className="dsh-po-settings-count dsh-po-count-pill">{draft.length} / {MAX_SYSTEM_PROMPT_CHARS}</span>
             </div>
-            <p className="dsh-po-section-desc" data-dsh-po-desc="standard">所有场景都先按这份基础规则改写。</p>
+            <p className="dsh-po-section-desc" data-dsh-po-desc="standard">所有场景都按这份智能提示词改写。</p>
             <p className={`dsh-po-standard-status${customized ? ' is-custom' : ''}`}>{customized ? '已自定义，升级不会覆盖。' : '使用内置默认，随插件更新。'}</p>
           </div>
-          <button type="button" className={`dsh-po-settings-btn is-small${standardOpen ? '' : ' is-accent'}`} onClick={standardOpen ? handleCloseStandard : () => setStandardOpen(true)} disabled={saving} title={!standardOpen ? '展开编辑基础提示词' : changed ? '放弃未保存的修改并收起' : '收起基础提示词编辑区'} data-dsh-po-action="toggle-standard">{standardOpen ? (changed ? '取消修改' : '收起') : '展开编辑'}</button>
+          <button type="button" className={`dsh-po-settings-btn is-small${standardOpen ? '' : ' is-accent'}`} onClick={standardOpen ? handleCloseStandard : () => setStandardOpen(true)} disabled={saving} title={!standardOpen ? '展开编辑智能提示词' : changed ? '放弃未保存的修改并收起' : '收起智能提示词编辑区'} data-dsh-po-action="toggle-standard">{standardOpen ? (changed ? '取消修改' : '收起') : '展开编辑'}</button>
         </div>
         {standardOpen ? (
           <>
             <div className="dsh-po-standard-editor">
               <textarea id="dsh-po-system-prompt" className="dsh-po-settings-textarea" value={draft} onChange={handleDraft} disabled={!writable || saving} spellCheck={false} aria-invalid={tooLong ? 'true' : 'false'} aria-describedby="dsh-po-system-prompt-help" data-dsh-po-field="systemPrompt" />
-              <p id="dsh-po-system-prompt-help" className="dsh-po-settings-help">只影响后续优化，不会改动场景设置。</p>
-              {normalized === '' ? <p className="dsh-po-settings-feedback is-info">保存后将使用内置默认基础提示词。</p> : null}
-              {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">基础提示词不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
+              <p id="dsh-po-system-prompt-help" className="dsh-po-settings-help">{'只影响后续优化，不会改动场景设置；请保留 {{scenes}} 场景位置，末尾的原文注入段由程序自动追加。'}</p>
+              {normalized === '' ? <p className="dsh-po-settings-feedback is-info">保存后将使用内置默认智能提示词。</p> : null}
+              {tooLong ? <p role="alert" className="dsh-po-settings-feedback is-error">智能提示词不能超过 {MAX_SYSTEM_PROMPT_CHARS} 个字符。</p> : null}
             </div>
             <div className="dsh-po-settings-actions">
-              <span className={`dsh-po-settings-dirty${changed ? ' is-dirty' : ''}`}>{changed ? '有未保存的基础提示词更改' : '基础提示词已同步'}</span>
+              <span className={`dsh-po-settings-dirty${changed ? ' is-dirty' : ''}`}>{changed ? '有未保存的智能提示词更改' : '智能提示词已同步'}</span>
               <div className="dsh-po-settings-buttons">
                 <button type="button" className="dsh-po-settings-btn is-primary" onClick={() => { void handleSave() }} disabled={!canSave} aria-busy={saving ? 'true' : 'false'} data-dsh-po-action="save-prompt">{saving ? '保存中…' : '保存'}</button>
               </div>
@@ -894,22 +893,22 @@ export function PromptOptimizerSettings({ controller, form }) {
               <h4 className="dsh-po-section-title" id="dsh-po-preview-title">「智能场景」融合提示词</h4>
               <span className="dsh-po-preview-total" data-dsh-po-preview-total="">总占用 {smartPreview.total} 字符</span>
             </div>
-            <p className="dsh-po-section-desc">基础提示词和所有场景合并后的最终内容，按已保存的设置计算。</p>
-            <p className="dsh-po-preview-breakdown" data-dsh-po-preview-breakdown="">基础 {smartPreview.base} 字符 + 场景部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个场景）</p>
+            <p className="dsh-po-section-desc">智能提示词和所有场景合并后的最终内容，按已保存的设置计算。</p>
+            <p className="dsh-po-preview-breakdown" data-dsh-po-preview-breakdown="">智能提示词 {smartPreview.base} 字符 + 场景部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个场景）</p>
           </div>
           <div className="dsh-po-preview-actions">
             <div className="dsh-po-view-switch" role="group" aria-label="提示词展示形式">
               <button type="button" aria-pressed={previewView === 'readable'} onClick={() => setPreviewView('readable')} data-dsh-po-preview-view="readable">可读文本</button>
               <button type="button" aria-pressed={previewView === 'raw'} onClick={() => setPreviewView('raw')} data-dsh-po-preview-view="raw">原始文本</button>
             </div>
-            <button type="button" className={`dsh-po-settings-btn is-warning${resetConfirmOpen ? ' is-armed' : ''}`} onClick={openRestoreDefaults} disabled={!canRestoreDefaults} title="恢复基础提示词、场景和优化模式的默认设置" aria-haspopup="dialog" aria-expanded={resetConfirmOpen} aria-controls="dsh-po-reset-confirm" data-dsh-po-action="restore-defaults">恢复默认</button>
+            <button type="button" className={`dsh-po-settings-btn is-warning${resetConfirmOpen ? ' is-armed' : ''}`} onClick={openRestoreDefaults} disabled={!canRestoreDefaults} title="恢复智能提示词、场景和优化模式的默认设置" aria-haspopup="dialog" aria-expanded={resetConfirmOpen} aria-controls="dsh-po-reset-confirm" data-dsh-po-action="restore-defaults">恢复默认</button>
           </div>
         </div>
         {resetConfirmOpen ? (
           <div id="dsh-po-reset-confirm" className="dsh-po-reset-confirm" role="alertdialog" aria-modal="false" aria-labelledby="dsh-po-reset-confirm-title" aria-describedby="dsh-po-reset-confirm-desc" data-dsh-po-confirm="restore-defaults" onKeyDown={(event) => { if (event.key === 'Escape') cancelRestoreDefaults() }}>
             <div className="dsh-po-reset-confirm-copy">
               <h5 id="dsh-po-reset-confirm-title">确认恢复默认？</h5>
-              <p id="dsh-po-reset-confirm-desc">这会覆盖已保存的基础提示词，移除自定义场景并还原内置场景，同时把优化模式切回「智能场景」。此操作无法撤销。</p>
+              <p id="dsh-po-reset-confirm-desc">这会覆盖已保存的智能提示词，移除自定义场景并还原内置场景，同时把优化模式切回「智能场景」。此操作无法撤销。</p>
             </div>
             <div className="dsh-po-settings-buttons">
               <button type="button" className="dsh-po-settings-btn" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>

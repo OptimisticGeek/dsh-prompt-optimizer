@@ -14,7 +14,7 @@
  */
 import { createHash } from 'node:crypto'
 import {
-  DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SYSTEM_PROMPT, normalizeSystemPrompt,
+  DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, normalizeSystemPrompt,
 } from './prompt-files.js'
 
 export const LEGACY_SYSTEM_PROMPT_HASHES = Object.freeze([
@@ -47,7 +47,7 @@ function fingerprint(value) {
 export function migrateLegacySystemPrompt(raw) {
   if (typeof raw !== 'string') return raw
   const normalized = normalizeSystemPrompt(raw)
-  if (normalized === '' || normalized === DEFAULT_SYSTEM_PROMPT) return ''
+  if (normalized === '' || normalized === DEFAULT_SMART_PROMPT) return ''
   return LEGACY_SYSTEM_PROMPT_HASHES.includes(fingerprint(normalized)) ? '' : raw
 }
 

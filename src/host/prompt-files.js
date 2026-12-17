@@ -1,23 +1,21 @@
 /**
- * Node/Host prompt asset loader. Every default prompt and injection template is
- * read at runtime from the independent Markdown files in <plugin>/prompt/.
+ * Node/Host prompt asset loader. The default smart prompt and every scene file
+ * are read at runtime from the independent Markdown files in <plugin>/prompt/.
  * The built browser bundle receives the same files as text modules instead.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  BASE_PROMPT_FILENAME, BUILTIN_SCENE_IDS, SCENE_TEMPLATE_FILENAME, SMART_TEMPLATE_FILENAME,
+  BUILTIN_SCENE_IDS, SMART_PROMPT_FILENAME,
   createPromptKit, normalizePromptAsset,
 } from '../shared/prompt.js'
 
 export * from '../shared/prompt.js'
 
 export const PROMPT_FILES = Object.freeze({
-  base: BASE_PROMPT_FILENAME,
+  smart: SMART_PROMPT_FILENAME,
   scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, id + '_default.md']))),
-  sceneTemplate: SCENE_TEMPLATE_FILENAME,
-  smartTemplate: SMART_TEMPLATE_FILENAME,
 })
 
 function resolvePromptDirectory() {
@@ -26,8 +24,8 @@ function resolvePromptDirectory() {
   const candidates = override === undefined
     ? [path.join(here, 'prompt'), path.join(here, '..', '..', 'prompt')]
     : [override]
-  const found = candidates.find(directory => existsSync(path.join(directory, BASE_PROMPT_FILENAME)))
-  if (found === undefined) throw new Error('无法定位 prompt 目录（需要 ' + BASE_PROMPT_FILENAME + '）：' + candidates.join(' ; '))
+  const found = candidates.find(directory => existsSync(path.join(directory, SMART_PROMPT_FILENAME)))
+  if (found === undefined) throw new Error('无法定位 prompt 目录（需要 ' + SMART_PROMPT_FILENAME + '）：' + candidates.join(' ; '))
   return found
 }
 
@@ -45,17 +43,15 @@ function readPromptFile(directory, filename) {
 /** Load raw normalized Markdown assets from a prompt directory (defaults to <plugin>/prompt). */
 export function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
-    baseDefault: readPromptFile(directory, PROMPT_FILES.base),
+    smartDefault: readPromptFile(directory, PROMPT_FILES.smart),
     sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])])),
-    sceneTemplate: readPromptFile(directory, PROMPT_FILES.sceneTemplate),
-    smartTemplate: readPromptFile(directory, PROMPT_FILES.smartTemplate),
   }
 }
 
 export const promptKit = createPromptKit(loadPromptAssets())
 
 export const {
-  DEFAULT_SYSTEM_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,
-  isSmartGroupId, serializePromptGroups, getBuiltinPromptGroups, normalizeSystemPrompt, resolveSystemPrompt,
+  DEFAULT_SMART_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,
+  isSmartGroupId, serializePromptGroups, getBuiltinPromptGroups, normalizeSystemPrompt, resolveSmartPrompt,
   parsePromptGroups, findPromptGroup, resolveSelectedGroup, buildOptimizationSystemPrompt, buildOptimizationUserPrompt, templates,
 } = promptKit

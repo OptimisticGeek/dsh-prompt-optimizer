@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import {
   API_PREFIX, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
   SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId,
-  parsePromptGroups, resolveSystemPrompt,
+  parsePromptGroups, resolveSmartPrompt,
 } from './prompt-files.js'
 import {
   OptimizerError, publicError, readConfigValue, resolveModelRoute, runOptimization,
@@ -19,7 +19,7 @@ export const inject = ['llm']
  * apply automatically. Values persist through the DSH settings service.
  */
 export const Config = z.object({
-  /** Shared quality standard; empty follows the built-in default. */
+  /** Editable smart prompt; empty follows the built-in default. */
   systemPrompt: z.string().default('').volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: z.boolean().default(false).volatile(),
@@ -38,9 +38,9 @@ function errorResponse(error) {
   return json({ ok: false, error: { code: failure.code, message: failure.message } }, failure.status)
 }
 
-/** Read the accepted system prompt at request time so unsaved drafts never leak into calls. */
+/** Read the accepted smart prompt at request time so unsaved drafts never leak into calls. */
 export function currentSystemPrompt(config) {
-  const prompt = resolveSystemPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, '')))
+  const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, '')))
   if (prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw publicError('SYSTEM_PROMPT_TOO_LONG')
   return prompt
 }
@@ -50,16 +50,16 @@ export function currentSystemPrompt(config) {
  * injects every scene, while a concrete choice injects just that scene.
  */
 export function currentOptimizationProfile(config, requestedGroupId) {
-  const basePrompt = currentSystemPrompt(config)
+  const smartPrompt = currentSystemPrompt(config)
   const groups = parsePromptGroups(migrateLegacyGroupsJson(readConfigValue(config?.groupsJson, '')))
   const selectedGroupId = readConfigValue(config?.selectedGroupId, DEFAULT_SELECTED_GROUP_ID)
   const preferredId = typeof requestedGroupId === 'string' && requestedGroupId !== '' ? requestedGroupId : selectedGroupId
   const smart = isSmartGroupId(preferredId)
   const group = smart ? { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL } : findPromptGroup(groups, preferredId)
   return {
-    group, groups, smart,
+    group, groups, smart, smartPrompt,
     systemPrompt: buildOptimizationSystemPrompt({
-      basePrompt, groups, groupId: smart ? undefined : group.id,
+      smartPrompt, groups, groupId: smart ? undefined : group.id,
     }),
   }
 }
@@ -92,10 +92,9 @@ export async function handleOptimizeRequest(ctx, config, request) {
     const route = resolveModelRoute(ctx, sessionId)
     if (route === undefined) throw publicError('NO_MODEL')
     const llm = ctx?.llm ?? ctx?.get?.('llm')
-    const { group, smart, systemPrompt } = currentOptimizationProfile(config, body?.groupId)
+    const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
     const { optimizedText } = await runOptimization({
-      llm, route, text, signal: controller.signal, smart, sceneLabel: smart ? undefined : group.label,
-      systemPrompt,
+      llm, route, text, signal: controller.signal, smartPrompt, systemPrompt,
     })
     return json({ ok: true, optimizedText, group: { id: group.id, label: group.label } })
   } catch (error) {

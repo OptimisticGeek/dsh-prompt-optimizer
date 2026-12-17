@@ -64,9 +64,10 @@ const snapshots = {}
 for (const variant of requested) {
   const mod = modules[variant]
   const groups = mod.getBuiltinPromptGroups()
-  const system = mod.buildOptimizationSystemPrompt({ basePrompt: mod.DEFAULT_SYSTEM_PROMPT, groups })
+  const smartPrompt = mod.DEFAULT_SMART_PROMPT ?? mod.DEFAULT_SYSTEM_PROMPT
+  const system = mod.buildOptimizationSystemPrompt({ smartPrompt, basePrompt: smartPrompt, groups })
   snapshots[variant] = {
-    baseChars: mod.DEFAULT_SYSTEM_PROMPT.length, baseSha256: hash(mod.DEFAULT_SYSTEM_PROMPT),
+    smartPromptChars: smartPrompt.length, smartPromptSha256: hash(smartPrompt),
     groups: groups.map(g => ({ id: g.id, lensChars: g.prompt.length, triggerChars: g.triggers.join('').length })),
     smartSystemChars: system.length, smartSystemSha256: hash(system),
   }
@@ -96,7 +97,8 @@ async function complete({ system, user }) {
 async function runOne({ variant, repeat, c }) {
   const mod = modules[variant]
   const groups = mod.getBuiltinPromptGroups()
-  const system = mod.buildOptimizationSystemPrompt({ basePrompt: mod.DEFAULT_SYSTEM_PROMPT, groups })
+  const smartPrompt = mod.DEFAULT_SMART_PROMPT ?? mod.DEFAULT_SYSTEM_PROMPT
+  const system = mod.buildOptimizationSystemPrompt({ smartPrompt, basePrompt: smartPrompt, groups })
   const user = mod.buildOptimizationUserPrompt(c.input, { smart: true })
   const startedAt = Date.now()
   try {
