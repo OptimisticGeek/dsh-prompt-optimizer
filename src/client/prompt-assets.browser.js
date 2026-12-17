@@ -17,7 +17,7 @@ export * from '../shared/prompt.js'
 
 export const promptKit = createPromptKit({
   baseDefault,
-  sceneDefaults: { req: reqDefault, 'ui-ue': uiUeDefault, dev: devDefault, qa: qaDefault, ops: opsDefault, comm: commDefault },
+  sceneFiles: { req: reqDefault, 'ui-ue': uiUeDefault, dev: devDefault, qa: qaDefault, ops: opsDefault, comm: commDefault },
   sceneTemplate, smartTemplate,
 })
 
