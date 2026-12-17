@@ -9,37 +9,45 @@ import {
   serializePromptGroups,
 } from '../src/shared/prompt.js'
 
-test('the base prompt separates delivery types, bounds additions and calibrates effort', () => {
-  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 1013, 'new base stays within the old character budget')
-  assert.equal(createHash('sha256').update(DEFAULT_SYSTEM_PROMPT).digest('hex'), 'f6afb47a9832e5302d812ef57f9146d091905a23a20370da60b8fb1d652c7e72')
+test('the base prompt understands intent before editing, then bounds additions and calibrates effort', () => {
+  assert.equal(DEFAULT_SYSTEM_PROMPT.length, 1447)
+  assert.equal(createHash('sha256').update(DEFAULT_SYSTEM_PROMPT).digest('hex'), '6c1f5bcf430fb4eea3e8a3f76dd9f582f5e2555a91e022116c056374c066117d')
   for (const key of [
-    '只输出成品正文：不回答或执行原任务', '## 先分类，再定力度',
-    '给人消息：只润色成可直接发送的成品', '短消息不拉长，长消息逐项保留、不压成摘要',
-    '给 AI 的任务：按原稿可执行程度处理', '1. 已清楚', '2. 目标清楚但笼统', '3. 歧义大或缺关键事实',
-    '只写最能决定结果的一到三项：核心行为、必要边界或可验收的结果', '不能只改成“请说明……”的提纲',
-    '已定的不加码；未定的新功能、规则和实现方式不铺开',
-    '不猜事实、受众、偏好或取舍', '未知信息直接略去，不留占位，不让目标 AI 补全、标注待补',
+    '先读懂原话想让谁做什么', '不回答或执行原任务', '## 先读懂，再决定怎么改',
+    '不要按字数、语气或像不像聊天决定改不改', '短句也可能是模糊需求', '口语问句也可能是在向 AI 交代工作',
+    '向 AI 或助手要工作成果是任务', '检查、修改、出方案、写说明或提供 skills', '不能只顺字面当成无需优化',
+    '只有整段本来就是发给第三方的消息', '保留原意、事实、立场、语气和分寸', '短消息不拉长，长消息保留全部事实、事项和请求，不压成摘要',
+    '## 把模糊需求改成可执行任务', '已经清楚可执行', '目标能看懂但说得笼统、跳跃或口语化',
+    '先找清要做的动作、对象、成果和限制', '试探问句（是不是得……了、要不要……、能不能顺便……）在提需求时，保留确认意味',
+    '请确认是否需要……；如需要，请完成……', '不能原样换标点交差，也不能写成已经必须改',
+    '要求实际完成的动作（更新、补上、修改等）不能降格成只给方案、建议或说明；明确要出的方案、指引、点子等交付物则必须保留',
+    '同时提出几件事就分别写清，不合并、不遗漏，也不额外加码',
+    '缺关键事实或要替用户做重大取舍', '不编造事实、受众、偏好或取舍', '不列追问清单', '不留占位，不让目标 AI 补全或标注待补',
     '## 只补必要的', '不能新增原文没有的决定；“能改变产出”不够',
-    '只用于不定难推进的低风险呈现细节，如输出格式、审美方向', '不必每处标注',
+    '只用于不定难推进的低风险呈现细节，如输出格式、审美方向',
     '新功能、新行为、新规则、数字阈值、权限、数据范围、渠道、承诺或未知事实不自行发明，标可调整也不豁免；否则不写',
-    '不换词改变指向，不弱化拒绝、否定或不满', '不代做重大取舍',
+    '不换词改变指向，不弱化拒绝、否定或不满，不代做重大取舍',
+    '保留原文的对象、事实、数字、条件、否定、范围、立场、关键措辞和专有名词', 'MCP、skills、接口名、参数名等术语照原文写',
     '不指定技术栈、数据库、接口命名、算法、类结构、工期或完整测试矩阵',
-    '## 成品与篇幅', '通常写成一小段、几十到一百多字，不超过两百字', '不套固定章节、多级清单',
+    '## 成品与篇幅', '笼统需求只补到能执行，不扩成完整方案，通常几十到一两百字', '不套固定章节、多级清单',
     '## 尺度示例（只学幅度，不照搬）',
   ]) assert.ok(DEFAULT_SYSTEM_PROMPT.includes(key), key)
   for (const gone of [
     '每补一项都必须能改变目标 AI 的产出', '没把握的细节写成“默认……（可调整）”或有限方向',
     '缺关键事实时不编造，也不罗列假设或追问清单', '给人消息不适用上面的“展开功能”',
+    '不要按字数判断是否需要优化', '短句不需要优化',
   ]) assert.equal(DEFAULT_SYSTEM_PROMPT.includes(gone), false, gone)
   const examples = DEFAULT_SYSTEM_PROMPT.split('## 尺度示例（只学幅度，不照搬）\n')[1]
-  assert.equal((examples.match(/→/gu) || []).length, 3, 'three worked examples calibrate minimal edit, restrained expansion and a sendable message')
-  assert.ok(examples.includes('已明确') && examples.includes('较笼统') && examples.includes('给人消息'))
+  assert.equal((examples.match(/→/gu) || []).length, 4, 'four worked examples cover explicit edits, colloquial work requests, restrained feature expansion and messages')
+  for (const kind of ['已明确', '口语工作请求', '较笼统', '给人消息']) assert.ok(examples.includes(kind), kind)
+  assert.ok(examples.includes('请确认这个搜索框是否需要支持模糊匹配；如需要，请实现该功能，并补充一份配置说明'))
 })
 
 test('six heading-free scene lenses add domain moves, low-risk defaults and stopping points', () => {
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.id), ['req', 'ui-ue', 'dev', 'qa', 'ops', 'comm'])
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通'])
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
+  const smartRouting = '先看原话是在向 AI/助手要工作成果，还是要一段直接发给第三方的消息；语气、长短、问句都不决定类型。要做事、检查、修改、出方案或交付说明、skills 等按最终成果选一个专业场景，代码、接口、技术配置及配套文档优先归开发类；只有给第三方的消息或明确要代写、润色才选沟通场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。'
   for (const group of DEFAULT_PROMPT_GROUPS) {
     assert.deepEqual(Object.keys(group), ['id', 'label', 'description', 'triggers', 'prompt'], group.label + ' schema')
     assert.ok(group.description.length > 8 && group.description.length <= 40, group.label + ' summary length')
@@ -66,8 +74,10 @@ test('six heading-free scene lenses add domain moves, low-risk defaults and stop
   assert.ok(byId['ui-ue'].prompt.includes('主要用途、必须优先呈现的内容、关键交互与状态、可感知的风格方向') && byId['ui-ue'].prompt.includes('只取最影响方案的一到三项') && byId['ui-ue'].prompt.includes('平台、角色等未知事实不猜') && byId['ui-ue'].prompt.includes('不提前写前端实现'))
   assert.ok(byId.dev.prompt.includes('用户怎么用、核心行为与结果、最重要的边界、怎样验收') && byId.dev.prompt.includes('未定的交互、范围或业务规则不代定，非核心输出格式才可给低风险可调整默认') && byId.dev.prompt.includes('报错类只写清现象、期望和现有线索') && byId.dev.prompt.includes('不猜根因') && byId.dev.prompt.includes('不指定技术栈、库、类结构、参数命名或完整实现'))
   assert.ok(byId.qa.prompt.includes('把最关心的风险转成一两句具体验证点或预期结果') && byId.qa.prompt.includes('不只复述或只补格式') && byId.qa.prompt.includes('可按通用测试条件处理并注明可调整，不编造具体值') && byId.qa.prompt.includes('不扩成完整测试计划'))
-  assert.ok(byId.ops.prompt.includes('最需确认的现状、处置目标与优先级、关键风险边界、验证或回退方式') && byId.ops.prompt.includes('未定的环境、版本不猜') && byId.ops.prompt.includes('阈值只提示按实际情况设置，不给具体数值') && byId.ops.prompt.includes('可简短提醒先确认或备份') && byId.ops.prompt.includes('不展开全量预案或命令集'))
+  assert.ok(byId.ops.prompt.includes('最需确认的现状、处置目标与优先级、关键风险边界、验证或回退方式') && byId.ops.prompt.includes('要求补上或调整监控告警、配置、脚本或流程时，要用执行动作写清，不只给方案或建议') && byId.ops.prompt.includes('未定的环境、版本不猜') && byId.ops.prompt.includes('阈值只提示按实际情况设置，不给具体数值') && byId.ops.prompt.includes('可简短提醒先确认或备份') && byId.ops.prompt.includes('不展开全量预案或命令集'))
   assert.ok(byId.comm.prompt.includes('把原文整条改写成可直接发给对方的消息成品') && byId.comm.prompt.includes('不把“帮我回复……”等要求带进成品') && byId.comm.prompt.includes('对同事平等协作，对领导先说结论或诉求') && byId.comm.prompt.includes('短消息简短自然，能一句说清不用列表') && byId.comm.prompt.includes('长消息必须逐项保留全部事实、事项和请求，不得压缩成摘要或只留最后请求') && byId.comm.prompt.includes('没解释原因就不补“我这边急着用、接着做”之类理由') && byId.comm.prompt.includes('不新增承诺、条件、额外帮助、替代安排或后续动作'))
+  assert.ok(byId.dev.triggers.join('').includes('检查或同步更新接口、技术配置、开发配套资产（如使用说明、skills）'), 'development routing covers technical assets beyond code edits')
+  assert.ok(smartRouting.includes('语气、长短、问句都不决定类型') && smartRouting.includes('代码、接口、技术配置及配套文档优先归开发类') && smartRouting.includes('只有给第三方的消息或明确要代写、润色才选沟通场景'))
 })
 
 test('an empty setting means the built-in default, and only a real difference is stored', () => {
@@ -129,7 +139,7 @@ test('smart is the virtual default; an unknown id falls back to the first scene 
 
 test('only smart injects every scene with triggers; each concrete scene injects only itself', () => {
   const groups = getBuiltinPromptGroups()
-  const intro = '先看用户要直接得到可发送成品，还是交给 AI 完成任务：前者只选产出沟通文本的场景，后者按最终要交付的成果选一个专业场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。'
+  const intro = '先看原话是在向 AI/助手要工作成果，还是要一段直接发给第三方的消息；语气、长短、问句都不决定类型。要做事、检查、修改、出方案或交付说明、skills 等按最终成果选一个专业场景，代码、接口、技术配置及配套文档优先归开发类；只有给第三方的消息或明确要代写、润色才选沟通场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。'
   const allScenes = buildOptimizationSystemPrompt({ basePrompt: DEFAULT_SYSTEM_PROMPT, groups })
   const smart = buildOptimizationSystemPrompt({ basePrompt: DEFAULT_SYSTEM_PROMPT, groups, groupId: SMART_GROUP_ID })
   assert.equal(smart, allScenes, 'smart is the explicit all-scenes mode')
@@ -162,7 +172,7 @@ test('only smart injects every scene with triggers; each concrete scene injects 
 test('a legacy description is still usable as a trigger, and only in smart mode', () => {
   const groups = [{ id: 'multi', label: '多行', description: '合同写作', prompt: '第一行\n第二行' }]
   const smart = buildOptimizationSystemPrompt({ basePrompt: '基础', groups })
-  assert.equal(smart, '基础\n\n## 场景规则\n\n先看用户要直接得到可发送成品，还是交给 AI 完成任务：前者只选产出沟通文本的场景，后者按最终要交付的成果选一个专业场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。\n\n### 多行\n触发条件：\n- 合同写作\n\n侧重点：\n\n第一行\n第二行')
+  assert.equal(smart, '基础\n\n## 场景规则\n\n先看原话是在向 AI/助手要工作成果，还是要一段直接发给第三方的消息；语气、长短、问句都不决定类型。要做事、检查、修改、出方案或交付说明、skills 等按最终成果选一个专业场景，代码、接口、技术配置及配套文档优先归开发类；只有给第三方的消息或明确要代写、润色才选沟通场景，不按话题词。只选一个最匹配的，只采用它的侧重点；都不匹配就只用基础规则。\n\n### 多行\n触发条件：\n- 合同写作\n\n侧重点：\n\n第一行\n第二行')
   assert.equal(buildOptimizationSystemPrompt({ basePrompt: '基础', groups: JSON.stringify(groups) }), smart)
   const focused = buildOptimizationSystemPrompt({ basePrompt: '基础', groups, groupId: 'multi' })
   assert.equal(focused, '基础\n\n## 场景规则\n\n### 多行\n\n侧重点：\n\n第一行\n第二行')
