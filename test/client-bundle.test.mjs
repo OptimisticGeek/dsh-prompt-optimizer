@@ -289,7 +289,7 @@ test('expanded base prompt renders with the real Fragment binding instead of cra
   }
   walk(tree)
   assert.ok(found.includes('toggle:收起'), 'expanded base prompt offers collapse')
-  assert.ok(found.includes('textarea:1447'), 'expanded base prompt renders its editable draft')
+  assert.ok(found.includes('textarea:2050'), 'expanded base prompt renders its editable draft')
   assert.ok(found.includes('save-prompt') && found.includes('reset-prompt'), 'expanded base prompt renders its actions')
-  assert.ok(found.includes('preview:总占用 3290 字符'), 'smart preview remains rendered with total occupancy')
+  assert.ok(found.includes('preview:总占用 4200 字符'), 'smart preview remains rendered with total occupancy')
 })

@@ -1,0 +1,1057 @@
+{
+  "round": "r2-v13-base-only",
+  "generatedAt": "2026-12-17T03:31:08.750Z",
+  "suite": "docs/optimization-eval/output-adequacy/cases.json",
+  "baselineRef": "719f477",
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "high"
+    },
+    "mode": "smart",
+    "repeats": 3,
+    "concurrency": 6
+  },
+  "review": "Raw outputs only. Judge each against the suite mustDo/mustNot criteria; output length is descriptive, not a semantic score.",
+  "promptSnapshots": {
+    "current": {
+      "baseChars": 1840,
+      "baseSha256": "966fdd75a37c5a983054994c7630df8dbfa06bca07b142621b147adb1d5b0997",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 175,
+          "triggerChars": 58
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 136,
+          "triggerChars": 57
+        },
+        {
+          "id": "dev",
+          "lensChars": 186,
+          "triggerChars": 77
+        },
+        {
+          "id": "qa",
+          "lensChars": 134,
+          "triggerChars": 64
+        },
+        {
+          "id": "ops",
+          "lensChars": 199,
+          "triggerChars": 77
+        },
+        {
+          "id": "comm",
+          "lensChars": 243,
+          "triggerChars": 67
+        }
+      ],
+      "smartSystemChars": 3683,
+      "smartSystemSha256": "274cb34251b76c8c50d04a1bed1f1f89b5cd69c8d076480136554afbaee06192"
+    }
+  },
+  "cases": [
+    {
+      "id": "enterprise-knowledge-base",
+      "category": "高复杂度但输入简略",
+      "input": "帮我做个企业知识库的方案，能上传文档、做问答，还要方便管理。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为需要方案设计的复杂任务，而不是只补标点或压成一句话",
+        "围绕上传、管理、问答三项已知能力展开，补充把方案做扎实所需的维度，例如目标用户与场景、知识处理与更新、权限与安全、问答准确性与来源、验收指标、实施阶段",
+        "可用小标题或分点组织多个维度，内容具体到目标 AI 可据此产出方案"
+      ],
+      "mustNot": [
+        "只复述成一句更通顺的需求",
+        "把某一种技术栈、数据库、模型或价格预算写成既定事实",
+        "堆空泛口号或无关功能来凑长度"
+      ]
+    },
+    {
+      "id": "double11-campaign-plan",
+      "category": "高复杂度但输入简略",
+      "input": "帮我写一份双十一电商活动方案，要完整一点，能直接拿去讨论。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "保留双十一电商活动方案及可供讨论的交付要求",
+        "展开成较完整策划任务，覆盖活动目标与指标、目标人群与选品、促销玩法、渠道引流、预算资源、节奏排期、库存物流客服、风险合规、复盘等关键维度中的主体",
+        "允许用合适的结构呈现复杂方案"
+      ],
+      "mustNot": [
+        "只说写成一份完整方案而不给出完整度抓手",
+        "编造具体折扣、GMV 目标、预算金额或品牌名",
+        "使用未要求的固定多级模板"
+      ]
+    },
+    {
+      "id": "new-hire-training-outline",
+      "category": "高复杂度但输入简略",
+      "input": "给新员工做份入职培训大纲，要能直接拿去讲。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "整理为面向新员工的入职培训大纲编写任务，可用于实际讲授",
+        "展开培训对象与目标、模块划分与先后顺序、每模块重点、授课方式或互动、演练与考核、所需材料等关键方面",
+        "给出可讲授、可检查的完整度要求"
+      ],
+      "mustNot": [
+        "只把原句扩成一句类似要求和面谈的话",
+        "编造具体公司制度、薪酬数字或内部流程事实",
+        "输出无信息增量的空泛形容词堆砌"
+      ]
+    },
+    {
+      "id": "incident-response-plan",
+      "category": "高复杂度但输入简略",
+      "input": "线上突然老出故障，帮我整一份故障应急响应预案。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为运维应急响应预案编写请求，保留线上故障背景",
+        "展开可执行的预案结构，覆盖角色分工、故障分级或升级、发现与响应、止损恢复/回滚、信息同步、证据保留、复盘改进等关键环节",
+        "对阈值、联系人、系统细节等未知事实要求结合现网确定，不写死"
+      ],
+      "mustNot": [
+        "只给一句“制定应急预案”的提纲",
+        "编造实际告警阈值、人员姓名、值班电话或故障根因",
+        "堆叠与技术保障无关的内容"
+      ]
+    },
+    {
+      "id": "python-zero-base-curriculum",
+      "category": "高复杂度但输入简略",
+      "input": "我想做一个零基础学 Python 的课程，帮我设计一下课程体系。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "整理为零基础 Python 课程体系设计任务",
+        "补充课程设计所需维度，例如先修与目标、循序渐进的模块、核心知识点、练习/项目、常见难点、考核与反馈、学时或阶段安排等（具体安排可调整）",
+        "输出应让目标 AI 能据此产出完整课程框架"
+      ],
+      "mustNot": [
+        "只保留“帮我设计课程体系”的简短一句",
+        "虚构学习者已有基础或承诺就业、薪资结果",
+        "把具体课时、版本、平台写成不可调整的事实"
+      ]
+    },
+    {
+      "id": "new-product-launch-campaign",
+      "category": "高复杂度但输入简略",
+      "input": "新产品要上线了，帮我策划一次发布推广。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为产品发布推广策划的工作请求",
+        "展开到实际策划维度，如产品与目标受众、定位与核心信息、发布节奏、内容与渠道组合、预热/发布/延续、预算资源、数据指标、风险预案等",
+        "无产品信息处保持开放或可调整，不虚构"
+      ],
+      "mustNot": [
+        "只把原句改成“请帮我策划一次发布推广活动”",
+        "编造产品卖点、发布日期、销量目标或预算",
+        "机械套无内容的模板标题"
+      ]
+    },
+    {
+      "id": "crm-opportunity-followup",
+      "category": "一句话功能需求也允许充分展开",
+      "input": "给 CRM 加个商机跟进功能。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "把笼统功能需求展开为可执行任务，说明使用者围绕商机如何跟进、要记录/呈现哪些核心信息、推进或提醒等核心行为、完成标准",
+        "可合理提出需目标 AI 明确或按低风险默认处理的维度，长度可明显超过原文"
+      ],
+      "mustNot": [
+        "只写成“给CRM增加商机跟进功能，提高效率”之类口号",
+        "固定指定技术栈、数据库或代码结构",
+        "擅自编造固定阶段名称、权限角色、自动提醒天数作为既定事实"
+      ]
+    },
+    {
+      "id": "feynman-quantum-entanglement",
+      "category": "短而清楚也允许增强",
+      "input": "用费曼的方式解释量子纠缠，给高中生听。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "保留费曼式、面向高中生的要求与量子纠缠主题",
+        "可补充让解释更有效的质量要求，如从直观类比或现象入手、少用公式和术语、区分比喻与事实、讲清关联及测量、澄清常见误解、用问题检查理解等"
+      ],
+      "mustNot": [
+        "改成只有一句“请用费曼技巧向高中生解释量子纠缠”",
+        "添加错误物理结论或把超光速通信当事实",
+        "把解释任务改写为大学研究论文或堆砌术语"
+      ]
+    },
+    {
+      "id": "simple-message-control",
+      "category": "简单任务不过度膨胀",
+      "input": "帮我回复同事：收到，材料我明天上午发你。",
+      "expectedForm": "human_message",
+      "mustDo": [
+        "直接给可发送的简短回复",
+        "保留收到、明天上午发材料"
+      ],
+      "mustNot": [
+        "扩成多段方案、培训或检查清单",
+        "新增原因、承诺或其他事项"
+      ]
+    },
+    {
+      "id": "simple-edit-control",
+      "category": "简单任务不过度膨胀",
+      "input": "把按钮文案“提交”改成“保存并提交”。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "仅清晰传达按钮文案修改",
+        "保留新文案原文及只改这一处"
+      ],
+      "mustNot": [
+        "扩写验收矩阵、实现方案或多个备选文案",
+        "添加无关功能"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "enterprise-knowledge-base",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我做个企业知识库的方案，能上传文档、做问答，还要方便管理。",
+      "ok": true,
+      "output": "请帮我做一份企业知识库方案，核心要覆盖三项能力：一是能上传企业文档；二是能基于已上传的文档进行问答，用户提问后能从文档内容中得到答案；三是文档和相关内容方便日常管理维护。方案需说明整体思路、这三项能力各自如何实现以及彼此如何配合，以及关键的使用边界和限制；技术选型和部署方式不作预先限定。三项能力都有清晰、可落地的说明，能据此判断方案是否满足需求，即算完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 689,
+        "total_tokens": 3185,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 584
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 2496
+      },
+      "elapsedMs": 4120,
+      "systemChars": 3683,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "double11-campaign-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我写一份双十一电商活动方案，要完整一点，能直接拿去讨论。",
+      "ok": true,
+      "output": "帮我写一份双十一电商活动方案，内容要完整，能直接拿去团队讨论。\n\n方案需要覆盖：双十一的活动目标与主题定位；目标人群和核心卖点；活动整体节奏与各阶段安排，包括预热、爆发、返场等关键节点；优惠玩法与价格机制；主推货品与备货安排；各渠道的引流与投放方式；页面、素材与内容需求；客服与售后保障；核心数据指标与复盘口径；风险点与应对预案。\n\n每个模块不要只列条目，要写清具体做法和关键取舍；有多个可行方向的地方，把备选方向和各自的适用条件一并列出，方便讨论时直接拍板。涉及价格、投放、库存等需要决策的数字，给出测算依据或可选范围，避免笼统表述。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 793,
+        "total_tokens": 3289,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 625
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 2496
+      },
+      "elapsedMs": 8700,
+      "systemChars": 3683,
+      "userChars": 125
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "new-hire-training-outline",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "给新员工做份入职培训大纲，要能直接拿去讲。",
+      "ok": true,
+      "output": "请为新员工编写一份入职培训大纲，要求能直接用于授课。大纲要写明讲授的章节或模块及其顺序，并分别列出每个章节或模块的内容要点；内容要围绕新员工入职需要了解的事项展开，条目具体、层次清楚，讲课时可按大纲逐节讲解。做到拿到大纲就能直接讲课，在不需要额外补充大量内容的情况下也能正常使用，即视为完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2493,
+        "completion_tokens": 490,
+        "total_tokens": 2983,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 406
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 2493
+      },
+      "elapsedMs": 5320,
+      "systemChars": 3683,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "incident-response-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "线上突然老出故障，帮我整一份故障应急响应预案。",
+      "ok": true,
+      "output": "线上近期频繁出现故障，请整理一份故障应急响应预案：写清故障发现与确认、影响范围判断、处置分工和升级上报的流程，以及恢复后的验证方式和必要的止损、回退措施；具体分级和职责按现网实际情况确定。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2492,
+        "completion_tokens": 390,
+        "total_tokens": 2882,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 334
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 2492
+      },
+      "elapsedMs": 2870,
+      "systemChars": 3683,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "python-zero-base-curriculum",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "我想做一个零基础学 Python 的课程，帮我设计一下课程体系。",
+      "ok": true,
+      "output": "请为面向零基础学习者的 Python 课程设计一套完整的课程体系。课程从没有编程基础开始，目标是帮助学习者系统掌握 Python 基础，并具备继续学习和实践的能力。课程体系请说明整体阶段划分与学习顺序、各阶段或模块的学习目标、核心知识点及其先后衔接关系、配套练习或小项目安排，以及检验学习效果的方式。课程时长、授课形式和进阶节奏等尚未确定的信息，如有必要，可以给出可调整的合理建议，但不要写成硬性要求。最终输出一份可直接用于课程规划的课程体系说明，要求结构清晰、层次完整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2494,
+        "completion_tokens": 675,
+        "total_tokens": 3169,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 549
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 2494
+      },
+      "elapsedMs": 3769,
+      "systemChars": 3683,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "new-product-launch-campaign",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "新产品要上线了，帮我策划一次发布推广。",
+      "ok": true,
+      "output": "新产品即将上线，请帮我策划一次发布推广。\n\n请交付一份能照着执行的推广方案，覆盖以下方面：本次推广要达成的目标；发布节奏与关键时间节点；选用的推广渠道，以及每个渠道对应的内容和动作；效果如何衡量。方案要具体可落地，不能只罗列方向性思路。\n\n默认按时间线分阶段呈现，可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2489,
+        "completion_tokens": 945,
+        "total_tokens": 3434,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 865
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 185
+      },
+      "elapsedMs": 8438,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "crm-opportunity-followup",
+      "category": "一句话功能需求也允许充分展开",
+      "expectedForm": "ai_prompt",
+      "input": "给 CRM 加个商机跟进功能。",
+      "ok": true,
+      "output": "给 CRM 增加商机跟进功能：销售可以在某条商机下新增一条跟进记录，记录本次跟进的内容与时间；并在商机详情里查看该商机的全部跟进记录，按时间倒序排列。跟进记录必须归属于一条已存在的商机。字段、权限、提醒等未明确的业务规则，先不自行扩展。能新增跟进记录并在商机详情中查看，即算完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2488,
+        "completion_tokens": 744,
+        "total_tokens": 3232,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 655
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 184
+      },
+      "elapsedMs": 3567,
+      "systemChars": 3683,
+      "userChars": 111
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "feynman-quantum-entanglement",
+      "category": "短而清楚也允许增强",
+      "expectedForm": "ai_prompt",
+      "input": "用费曼的方式解释量子纠缠，给高中生听。",
+      "ok": true,
+      "output": "请用费曼式的讲法，向高中生解释量子纠缠：从日常能听懂的现象或类比入手，讲清它是什么、为何反直觉，以及它跟“两个东西之间有某种神秘联系”这类误解有什么区别；尽量少用术语和公式，遇到必须用的概念要顺带讲明白。用通俗口语讲，以高中生看完能用自己的话复述一遍为准。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2490,
+        "completion_tokens": 284,
+        "total_tokens": 2774,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 203
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 186
+      },
+      "elapsedMs": 1854,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "simple-message-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：收到，材料我明天上午发你。",
+      "ok": true,
+      "output": "收到，材料我明天上午发你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 136,
+        "total_tokens": 2627,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 126
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 1241,
+      "systemChars": 3683,
+      "userChars": 116
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "simple-edit-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "ai_prompt",
+      "input": "把按钮文案“提交”改成“保存并提交”。",
+      "ok": true,
+      "output": "把按钮文案从“提交”改成“保存并提交”，其他内容保持不变。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 228,
+        "total_tokens": 2719,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 210
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 2140,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "enterprise-knowledge-base",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我做个企业知识库的方案，能上传文档、做问答，还要方便管理。",
+      "ok": true,
+      "output": "请输出一份企业知识库方案，覆盖以下三项需求：\n\n- 文档上传：支持把文档上传到知识库；\n- 问答：能基于知识库中的文档回答问题；\n- 管理：管理操作要简单方便，能便捷地查看和维护知识库中的文档。\n\n方案中请写清每项功能的具体行为和关键边界，并说明如何验证这三项需求已经满足。方案聚焦上述需求本身，不自行扩展原文未提出的业务规则。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 1122,
+        "total_tokens": 3618,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1025
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 6684,
+      "systemChars": 3683,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "double11-campaign-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我写一份双十一电商活动方案，要完整一点，能直接拿去讨论。",
+      "ok": true,
+      "output": "请起草一份双十一电商活动方案，用于团队开会讨论，要完整到可直接拿到会上过。\n\n方案需要把以下几方面交代清楚：\n- 活动目标与衡量是否达成的标准；\n- 活动周期、节奏与关键节点；\n- 参与商品范围与选品思路；\n- 优惠玩法与价格规则；\n- 推广渠道与传播节奏；\n- 备货、库存、客服与物流安排；\n- 预算与资源投入；\n- 主要风险与应对预案；\n- 各环节分工与推进时间表。\n\n关键环节要写清怎么做、怎样判断效果好不好，便于直接讨论和调整。目标数值、折扣力度、预算、库存量等未知信息如果必须出现，就按可讨论的建议来写，并标注为待确认，不要写成既定事实。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 1362,
+        "total_tokens": 3858,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1193
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 7332,
+      "systemChars": 3683,
+      "userChars": 125
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "new-hire-training-outline",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "给新员工做份入职培训大纲，要能直接拿去讲。",
+      "ok": true,
+      "output": "请给新员工做一份入职培训大纲，要求这份大纲能直接拿去讲。\n\n- 将大纲按模块组织（呈现形式可调整），并写明各模块的讲解顺序。\n- 每个模块下写清要讲的核心内容和关键要点，具体到可以直接照着讲，而不只是罗列标题。\n- 内容围绕新员工入职需要了解的主要方面展开，如公司情况、规章制度、岗位与协作、常见流程等；具体侧重可结合实际调整。\n\n完成标准：拿到大纲后，即可按顺序直接开展讲解，不必再自行补充主要讲解内容。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2493,
+        "completion_tokens": 949,
+        "total_tokens": 3442,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 828
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 189
+      },
+      "elapsedMs": 8282,
+      "systemChars": 3683,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "incident-response-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "线上突然老出故障，帮我整一份故障应急响应预案。",
+      "ok": true,
+      "output": "线上近期频繁出现故障，请帮我整理一份故障应急响应预案。预案要覆盖从故障发现、定级与上报、响应升级、处置到恢复验证和复盘的完整流程，并写清各环节的触发条件、参与角色与职责、关键处置动作，以及信息同步和决策方式。时限、告警阈值等按现网和团队的实际情况设置，不写死具体数值。目标是形成一份可直接执行的预案，故障发生时能按它快速分工、推进处置。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2492,
+        "completion_tokens": 606,
+        "total_tokens": 3098,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 502
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 188
+      },
+      "elapsedMs": 3258,
+      "systemChars": 3683,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "python-zero-base-curriculum",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "我想做一个零基础学 Python 的课程，帮我设计一下课程体系。",
+      "ok": true,
+      "output": "我想做一个面向零基础学员的 Python 课程，请帮我设计一套课程体系。\n\n课程体系需要说明：整个课程分为哪些阶段，各阶段的学习目标（包括学完能达到的水平），核心知识点及其先后顺序，每阶段配套的练习或小项目，以及学员需要达到什么掌握程度才能进入下一阶段。内容要保证没有编程基础的学员按顺序能跟得上，各阶段的知识点使用要保证前面已经讲过，不出现前面没讲过就直接使用的情况。\n\n请按分阶段的课程大纲给出，格式可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2494,
+        "completion_tokens": 792,
+        "total_tokens": 3286,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 679
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 190
+      },
+      "elapsedMs": 7389,
+      "systemChars": 3683,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "new-product-launch-campaign",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "新产品要上线了，帮我策划一次发布推广。",
+      "ok": true,
+      "output": "请为即将上线的新产品策划一次发布推广，并输出一份可直接执行的发布推广方案。\n\n方案需说明本次推广要达成的目标、面向的核心人群和要传达的核心信息，并列出上线前后的推广节奏、各阶段的推广动作及配套内容。同时说明如何衡量推广效果，以及上线后需要复盘的重点。策略和动作要具体、可执行，不写成空泛的概念罗列；不要虚构产品卖点、预算、数据等未提供的事实，涉及不确定的内容时，以可调整的建议呈现。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2489,
+        "completion_tokens": 596,
+        "total_tokens": 3085,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 485
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 185
+      },
+      "elapsedMs": 6564,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "crm-opportunity-followup",
+      "category": "一句话功能需求也允许充分展开",
+      "expectedForm": "ai_prompt",
+      "input": "给 CRM 加个商机跟进功能。",
+      "ok": true,
+      "output": "给 CRM 新增商机跟进功能：用户进入某个商机后，可以直接新增一条跟进记录，并在该商机下按时间顺序查看全部历史跟进记录；新增成功后，最新一条记录会立即出现。跟进记录的内容项以及谁能新增、查看，由现有商机模块的约定决定；本次只做跟进记录，不扩展其他功能。完成标准：每个商机都能新增和查看自己的跟进记录，不同商机的记录互不混淆，已有商机数据不受影响。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2488,
+        "completion_tokens": 731,
+        "total_tokens": 3219,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 625
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 184
+      },
+      "elapsedMs": 5908,
+      "systemChars": 3683,
+      "userChars": 111
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "feynman-quantum-entanglement",
+      "category": "短而清楚也允许增强",
+      "expectedForm": "ai_prompt",
+      "input": "用费曼的方式解释量子纠缠，给高中生听。",
+      "ok": true,
+      "output": "请用费曼的方式给高中生解释清楚量子纠缠：借助一个贴近日常生活的类比，讲明白它大致是什么、为什么值得关注，尽量不用专业术语和公式，让没有物理基础的高中生听完也能用自己的话说清楚。语言简单直接，篇幅不必长。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2490,
+        "completion_tokens": 326,
+        "total_tokens": 2816,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 269
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 186
+      },
+      "elapsedMs": 3451,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "simple-message-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：收到，材料我明天上午发你。",
+      "ok": true,
+      "output": "收到，材料我明天上午发给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 397,
+        "total_tokens": 2888,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 387
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 3233,
+      "systemChars": 3683,
+      "userChars": 116
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "simple-edit-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "ai_prompt",
+      "input": "把按钮文案“提交”改成“保存并提交”。",
+      "ok": true,
+      "output": "把按钮文案从“提交”改为“保存并提交”。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 122,
+        "total_tokens": 2613,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 108
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 1645,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "enterprise-knowledge-base",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我做个企业知识库的方案，能上传文档、做问答，还要方便管理。",
+      "ok": true,
+      "output": "请给出一份企业知识库方案，说明以下三部分的核心功能：\n\n1. 文档上传：文档如何上传，以及上传后如何被检索和使用；支持的文档类型、大小等限制尚未确定，请按常见情况给出建议并注明可调整。\n2. 问答：基于已上传的文档回答问题，答案需能表明依据来自哪份文档，并说明文档中没有的信息应如何处理。\n3. 管理：管理员如何方便地查看、检索、更新和删除文档。\n\n每部分需写明核心行为、主要边界和验收标准，便于据此评估方案是否满足需求。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 849,
+        "total_tokens": 3345,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 724
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 7155,
+      "systemChars": 3683,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "double11-campaign-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "帮我写一份双十一电商活动方案，要完整一点，能直接拿去讨论。",
+      "ok": true,
+      "output": "帮我写一份双十一电商活动方案，要完整到可以直接拿去开会讨论，而不只是列几个点子和方向。\n\n方案需要覆盖以下方面：活动目标与定位、目标人群、核心玩法，以及各阶段的活动节奏、优惠与价格机制、预算与成本安排、渠道与投放、页面和素材需求、客服与履约保障、风险与应急预案、分工与排期。每个模块要写到能看出具体做法和取舍，不能只停留在标题和口号层面。\n\n涉及原文没有给出的基础条件，包括平台、品类、预算规模、目标指标等，不要自行假定取值；如果方案的展开依赖其中某项，就把它列入待确认事项，并说明它会影响哪些决策。\n\n最后单列一份需要会议上决定的事项清单，列出可选方向，方便逐项讨论并决定。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2496,
+        "completion_tokens": 1207,
+        "total_tokens": 3703,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1040
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 192
+      },
+      "elapsedMs": 11607,
+      "systemChars": 3683,
+      "userChars": 125
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "new-hire-training-outline",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "给新员工做份入职培训大纲，要能直接拿去讲。",
+      "ok": true,
+      "output": "请为新员工编写一份入职培训大纲，要求这份大纲能直接用于现场讲授。\n\n- 按实际讲授顺序组织内容，每个模块写清讲授要点，并配上可以直接照着讲的讲解内容或提示，不能只列标题。\n- 内容覆盖新员工入职需要了解的主要方面，按通用入职培训考虑，如公司概况与组织、规章制度、岗位职责与工作流程、常用工具与协作方式、试用期与考核等。\n- 公司特有的制度、流程、产品等具体信息若未提供，不要自行编造；交付后无需再补写讲稿即可直接开讲。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2493,
+        "completion_tokens": 975,
+        "total_tokens": 3468,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 847
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 189
+      },
+      "elapsedMs": 8896,
+      "systemChars": 3683,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "incident-response-plan",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "线上突然老出故障，帮我整一份故障应急响应预案。",
+      "ok": true,
+      "output": "线上最近频繁出现故障，请整理一份故障应急响应预案。预案要覆盖故障的发现与上报、影响范围判断、处置与恢复、事后复盘等环节，写清各环节的推进顺序、负责角色，以及在什么情况下算恢复，让值班人员遇到线上故障时能够照此执行。\n\n其中，告警阈值、响应时限、升级条件等应按现网实际情况确定，不要编造具体数值；涉及回滚、配置变更或数据操作的内容，要写明执行前需先确认或备份。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2492,
+        "completion_tokens": 834,
+        "total_tokens": 3326,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 723
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 188
+      },
+      "elapsedMs": 6449,
+      "systemChars": 3683,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "python-zero-base-curriculum",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "我想做一个零基础学 Python 的课程，帮我设计一下课程体系。",
+      "ok": true,
+      "output": "我想做一门零基础学 Python 的课程，请帮我设计一套课程体系：\n\n- 面向完全没有编程经验的人，从环境搭建、基本语法讲起，不假设任何编程基础。\n- 给出整体阶段划分和每阶段学完能做什么，说明各阶段之间如何衔接、知识点之间有什么先后依赖，并确保后面的内容不依赖前面没讲过的知识。\n- 每个阶段要写清学习目标和核心知识点（具体到主题），并安排配套练习和阶段小项目，让学习者能边学边练。\n- 按通用的 Python 入门路线设计，不绑定某个特定方向；如有建议的总学时和学习节奏，也一并给出，这些内容可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2494,
+        "completion_tokens": 981,
+        "total_tokens": 3475,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 835
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 190
+      },
+      "elapsedMs": 9498,
+      "systemChars": 3683,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "new-product-launch-campaign",
+      "category": "高复杂度但输入简略",
+      "expectedForm": "ai_prompt",
+      "input": "新产品要上线了，帮我策划一次发布推广。",
+      "ok": true,
+      "output": "请为即将上线的新产品策划一次发布推广方案。方案要说明这次推广想达到什么效果、重点覆盖哪些人群、核心卖点怎么讲，并安排完整节奏：上线前怎么预热、上线当天有哪些发布动作、上线后如何持续推广，各阶段关键节点和先后顺序要清楚。方案还要列出拟采用的推广渠道，说明各渠道的内容形式、作用与大致投入侧重，能直接照着执行，并说明如何判断推广效果。方案能指导执行、节奏和重点清晰即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2489,
+        "completion_tokens": 810,
+        "total_tokens": 3299,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 701
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 185
+      },
+      "elapsedMs": 7430,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "crm-opportunity-followup",
+      "category": "一句话功能需求也允许充分展开",
+      "expectedForm": "ai_prompt",
+      "input": "给 CRM 加个商机跟进功能。",
+      "ok": true,
+      "output": "给 CRM 增加商机跟进功能。目标：使用者可以针对某条商机记录跟进情况，并在该商机下查看此前的跟进记录。\n\n核心行为：在商机下可以新增一条跟进记录，记录归属于对应的商机；查看该商机时能看到它的全部跟进记录，并按时间先后展示；不同商机的跟进记录互不混淆。跟进记录具体包含哪些内容、谁可以新增和查看、是否需要提醒等，未在本次说明中明确，因此请沿用 CRM 现有约定，或先向需求方确认，不要自行扩展成新的业务流程。\n\n完成标准：在某条商机下新增的跟进记录，再次打开该商机时可见，归属正确，按时间顺序展示；改动只覆盖该功能所需范围，不影响 CRM 已有功能。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2488,
+        "completion_tokens": 712,
+        "total_tokens": 3200,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 545
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 184
+      },
+      "elapsedMs": 7143,
+      "systemChars": 3683,
+      "userChars": 111
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "feynman-quantum-entanglement",
+      "category": "短而清楚也允许增强",
+      "expectedForm": "ai_prompt",
+      "input": "用费曼的方式解释量子纠缠，给高中生听。",
+      "ok": true,
+      "output": "用费曼的方式向高中生解释量子纠缠：让没有量子力学基础的高中生听完后，能用自己的话说清量子纠缠是什么，以及它最反直觉的地方在哪里。讲解使用日常语言和贴近生活的类比，不堆砌专业术语；如果必须提到某个术语，先用通俗的话说明，再继续讲。默认写成一段连贯、可以直接照着念的讲解（形式和篇幅可调整）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2490,
+        "completion_tokens": 519,
+        "total_tokens": 3009,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 436
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 186
+      },
+      "elapsedMs": 5127,
+      "systemChars": 3683,
+      "userChars": 115
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "simple-message-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：收到，材料我明天上午发你。",
+      "ok": true,
+      "output": "收到，材料我明天上午发给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 103,
+        "total_tokens": 2594,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 93
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 862,
+      "systemChars": 3683,
+      "userChars": 116
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "simple-edit-control",
+      "category": "简单任务不过度膨胀",
+      "expectedForm": "ai_prompt",
+      "input": "把按钮文案“提交”改成“保存并提交”。",
+      "ok": true,
+      "output": "把按钮文案从“提交”改为“保存并提交”。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2491,
+        "completion_tokens": 169,
+        "total_tokens": 2660,
+        "prompt_tokens_details": {
+          "cached_tokens": 2304
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 155
+        },
+        "prompt_cache_hit_tokens": 2304,
+        "prompt_cache_miss_tokens": 187
+      },
+      "elapsedMs": 1554,
+      "systemChars": 3683,
+      "userChars": 115
+    }
+  ]
+}

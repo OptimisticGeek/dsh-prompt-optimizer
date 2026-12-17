@@ -13,7 +13,7 @@ test('smart preview equals the Host builder output and shows each clean scene se
   assert.equal(preview.total, preview.text.length)
   assert.equal(preview.scenes, preview.total - preview.base)
   assert.equal(preview.sceneCount, 6)
-  assert.deepEqual({ base: preview.base, scenes: preview.scenes, total: preview.total }, { base: 1447, scenes: 1843, total: 3290 })
+  assert.deepEqual({ base: preview.base, scenes: preview.scenes, total: preview.total }, { base: 2050, scenes: 2150, total: 4200 })
   assert.equal(preview.text.includes('\n> '), false, 'scene policies are no longer blockquoted')
   for (const group of getBuiltinPromptGroups()) {
     assert.equal(preview.text.split(`### ${group.label}`).length - 1, 1, `scene heading appears once: ${group.label}`)
@@ -42,14 +42,14 @@ test('readable prompt view keeps the full wording and exposes headings, grouped 
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
-  assert.deepEqual(topHeadings, ['先读懂，再决定怎么改', '把模糊需求改成可执行任务', '只补必要的', '成品与篇幅', '尺度示例（只学幅度，不照搬）', '场景规则'])
+  assert.deepEqual(topHeadings, ['先读懂，再决定怎么改', '把模糊需求改成可执行任务', '只补必要的', '成品质量与篇幅', '尺度示例（只学幅度，不照搬）', '场景规则'])
   assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 3).length, 6)
   assert.equal(blocks.filter(block => block.type === 'list' && block.ordered).length, 0, 'the base now states one comprehension flow instead of nested intensity tiers')
-  assert.deepEqual(blocks.filter(block => block.type === 'list' && !block.ordered).map(block => block.items.length), [3, 3, 4, 4, 2, 2, 2, 2, 2, 2])
+  assert.deepEqual(blocks.filter(block => block.type === 'list' && !block.ordered).map(block => block.items.length), [3, 3, 4, 5, 4, 2, 2, 2, 2, 2, 2])
   assert.equal(blocks.filter(block => block.type === 'quote').length, 0, 'built-in scene policies no longer render as quotes')
   assert.equal(blocks.filter(block => block.type === 'paragraph' && (block.text === '触发条件：' || block.text === '侧重点：')).length, 12)
   const plainWords = JSON.stringify(blocks)
-  for (const phrase of ['不要按字数、语气或像不像聊天决定改不改', '不能只顺字面当成无需优化', '请确认是否需要……；如需要，请完成……', '要求实际完成的动作（更新、补上、修改等）不能降格成只给方案、建议或说明', '不能新增原文没有的决定', '新功能、新行为、新规则、数字阈值、权限、数据范围', '只取最能决定结果的一到三项', '对同事平等协作，对领导先说结论或诉求', '侧重点：']) {
+  for (const phrase of ['不要按字数、语气或像不像聊天决定改不改', '不能只顺字面当成无需优化', '请确认是否需要……；如需要，请完成……', '要求实际完成的动作（更新、补上、修改等）不能降格成只给方案、建议或说明', '篇幅由任务真正需要的信息决定，不向原文字数看齐，也不设固定字数范围', '不要为显得克制把复杂需求压成干瘪提纲，也不要为显得完整给简单任务加戏', '按任务范围和信息缺口决定展开程度', '改动小，或目标单一、范围明确的请求，只做必要润色，不附送完整方案、额外规则或验收矩阵', '宽泛复杂，或原话只点名一种成品（如方案、大纲、体系、课程、预案、策划、报告）却未给内容框架时', '不能只重复“结构清晰、内容完整”等空话', '先求到位，再求凝练', '让结构服务于内容', '每项补充都要服务原文目标', '从使用对象与场景、核心行为、关键规则与边界、交付内容与验收中，写出真正影响结果的方面', '对同事平等协作，对领导先说结论或诉求', '侧重点：']) {
     assert.ok(plainWords.includes(phrase), `readable view keeps wording: ${phrase}`)
   }
   assert.equal(preview.text.includes('## 先读懂，再决定怎么改'), true, 'raw preview text is untouched')

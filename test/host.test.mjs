@@ -205,7 +205,7 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(payload.ok, true)
   assert.equal(seen.length, 1)
   assert.equal(seen[0].provider, 'default-provider')
-  assert.equal(seen[0].system.startsWith('我的自定义基础规则\n\n## 场景规则\n\n### 代码开发\n\n侧重点：\n\n把功能需求说具体'), true)
+  assert.equal(seen[0].system.startsWith('我的自定义基础规则\n\n## 场景规则\n\n### 代码开发\n\n侧重点：\n\n把开发任务说具体'), true)
   assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the built-in title is emitted once, not repeated from legacy prompt text')
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
   assert.equal(seen[0].system.includes('### 需求拆解'), false)
