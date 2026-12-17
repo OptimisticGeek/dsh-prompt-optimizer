@@ -86,12 +86,12 @@ export function readConfigValue(ref, fallback) {
 // It is never applied to ordinary rewritten text.
 const EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为空|缺失|未提供)|(?:未|没有)(?:看到|收到|提供|检测到|识别到).{0,12}待优化(?:正文|原文)|请(?:先)?(?:粘贴|提供|输入|补充|发送).{0,12}(?:待优化(?:正文|原文)|需要改写的原文))/u
 
-export const OPTIMIZATION_REASONING_EFFORT = 'high'
+export const OPTIMIZATION_REASONING_EFFORT = 'low'
 
 /**
  * Select an adapter-supported effort through the public model-info API.
- * Prompt optimization explicitly uses high reasoning when available. Models without
- * reasoning metadata omit the option entirely.
+ * Prompt optimization explicitly uses low reasoning when available to keep the
+ * single rewrite call fast. Models without reasoning metadata omit the option entirely.
  */
 export async function selectReasoningEffort({ llm, route, signal } = {}) {
   if (!llm || typeof llm.resolveModelInfo !== 'function' || !route || typeof route.provider !== 'string' || typeof route.model !== 'string') return undefined
@@ -176,9 +176,18 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   return textPartials.join('')
 }
 
+/** Remove blank lines, normalize line endings and keep non-blank lines' leading indentation. */
+export function compressBlankLines(value) {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter(line => line.trim() !== '')
+    .join('\n')
+}
+
 /**
  * Optimize in one model call: append the fixed "## 待优化原文" section with the original, stream the
- * model's rewritten plain-text prompt, trim only outer whitespace, and return it directly.
+ * model's rewritten plain-text prompt, trim outer whitespace and remove blank lines.
  * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
  * The only output check rejects a model meta-complaint that it received no input.
  */
@@ -188,7 +197,7 @@ export async function runOptimization({ llm, route, systemPrompt, smartPrompt, t
     llm, route, systemPrompt, signal, maxTokens, reasoningEffort: effort,
     messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }],
   })
-  const optimizedText = String(raw ?? '').trim()
+  const optimizedText = compressBlankLines(String(raw ?? '').trim())
   if (optimizedText === '') throw publicError('EMPTY_OPTIMIZED')
   // A model may occasionally answer with a meta complaint instead of rewriting.
   // Such a reply is an error, not a finished prompt: never refill it into the draft.

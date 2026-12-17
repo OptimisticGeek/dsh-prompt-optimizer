@@ -82,7 +82,7 @@ async function complete({ system, user, maxTokens = 4096 }) {
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
           max_tokens: maxTokens,
           temperature: 0,
-          reasoning_effort: 'high',
+          reasoning_effort: 'low',
           stream: false,
         }),
         signal: AbortSignal.timeout(timeoutMs),
@@ -139,7 +139,7 @@ const results = await mapLimit(tasks, concurrency, ({ variant, record }) => opti
 const report = {
   round,
   generatedAt: new Date().toISOString(),
-  generator: { provider: 'DeepSeek official API', model, parameters: { max_tokens: 4096, temperature: 0, reasoning_effort: 'high' }, mode: mode === 'smart' ? 'smart: all scenes in one call' : 'explicit scene per case', concurrency },
+  generator: { provider: 'DeepSeek official API', model, parameters: { max_tokens: 4096, temperature: 0, reasoning_effort: 'low' }, mode: mode === 'smart' ? 'smart: all scenes in one call' : 'explicit scene per case', concurrency },
   promptSnapshots: Object.fromEntries([...profiles].map(([k, p]) => [k, p.snapshot])),
   cases: selectedCases.map(({ id, sceneId, expectedForm, workBuddy }) => ({ id, sceneId, expectedForm, workBuddy: workBuddy === true })),
   results,

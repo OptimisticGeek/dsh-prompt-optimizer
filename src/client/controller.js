@@ -169,7 +169,7 @@ export class PromptOptimizerController {
     this.setState(sessionId, { status: 'loading', mode, original })
     let response
     try {
-      response = await this.api({ sessionId, text: original, groupId: group.id }, op.abort.signal)
+      response = await this.api({ sessionId, text: original, groupId: group.id, mode }, op.abort.signal)
     } catch (error) {
       if (this.ops.get(sessionId) !== op) return
       this.ops.delete(sessionId)

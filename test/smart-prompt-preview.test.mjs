@@ -12,7 +12,7 @@ test('smart preview equals the Host builder output plus the code-forced ## 待�
   assert.equal(preview.base, DEFAULT_SMART_PROMPT.replace('{{scenes}}', '').length)
   assert.equal(preview.total, preview.text.length)
   assert.equal(preview.scenes, preview.total - preview.base)
-  assert.equal(preview.sceneCount, 6)
+  assert.equal(preview.sceneCount, 1)
   assert.equal(preview.text.includes('\n> '), false, 'scene policies are no longer blockquoted')
   assert.equal((preview.text.match(/^## 支持场景$/gm) || []).length, 1, 'one ## 支持场景 section wraps every scene')
   assert.equal(preview.text.endsWith('\n\n## 待优化原文\n\n{{input}}'), true, 'preview exposes the code-forced input suffix, not one stored in smart_default.md')
@@ -49,12 +49,12 @@ test('readable prompt view keeps the full wording and exposes the 支持场景 h
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
   assert.deepEqual(topHeadings, ['先判断类型', '缺口检查', '补充的写法', '展开档位', '改写规则', '红线', '结构', '交付闸门', '场景选择与融合', '支持场景', '待优化原文'])
-  assert.deepEqual(blocks.filter(block => block.type === 'heading' && block.level === 3).map(block => block.text), ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通'], 'every scene name is a ### heading under 支持场景')
+  assert.deepEqual(blocks.filter(block => block.type === 'heading' && block.level === 3).map(block => block.text), ['代码开发'], 'every scene name is a ### heading under 支持场景')
   assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 4).length, 0, 'built-in scene bodies carry no nested headings')
   assert.equal(blocks.filter(block => block.type === 'quote').length, 0, 'built-in scene policies no longer render as quotes')
-  assert.equal(blocks.filter(block => block.type === 'paragraph' && (block.text === '触发条件：' || block.text === '侧重点：')).length, 12)
+  assert.equal(blocks.filter(block => block.type === 'paragraph' && (block.text === '触发条件：' || block.text === '侧重点：')).length, 2)
   const plainWords = JSON.stringify(blocks)
-  for (const phrase of ['逐项判断原文是否已给出：动作、对象、交付物、约束、完成标准', '未给出的必须补，不因原文没写就跳过', '能由原文直接推出的，写成明确要求', '不能推出但影响执行的，写成需确认的问题或可调整方向', '在下方支持场景中按场景名称匹配', '“待优化原文”是唯一需要改写的材料', '只输出改写后的成品正文，不加说明', '确定主场景与叠加策略后，按选定场景的策略项补齐缺口，再完成改写', '交付物字段', '侧重点：', '{{input}}']) {
+  for (const phrase of ['逐项判断原文是否已给出：动作、对象、交付物、约束、完成标准', '未给出的必须补，不因原文没写就跳过', '能由原文直接推出的，写成明确要求', '不能推出但影响执行的，写成需确认的问题或可调整方向', '在下方支持场景中按场景名称匹配', '“待优化原文”是唯一需要改写的材料', '只输出改写后的成品正文，不加说明', '确定主场景与叠加策略后，按选定场景的策略项补齐缺口，再完成改写', '验证字段', '侧重点：', '{{input}}']) {
     assert.ok(plainWords.includes(phrase), `readable view keeps wording: ${phrase}`)
   }
   assert.equal(preview.text.includes('## 支持场景'), true, 'raw preview text is untouched')

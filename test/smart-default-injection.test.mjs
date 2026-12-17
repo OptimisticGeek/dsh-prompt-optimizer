@@ -54,7 +54,7 @@ test('legacy custom prompts cannot override or duplicate the code-owned suffix; 
     '自定义规则 {{scenes}}\n\n## 待优化原文\n\n旧包装二：{{input}}',
   ]) {
     const system = buildOptimizationSystemPrompt({ smartPrompt: legacy, groups })
-    assert.ok(system.startsWith('自定义规则 ### 需求拆解'), 'custom rules and scenes stay intact')
+    assert.ok(system.startsWith('自定义规则 ### 代码开发'), 'custom rules and scenes stay intact')
     assert.equal(system.includes('## 待优化') || system.includes('{{input}}') || system.includes('旧包装'), false)
     assert.equal(buildOptimizationUserPrompt(draft, { smartPrompt: legacy }), '## 待优化原文\n\n' + draft)
   }

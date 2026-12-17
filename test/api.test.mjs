@@ -12,7 +12,9 @@ test('requestOptimization posts the draft and returns only the rewritten text an
   assert.deepEqual(result, { optimizedText: '请修复图片粘贴后的上传失败问题。', group: { id: 'dev', label: '代码开发' } })
   assert.equal(calls[0].url, '/api/dsh-prompt-optimizer/optimize')
   assert.equal(calls[0].options.method, 'POST')
-  assert.deepEqual(JSON.parse(calls[0].options.body), { sessionId: 's1', text: '图片上传失败', groupId: 'smart' })
+  assert.deepEqual(JSON.parse(calls[0].options.body), { sessionId: 's1', text: '图片上传失败', groupId: 'smart', mode: 'manual' })
+  await requestOptimization({ sessionId: 's1', text: '图片上传失败', groupId: 'smart', mode: 'auto' }, undefined, fetchImpl)
+  assert.deepEqual(JSON.parse(calls[1].options.body), { sessionId: 's1', text: '图片上传失败', groupId: 'smart', mode: 'auto' })
 })
 
 test('requestOptimization tolerates a missing scene and never returns extra Host fields', async () => {
