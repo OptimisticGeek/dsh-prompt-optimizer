@@ -9,6 +9,7 @@ import {
   OptimizerError, publicError, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'
 import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
+import { appendOptimizationLog } from './optimization-log.js'
 
 export const name = PLUGIN_ID
 export const inject = ['llm']
@@ -36,6 +37,14 @@ function json(data, status = 200) {
 function errorResponse(error) {
   const failure = error instanceof OptimizerError ? error : publicError(error?.code, error)
   return json({ ok: false, error: { code: failure.code, message: failure.message } }, failure.status)
+}
+
+function writeOptimizationLog(ctx, record) {
+  try {
+    appendOptimizationLog(record)
+  } catch (error) {
+    ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to write optimization log`)
+  }
 }
 
 /** Read the accepted smart prompt at request time so unsaved drafts never leak into calls. */
@@ -69,6 +78,7 @@ export function currentOptimizationProfile(config, requestedGroupId) {
  * touches the draft: the browser owns refill, undo, and original-text retention.
  */
 export async function handleOptimizeRequest(ctx, config, request) {
+  const startedAt = Date.now()
   let body
   try {
     body = await request.json()
@@ -77,6 +87,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
   }
   const text = body?.text
   const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined
+  const mode = body?.mode === 'auto' ? 'auto' : 'manual'
   if (typeof text !== 'string' || text.trim() === '') return errorResponse(publicError('EMPTY_INPUT'))
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError('INPUT_TOO_LONG'))
   const controller = new AbortController()
@@ -96,14 +107,47 @@ export async function handleOptimizeRequest(ctx, config, request) {
     const { optimizedText } = await runOptimization({
       llm, route, text, signal: controller.signal, smartPrompt, systemPrompt,
     })
+    writeOptimizationLog(ctx, {
+      timestamp: new Date(startedAt).toISOString(),
+      level: 'info',
+      mode,
+      durationMs: Date.now() - startedAt,
+      success: true,
+      sessionId,
+      groupId: group.id,
+      before: text,
+      after: optimizedText,
+    })
     return json({ ok: true, optimizedText, group: { id: group.id, label: group.label } })
   } catch (error) {
     if (clientSignal?.aborted) {
+      writeOptimizationLog(ctx, {
+        timestamp: new Date(startedAt).toISOString(),
+        level: 'warn',
+        mode,
+        durationMs: Date.now() - startedAt,
+        success: false,
+        errorCode: 'CLIENT_ABORTED',
+        sessionId,
+        before: text,
+        after: null,
+      })
       return json({ ok: false, error: { code: 'CLIENT_ABORTED', message: '请求已取消。' } }, 499)
     }
     const failure = error instanceof OptimizerError
       ? error
       : publicError(controller.signal.aborted ? 'TIMEOUT' : error?.code, error)
+    writeOptimizationLog(ctx, {
+      timestamp: new Date(startedAt).toISOString(),
+      level: 'error',
+      mode,
+      durationMs: Date.now() - startedAt,
+      success: false,
+      errorCode: failure.code,
+      sessionId,
+      before: text,
+      after: null,
+    })
     ctx?.logger?.warn?.(`${PLUGIN_ID}: optimization failed (${failure.code})`)
     return errorResponse(failure)
   } finally {

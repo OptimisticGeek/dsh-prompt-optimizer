@@ -11,7 +11,7 @@ class FakeForm {
     this.listeners = new Set()
     this.snapshot = {
       status: 'ready', writable, revision: 1, base: {}, user: {},
-      value: { systemPrompt: '规则', optimizeBeforeSend: false, selectedGroupId: 'req', ...value },
+      value: { systemPrompt: '规则', optimizeBeforeSend: false, selectedGroupId: 'dev', ...value },
     }
   }
   subscribe(listener) { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
@@ -105,7 +105,7 @@ test('manual optimization shows loading, refills the draft on success, and undo 
   const pending = c.optimize('s1', { mode: 'manual', text: '帮我写周报' })
   assert.deepEqual(c.getSessionState('s1'), { status: 'loading', mode: 'manual', original: '帮我写周报' })
   assert.equal(shell.state.getSnapshot().draft, '帮我写周报')
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写周报', groupId: 'req' })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写周报', groupId: 'dev', mode: 'manual' })
   c.src.api.calls[0].succeed('请帮我写一份结构清晰的本周工作周报。')
   await pending
   assert.equal(c.getSessionState('s1').status, 'success')
@@ -189,7 +189,7 @@ test('automatic mode optimizes on send, refills, and submits the optimized draft
   shell.submit('queue', 'enter')
   assert.equal(shell.calls.length, 0, 'the raw draft must not be sent before optimization completes')
   assert.equal(c.src.api.calls.length, 1)
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '写一个发布计划', groupId: 'req' })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '写一个发布计划', groupId: 'dev', mode: 'auto' })
   assert.deepEqual(c.getSessionState('s1'), { status: 'loading', mode: 'auto', original: '写一个发布计划' })
   shell.submit('queue', 'enter')
   assert.equal(c.src.api.calls.length, 1, 'a second send while loading must not start another request')
@@ -198,7 +198,7 @@ test('automatic mode optimizes on send, refills, and submits the optimized draft
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(c.getSessionState('s1').changed, true)
-  assert.equal(c.getSessionState('s1').groupId, 'req')
+  assert.equal(c.getSessionState('s1').groupId, 'dev')
   assert.equal(shell.state.getSnapshot().draft, '请制定一个包含目标、时间表和责任人的软件发布计划。')
   assert.equal(shell.calls.length, 1, 'the intercepted send resumes automatically with the optimized text')
   assert.equal(shell.calls[0].draft, '请制定一个包含目标、时间表和责任人的软件发布计划。')
@@ -263,7 +263,7 @@ test('自动优化 on still leaves manual icon optimization refill-only; after u
   const shell = c.shellForTest('s1')
   shell.setDraft('原始文本')
   const pending = c.optimize('s1', { mode: 'manual', text: '原始文本' })
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '原始文本', groupId: 'req' })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '原始文本', groupId: 'dev', mode: 'manual' })
   c.src.api.calls[0].succeed('优化后的文本')
   await pending
   assert.equal(c.getSessionState('s1').status, 'success')
@@ -274,7 +274,7 @@ test('自动优化 on still leaves manual icon optimization refill-only; after u
   shell.submit('queue', 'enter')
   assert.equal(shell.calls.length, 0, 'with 自动优化 on, sending after undo must wait for a fresh optimization')
   assert.equal(c.src.api.calls.length, 2)
-  assert.deepEqual(c.src.api.calls[1].request, { sessionId: 's1', text: '原始文本', groupId: 'req' })
+  assert.deepEqual(c.src.api.calls[1].request, { sessionId: 's1', text: '原始文本', groupId: 'dev', mode: 'auto' })
   assert.equal(c.getSessionState('s1').status, 'loading')
   c.src.api.calls[1].succeed('重新优化后的文本')
   await tick()
@@ -299,7 +299,7 @@ test('manual optimization with 自动优化 on only refills; sending an edited r
   assert.equal(shell.calls.length, 0, 'an edited draft is optimizable even when the previous result came from the manual icon')
   assert.equal(c.src.api.calls.length, 2)
   assert.deepEqual(c.src.api.calls[1].request, {
-    sessionId: 's1', text: '优化后的文本，再加一句我的修改', groupId: 'req',
+    sessionId: 's1', text: '优化后的文本，再加一句我的修改', groupId: 'dev', mode: 'auto',
   })
   assert.equal(c.getSessionState('s1').status, 'loading')
   c.src.api.calls[1].succeed('请把优化后的文本再补一句我的修改，保持原意。')
@@ -458,12 +458,12 @@ test('manual optimization routes to the group selected through setGroup and retu
   assert.equal(await c.setGroup('dev'), true)
   assert.deepEqual(c.src.form.setCalls.at(-1), ['selectedGroupId', 'dev'])
   const pending = c.optimize('s1', { mode: 'manual', text: '帮我写接口文档' })
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写接口文档', groupId: 'dev' })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写接口文档', groupId: 'dev', mode: 'manual' })
   c.src.api.calls[0].succeed({ optimizedText: '请为登录接口编写文档，说明请求、响应与错误码。', group: { id: 'dev', label: '代码开发' } })
   await pending
   assert.equal(shell.state.getSnapshot().draft, '请为登录接口编写文档，说明请求、响应与错误码。')
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').changed, true)
+  assert.equal(c.getSessionState('s1').changed, true)
   assert.equal(c.getSessionState('s1').groupId, 'dev')
   assert.equal(shell.calls.length, 0, 'manual optimization never auto-sends')
 })
@@ -481,7 +481,7 @@ test('automatic optimization routes by the saved group and auto-sends with the g
   c.src.api.calls[0].succeed({ optimizedText: '请将会议讨论整理为纪要，列出结论、负责人和截止时间，不编造未提及的信息。', group: { id: 'qa', label: '软件测试' } })
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
-  assert.equal(c.getSessionState('s1').groupId, 'qa')
+  assert.equal(c.getSessionState('s1').groupId, 'qa')
   assert.equal(shell.calls.length, 1)
   assert.equal(shell.calls[0].draft, '请将会议讨论整理为纪要，列出结论、负责人和截止时间，不编造未提及的信息。')
 })
@@ -586,7 +586,7 @@ test('switching to a different scene unlocks manual optimization of the same dra
   c.src.api.calls[1].succeed({ optimizedText: '请按软件测试的方法补充本周质量检查要点。', group: { id: 'qa', label: '软件测试' } })
   await second
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').groupId, 'qa')
+  assert.equal(c.getSessionState('s1').groupId, 'qa')
   assert.equal(shell.state.getSnapshot().draft, '请按软件测试的方法补充本周质量检查要点。')
 })
 
@@ -674,34 +674,34 @@ test('a new draft after an auto-sent result is auto-optimized instead of being s
 test('smart selection is default, sends one smart instruction request, and reports the selected smart mode', async (t) => {
   const unset = makeHarness(t, { config: { selectedGroupId: undefined } })
   assert.equal(unset.selectedGroupId, 'smart')
-  const c = makeHarness(t, { config: { selectedGroupId: 'req' } })
+  const c = makeHarness(t, { config: { selectedGroupId: 'dev' } })
   const shell = c.shellForTest('s1')
   assert.equal(await c.setGroup('smart'), true)
   assert.deepEqual(c.src.form.setCalls.at(-1), ['selectedGroupId', 'smart'])
   assert.equal(c.selectedGroupId, 'smart')
   shell.setDraft('帮我写一个客户管理功能的需求文档')
   const pending = c.optimize('s1', { mode: 'manual', text: '帮我写一个客户管理功能的需求文档' })
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'smart' })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'smart', mode: 'manual' })
   c.src.api.calls[0].succeed({ optimizedText: '请帮我梳理客户管理功能的产品需求，包含目标用户、核心流程、范围边界和验收标准。', group: { id: 'smart', label: '智能优化' } })
   await pending
   assert.equal(c.src.api.calls.length, 1)
   assert.equal(c.getSessionState('s1').status, 'success')
-  assert.equal(c.getSessionState('s1').groupId, 'smart')
+  assert.equal(c.getSessionState('s1').groupId, 'smart')
   assert.equal(shell.state.getSnapshot().draft, '请帮我梳理客户管理功能的产品需求，包含目标用户、核心流程、范围边界和验收标准。')
 })
 
 test('choosing a concrete group after smart mode sends exactly that group and auto-sends with 自动优化 on', async (t) => {
   const c = makeHarness(t, { auto: true, config: { selectedGroupId: 'smart' } })
   const shell = c.shellForTest('s1')
-  assert.equal(await c.setGroup('req'), true)
-  assert.deepEqual(c.src.form.setCalls.at(-1), ['selectedGroupId', 'req'])
+  assert.equal(await c.setGroup('dev'), true)
+  assert.deepEqual(c.src.form.setCalls.at(-1), ['selectedGroupId', 'dev'])
   shell.setDraft('帮我写一个客户管理功能的需求文档')
   shell.submit('queue', 'enter')
   assert.equal(c.src.api.calls.length, 1)
-  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'req' })
-  c.src.api.calls[0].succeed({ optimizedText: '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。', group: { id: 'req', label: '需求拆解' } })
+  assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'dev', mode: 'auto' })
+  c.src.api.calls[0].succeed({ optimizedText: '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。', group: { id: 'dev', label: '代码开发' } })
   await tick()
-  assert.equal(c.getSessionState('s1').status, 'auto-sent')
+  assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(shell.calls.length, 1)
   assert.equal(shell.calls[0].draft, '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。')
 })

@@ -26,7 +26,7 @@ export const INPUT_SECTION_HEADING = '## 待优化原文'
 export const INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + '\n\n{{input}}'
 
 /** Built-in scene order/codes. All display metadata and prompt text come from each ${id}_default.md file. */
-export const BUILTIN_SCENE_IDS = Object.freeze(['req', 'ui-ue', 'dev', 'qa', 'ops', 'comm'])
+export const BUILTIN_SCENE_IDS = Object.freeze(['dev'])
 
 const TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu
 // Previous versions allowed either heading inside the editable smart prompt. They are now recognized only to strip legacy saved custom prompts.
@@ -113,13 +113,13 @@ const SCENE_FRONT_MATTER_KEYS = Object.freeze(['id', 'label', 'description'])
 /**
  * Parse one self-contained scene Markdown file:
  *   ---
- *   id: req
- *   label: 需求拆解
+ *   id: dev
+ *   label: 代码开发
  *   description: 界面摘要
  *   triggers:
  *     - 一行触发条件
  *   ---
- *   ## 需求拆解
+ *   ## 代码开发
  *   ...scene prompt...
  * The front matter is a deliberately small YAML subset: plain or quoted
  * single-line scalars for id/label/description and a block list for triggers.

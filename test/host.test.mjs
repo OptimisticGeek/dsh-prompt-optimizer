@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { Config, apply, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest } from '../index.js'
 import { OPTIMIZATION_REASONING_EFFORT, publicError, publicMessageForCode, runOptimization, selectReasoningEffort } from '../src/host/optimizer.js'
+import { LOG_DIRECTORY_ENV, logFilePathFor, resolveLogDirectory } from '../src/host/optimization-log.js'
+
+process.env[LOG_DIRECTORY_ENV] = mkdtempSync(path.join(tmpdir(), 'dsh-po-logs-'))
 import {
   DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
   getBuiltinPromptGroups, parsePromptGroups, serializePromptGroups,
@@ -34,7 +40,7 @@ function harness(chunks, { sessionId = 's1', resolveReasoning = false } = {}) {
 function plainConfig(overrides = {}) {
   const values = {
     systemPrompt: '', optimizeBeforeSend: false,
-    selectedGroupId: 'req', groupsJson: '', ...overrides,
+    selectedGroupId: 'dev', groupsJson: '', ...overrides,
   }
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { get: () => value }]))
 }
@@ -48,7 +54,7 @@ test('Config exposes only the smart prompt, the auto-optimize switch, the scene 
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
   assert.deepEqual(Object.keys(Config.dict).sort(), ['groupsJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
-  assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), ['需求拆解', 'UI/UE设计', '代码开发', '软件测试', '运维保障', '同事与领导沟通'])
+  assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), ['代码开发'])
 })
 
 test('one model call receives the rules and scenes, forcibly appends the original under 待优化原文 even for a legacy custom prompt, and returns the rewritten text', async () => {
@@ -67,14 +73,23 @@ test('one model call receives the rules and scenes, forcibly appends the origina
   assert.equal('tools' in seen[0], false)
 })
 
-test('runOptimization returns model text with only outer whitespace trimmed and makes no correction call', async () => {
+test('runOptimization trims outer whitespace, removes blank lines and makes no correction call', async () => {
   const raw = '  # 优化后的提示词\n\n**核心要求**：说明结果。\n\n'
   const seen = []
   const llm = { stream(options) { seen.push(options); return chunkStream(textTurn(raw)) } }
   const result = await runOptimization({ llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '客户说："先看看"，帮我回复' })
   assert.equal(seen.length, 1)
-  assert.equal(result.optimizedText, raw.trim())
+  assert.equal(result.optimizedText, '# 优化后的提示词\n**核心要求**：说明结果。')
   assert.deepEqual(Object.keys(result), ['optimizedText'])
+})
+
+test('runOptimization removes blank lines from model output while keeping indentation', async () => {
+  const raw = '第一行\r\n\r\n\r\n\r\n第二行\n\n   \n  - 子项\n\n\n第三行\n\n\n'
+  const seen = []
+  const llm = { stream(options) { seen.push(options); return chunkStream(textTurn(raw)) } }
+  const result = await runOptimization({ llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' })
+  assert.equal(result.optimizedText, '第一行\n第二行\n  - 子项\n第三行')
+  assert.equal(seen.length, 1, 'blank-line removal never adds a correction call')
 })
 
 test('runOptimization collects visible text only and accepts block-end text', async () => {
@@ -85,7 +100,7 @@ test('runOptimization collects visible text only and accepts block-end text', as
   ]
   const { ctx, seen } = harness(chunks)
   const result = await runOptimization({ llm: ctx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' })
-  assert.equal(result.optimizedText, '# 标题\n\n- **重点**：内容')
+  assert.equal(result.optimizedText, '# 标题\n- **重点**：内容')
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('原文'))
 })
 
@@ -130,20 +145,22 @@ test('runOptimization stops when the signal is already aborted or the stream thr
   await assert.rejects(() => runOptimization({ llm: throwing, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' }), (error) => error.code === 'OPTIMIZE_FAILED')
 })
 
-test('optimization selects high reasoning when supported and omits it for models without metadata', async () => {
-  assert.equal(OPTIMIZATION_REASONING_EFFORT, 'high')
+test('optimization selects low reasoning when supported and omits it for models without metadata', async () => {
+  assert.equal(OPTIMIZATION_REASONING_EFFORT, 'low')
   const seen = []
   const llm = {
     async resolveModelInfo(provider, model) { return { provider, id: model, name: model, reasoning: { defaultEffort: 'off', efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] } } },
     stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) },
   }
   const route = { provider: 'p', model: 'm' }
-  assert.equal(await selectReasoningEffort({ llm, route }), 'high')
+  assert.equal(await selectReasoningEffort({ llm, route }), 'low')
   await runOptimization({ llm, route, systemPrompt: '规则', text: '原文' })
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].reasoningEffort, 'high')
+  assert.equal(seen[0].reasoningEffort, 'low')
   const lowOnly = { async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } } } }
   assert.equal(await selectReasoningEffort({ llm: lowOnly, route }), 'low')
+  const noLow = { async resolveModelInfo() { return { reasoning: { defaultEffort: 'medium', efforts: [{ id: 'off' }, { id: 'medium' }, { id: 'high' }] } } } }
+  assert.equal(await selectReasoningEffort({ llm: noLow, route }), 'medium', 'falls back to default effort when low is unavailable')
   assert.equal(await selectReasoningEffort({ llm: { stream() {} }, route }), undefined)
   const failing = { async resolveModelInfo() { throw new Error('no metadata') }, stream() {} }
   assert.equal(await selectReasoningEffort({ llm: failing, route }), undefined)
@@ -165,11 +182,11 @@ test('handleOptimizeRequest with the saved smart scene sends one request with al
 
 test('smart overrides a saved concrete scene and still uses one call', async () => {
   const { ctx, seen } = harness(textTurn('优化结果'), { resolveReasoning: true })
-  const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: 'ops' }), bodyRequest({ sessionId: 's1', text: '帮我分析销量', groupId: 'smart' }))
+  const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: 'dev' }), bodyRequest({ sessionId: 's1', text: '帮我分析销量', groupId: 'smart' }))
   const payload = await response.json()
   assert.equal(payload.ok, true)
   assert.equal(seen.length, 1)
-  assert.equal(seen[0].reasoningEffort, 'high')
+  assert.equal(seen[0].reasoningEffort, 'low')
   assert.deepEqual(payload.group, { id: 'smart', label: '智能场景' })
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n帮我分析销量')
 })
@@ -198,13 +215,12 @@ test('an unknown concrete id falls back to the first available scene and labels 
   const { ctx, seen } = harness(textTurn('优化结果'))
   const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'missing-group' }))
   const payload = await response.json()
-  assert.deepEqual(payload.group, { id: 'req', label: '需求拆解' })
+  assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
   assert.equal(seen.length, 1)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n原文')
   assert.equal((seen[0].system.match(/^### /gm) || []).length, 1)
-  assert.equal(seen[0].system.split('### 需求拆解').length - 1, 1)
-  assert.ok(seen[0].system.includes('### 需求拆解\n\n触发条件：\n'))
-  assert.equal(seen[0].system.includes('### 代码开发'), false)
+  assert.equal(seen[0].system.split('### 代码开发').length - 1, 1)
+  assert.ok(seen[0].system.includes('### 代码开发\n\n触发条件：\n'))
 })
 
 test('handleOptimizeRequest falls back to the default model and uses the saved custom smart prompt verbatim', async () => {
@@ -218,7 +234,7 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(seen[0].system.startsWith('我的自定义智能规则\n\n## 场景选择与融合'), true)
   assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the scene file declares its own title once under 支持场景')
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system.includes('### 需求拆解'), false)
+  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 要新增、修改、重构或评审代码'), true)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n写一份接口说明')
 })
 
@@ -276,10 +292,7 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   assert.equal(customSmart.smartPrompt, '我的通用规则')
   const requestedSmart = currentOptimizationProfile(plainConfig({ selectedGroupId: 'dev' }), SMART_GROUP_ID)
   assert.equal(requestedSmart.smart, true)
-  const concrete = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID }), 'ui-ue')
-  assert.equal(concrete.smart, false); assert.equal(concrete.group.id, 'ui-ue')
-  assert.ok(concrete.systemPrompt.length < smart.systemPrompt.length)
-  assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 6, 'each scene name is a ### heading under 支持场景')
+  assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 1, 'the single built-in scene is a ### heading under 支持场景')
   assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 10, 'eight shared headings + 场景选择与融合 + 支持场景')
   assert.equal((smart.systemPrompt.match(/^## 支持场景$/gm) || []).length, 1, 'smart nests every scene under one ## 支持场景 section')
   assert.equal(smart.systemPrompt.includes('\n> '), false, 'scene rules are plain policy paragraphs, not quotes')
@@ -291,14 +304,55 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
     assert.equal(smart.systemPrompt.split('\n### ' + group.label + '\n').length - 1, 1, `scene ### heading appears once for ${group.label}`)
     assert.equal(smart.systemPrompt.split('\n' + heading + '\n').length - 1, 0, `no second ## title for ${group.label}`)
   }
+  // With two custom scenes, smart injects both while a concrete choice injects only that scene.
+  const customGroups = [
+    { id: 'dev', label: '代码开发', description: '开发', prompt: '开发规则：写清目标、约束与验收。' },
+    { id: 'qa', label: '软件测试', description: '测试', prompt: '测试规则：写清依据、用例与验收。' },
+  ]
+  const customGroupsJson = serializePromptGroups(customGroups)
+  const smartCustom = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID, groupsJson: customGroupsJson }), undefined)
+  const concrete = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID, groupsJson: customGroupsJson }), 'dev')
+  assert.equal(concrete.smart, false); assert.equal(concrete.group.id, 'dev')
+  assert.ok(concrete.systemPrompt.length < smartCustom.systemPrompt.length)
+  assert.equal((smartCustom.systemPrompt.match(/^### /gm) || []).length, 2)
   assert.equal((concrete.systemPrompt.match(/^### /gm) || []).length, 1)
-  assert.equal(concrete.systemPrompt.split('### UI/UE设计').length - 1, 1)
+  assert.equal(concrete.systemPrompt.split('### 代码开发').length - 1, 1)
   assert.equal(concrete.systemPrompt.includes('## 支持场景'), true)
-  assert.ok(concrete.systemPrompt.includes('### UI/UE设计\n\n触发条件：\n'))
-  assert.equal(concrete.systemPrompt.includes('### 代码开发'), false)
+  assert.ok(concrete.systemPrompt.includes('### 代码开发\n\n触发条件：\n'))
+  assert.equal(concrete.systemPrompt.includes('### 软件测试'), false)
   assert.equal(smart.systemPrompt.includes('禁止条件'), false)
   // The saved catalogue is used when it differs from the built-in one.
-  const custom = currentOptimizationProfile(plainConfig({ groupsJson: DEFAULT_PROMPT_GROUPS_JSON, selectedGroupId: 'qa' }), undefined)
+  const custom = currentOptimizationProfile(plainConfig({ groupsJson: DEFAULT_PROMPT_GROUPS_JSON, selectedGroupId: 'dev' }), undefined)
   assert.equal(custom.smart, false)
-  assert.equal(custom.group.id, 'qa')
+  assert.equal(custom.group.id, 'dev')
+})
+
+test('optimization logs every run with timestamp, duration, mode, before and after under the fixed directory', async () => {
+  const logFile = logFilePathFor(new Date())
+  rmSync(logFile, { force: true })
+  const auto = harness(textTurn('自动优化后的结果'))
+  const autoResponse = await handleOptimizeRequest(auto.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '自动优化原文', mode: 'auto' }))
+  assert.equal(autoResponse.status, 200)
+  const manual = harness(textTurn('手动优化后的结果'))
+  const manualResponse = await handleOptimizeRequest(manual.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '手动优化原文' }))
+  assert.equal(manualResponse.status, 200)
+  const failing = harness([{ type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT' } } }])
+  const failedResponse = await handleOptimizeRequest(failing.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '失败原文', mode: 'manual' }))
+  assert.equal(failedResponse.status, 502)
+
+  assert.ok(resolveLogDirectory().startsWith(tmpdir()), 'test log directory comes from the override')
+  assert.equal(path.dirname(logFile), resolveLogDirectory(), 'log file stays under the fixed directory')
+  assert.match(path.basename(logFile), /^\d{4}-\d{2}-\d{2}\.log$/)
+  const records = readFileSync(logFile, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(records.length, 3)
+  for (const record of records) {
+    assert.equal(typeof record.timestamp, 'string')
+    assert.equal(Number.isNaN(Date.parse(record.timestamp)), false, 'timestamp is a valid ISO time')
+    assert.equal(typeof record.durationMs, 'number')
+    assert.ok(record.durationMs >= 0)
+    assert.ok(['auto', 'manual'].includes(record.mode))
+  }
+  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after }, { level: 'info', mode: 'auto', success: true, before: '自动优化原文', after: '自动优化后的结果' })
+  assert.deepEqual({ level: records[1].level, mode: records[1].mode, success: records[1].success, before: records[1].before, after: records[1].after }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果' })
+  assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, errorCode: records[2].errorCode }, { level: 'error', mode: 'manual', success: false, before: '失败原文', after: null, errorCode: 'OPTIMIZE_FAILED' })
 })

@@ -70,7 +70,7 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(fresh.groupsJson.get(), '', 'an empty catalogue follows the built-in default')
   assert.equal(fresh.optimizeBeforeSend.get(), false)
   assert.equal(fresh.selectedGroupId.get(), SMART_GROUP_ID)
-  assert.equal(getBuiltinPromptGroups().length, 6)
+  assert.equal(getBuiltinPromptGroups().length, 1)
 })
 
 test('Config itself never rewrites saved values; only read-time helpers migrate', () => {

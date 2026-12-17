@@ -11,17 +11,18 @@ export class PromptOptimizerClientError extends Error {
 }
 
 /** Call the Host optimizer. Never mutates the draft; resolves to cleaned optimized text. */
-export async function requestOptimization({ sessionId, text, groupId }, signal, fetchImpl) {
+export async function requestOptimization({ sessionId, text, groupId, mode }, signal, fetchImpl) {
   const fetchFn = fetchImpl ?? globalThis.fetch
   if (typeof fetchFn !== 'function') {
     throw new PromptOptimizerClientError('NETWORK', '无法发起请求，原文未改动。')
   }
+  const runMode = mode === 'auto' ? 'auto' : 'manual'
   let response
   try {
     response = await fetchFn(`${API_PREFIX}/optimize`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-dsh-prompt-optimizer-client': '1' },
-      body: JSON.stringify({ sessionId, text, groupId }),
+      body: JSON.stringify({ sessionId, text, groupId, mode: runMode }),
       signal,
     })
   } catch (error) {

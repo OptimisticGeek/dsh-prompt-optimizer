@@ -80,7 +80,7 @@ async function complete({ system, user }) {
     try {
       const response = await fetch(apiBase + '/chat/completions', {
         method: 'POST', headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: 4096, temperature: 0, reasoning_effort: 'high', stream: false }),
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: 4096, temperature: 0, reasoning_effort: 'low', stream: false }),
         signal: AbortSignal.timeout(timeoutMs),
       })
       const payload = await response.json().catch(() => null)
@@ -119,7 +119,7 @@ async function worker() { while (cursor < tasks.length) { const i = cursor++; re
 await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker()))
 const report = {
   round, generatedAt: new Date().toISOString(), suite: path.relative(root, casesPath).replaceAll('\\', '/'), baselineRef,
-  generator: { provider: 'DeepSeek official API', model, parameters: { max_tokens: 4096, temperature: 0, reasoning_effort: 'high' }, mode: 'smart', repeats, concurrency },
+  generator: { provider: 'DeepSeek official API', model, parameters: { max_tokens: 4096, temperature: 0, reasoning_effort: 'low' }, mode: 'smart', repeats, concurrency },
   review: 'Raw outputs only. Judge each against the suite mustDo/mustNot criteria; output length is descriptive, not a semantic score.',
   promptSnapshots: snapshots, cases: cases.map(c => ({ id: c.id, category: c.category, input: c.input, expectedForm: c.expectedForm, mustDo: c.mustDo, mustNot: c.mustNot })), results,
 }

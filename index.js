@@ -466,17 +466,17 @@ Schema.prototype.volatile = function volatile() {
 };
 var resolvers = {};
 var checkedVolatile = Symbol("checked-volatile-schema");
-function validateVolatileSchema(schema, path2 = [], blocked = false, seen = /* @__PURE__ */ new Map()) {
+function validateVolatileSchema(schema, path3 = [], blocked = false, seen = /* @__PURE__ */ new Map()) {
   const states = seen.get(schema) ?? /* @__PURE__ */ new Set();
   if (states.has(blocked)) return;
   states.add(blocked);
   seen.set(schema, states);
-  if (schema.meta?.volatile && blocked) throw new ValidationError("volatile fields require a fixed object path without an enclosing volatile field", { path: path2 });
+  if (schema.meta?.volatile && blocked) throw new ValidationError("volatile fields require a fixed object path without an enclosing volatile field", { path: path3 });
   const nested = blocked || !!schema.meta?.volatile;
-  if (schema.dict) for (const [key, child] of Object.entries(schema.dict)) validateVolatileSchema(child, [...path2, key], nested, seen);
-  if (schema.sKey) validateVolatileSchema(schema.sKey, [...path2, "<key>"], true, seen);
-  if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path2, "*"], true, seen);
-  if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path2, String(index)], true, seen);
+  if (schema.dict) for (const [key, child] of Object.entries(schema.dict)) validateVolatileSchema(child, [...path3, key], nested, seen);
+  if (schema.sKey) validateVolatileSchema(schema.sKey, [...path3, "<key>"], true, seen);
+  if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path3, "*"], true, seen);
+  if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path3, String(index)], true, seen);
 }
 Schema.extend = function extend(type, resolve2) {
   resolvers[type] = resolve2;
@@ -889,7 +889,7 @@ var MAX_GROUP_PROMPT_CHARS = 8e3;
 var SMART_PROMPT_FILENAME = "smart_default.md";
 var INPUT_SECTION_HEADING = "## 待优化原文";
 var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n{{input}}";
-var BUILTIN_SCENE_IDS = Object.freeze(["req", "ui-ue", "dev", "qa", "ops", "comm"]);
+var BUILTIN_SCENE_IDS = Object.freeze(["dev"]);
 var TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu;
 var LEGACY_INJECTION_HEADING_LINE = /^##[ \t]+待优化(?:正文|原文)[ \t]*$/u;
 function normalizePromptAsset(raw) {
@@ -1301,7 +1301,7 @@ function readConfigValue(ref, fallback) {
   return ref === void 0 ? fallback : ref;
 }
 var EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为空|缺失|未提供)|(?:未|没有)(?:看到|收到|提供|检测到|识别到).{0,12}待优化(?:正文|原文)|请(?:先)?(?:粘贴|提供|输入|补充|发送).{0,12}(?:待优化(?:正文|原文)|需要改写的原文))/u;
-var OPTIMIZATION_REASONING_EFFORT = "high";
+var OPTIMIZATION_REASONING_EFFORT = "low";
 async function selectReasoningEffort({ llm, route, signal } = {}) {
   if (!llm || typeof llm.resolveModelInfo !== "function" || !route || typeof route.provider !== "string" || typeof route.model !== "string") return void 0;
   let info;
@@ -1380,6 +1380,9 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (textPartials.length === 0) throw publicError("EMPTY_RESPONSE");
   return textPartials.join("");
 }
+function compressBlankLines(value) {
+  return String(value ?? "").replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim() !== "").join("\n");
+}
 async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort }) {
   const effort = reasoningEffort === void 0 ? await selectReasoningEffort({ llm, route, signal }) : reasoningEffort;
   const raw = await streamModelText({
@@ -1391,7 +1394,7 @@ async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, si
     reasoningEffort: effort,
     messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }]
   });
-  const optimizedText = String(raw ?? "").trim();
+  const optimizedText = compressBlankLines(String(raw ?? "").trim());
   if (optimizedText === "") throw publicError("EMPTY_OPTIMIZED");
   if (EMPTY_INPUT_META_REPLY.test(optimizedText)) throw publicError("MODEL_MISSING_INPUT");
   return { optimizedText };
@@ -1435,6 +1438,37 @@ function migrateLegacyGroupsJson(raw) {
   return LEGACY_GROUPS_JSON_HASHES.includes(fingerprint(normalized)) ? "" : raw;
 }
 
+// src/host/optimization-log.js
+import { appendFileSync, existsSync as existsSync2, mkdirSync } from "node:fs";
+import path2 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+var LOG_LEVELS = Object.freeze(["debug", "info", "warn", "error"]);
+var LOG_DIRECTORY_ENV = "DSH_PROMPT_OPTIMIZER_LOG_DIR";
+function resolvePluginRoot() {
+  const here = path2.dirname(fileURLToPath2(import.meta.url));
+  const candidates = [here, path2.join(here, "..", "..")];
+  return candidates.find((directory) => existsSync2(path2.join(directory, "prompt", "smart_default.md"))) ?? candidates[candidates.length - 1];
+}
+function resolveLogDirectory() {
+  const override = typeof process.env[LOG_DIRECTORY_ENV] === "string" ? process.env[LOG_DIRECTORY_ENV].trim() : "";
+  return override === "" ? path2.join(resolvePluginRoot(), "logs") : path2.resolve(override);
+}
+function pad(value) {
+  return String(value).padStart(2, "0");
+}
+function logFilenameFor(date2) {
+  return `${date2.getFullYear()}-${pad(date2.getMonth() + 1)}-${pad(date2.getDate())}.log`;
+}
+function logFilePathFor(date2 = /* @__PURE__ */ new Date()) {
+  return path2.join(resolveLogDirectory(), logFilenameFor(date2));
+}
+function appendOptimizationLog(record) {
+  const file = logFilePathFor(new Date(record.timestamp ?? Date.now()));
+  mkdirSync(path2.dirname(file), { recursive: true });
+  appendFileSync(file, JSON.stringify(record) + "\n", "utf8");
+  return file;
+}
+
 // src/host/index.js
 var name = PLUGIN_ID;
 var inject = ["llm"];
@@ -1454,6 +1488,13 @@ function json(data, status = 200) {
 function errorResponse(error) {
   const failure = error instanceof OptimizerError ? error : publicError(error?.code, error);
   return json({ ok: false, error: { code: failure.code, message: failure.message } }, failure.status);
+}
+function writeOptimizationLog(ctx, record) {
+  try {
+    appendOptimizationLog(record);
+  } catch (error) {
+    ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to write optimization log`);
+  }
 }
 function currentSystemPrompt(config) {
   const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, "")));
@@ -1480,6 +1521,7 @@ function currentOptimizationProfile(config, requestedGroupId) {
   };
 }
 async function handleOptimizeRequest(ctx, config, request) {
+  const startedAt = Date.now();
   let body;
   try {
     body = await request.json();
@@ -1488,6 +1530,7 @@ async function handleOptimizeRequest(ctx, config, request) {
   }
   const text = body?.text;
   const sessionId = typeof body?.sessionId === "string" ? body.sessionId : void 0;
+  const mode = body?.mode === "auto" ? "auto" : "manual";
   if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
   const controller = new AbortController();
@@ -1514,12 +1557,45 @@ async function handleOptimizeRequest(ctx, config, request) {
       smartPrompt,
       systemPrompt
     });
+    writeOptimizationLog(ctx, {
+      timestamp: new Date(startedAt).toISOString(),
+      level: "info",
+      mode,
+      durationMs: Date.now() - startedAt,
+      success: true,
+      sessionId,
+      groupId: group.id,
+      before: text,
+      after: optimizedText
+    });
     return json({ ok: true, optimizedText, group: { id: group.id, label: group.label } });
   } catch (error) {
     if (clientSignal?.aborted) {
+      writeOptimizationLog(ctx, {
+        timestamp: new Date(startedAt).toISOString(),
+        level: "warn",
+        mode,
+        durationMs: Date.now() - startedAt,
+        success: false,
+        errorCode: "CLIENT_ABORTED",
+        sessionId,
+        before: text,
+        after: null
+      });
       return json({ ok: false, error: { code: "CLIENT_ABORTED", message: "请求已取消。" } }, 499);
     }
     const failure = error instanceof OptimizerError ? error : publicError(controller.signal.aborted ? "TIMEOUT" : error?.code, error);
+    writeOptimizationLog(ctx, {
+      timestamp: new Date(startedAt).toISOString(),
+      level: "error",
+      mode,
+      durationMs: Date.now() - startedAt,
+      success: false,
+      errorCode: failure.code,
+      sessionId,
+      before: text,
+      after: null
+    });
     ctx?.logger?.warn?.(`${PLUGIN_ID}: optimization failed (${failure.code})`);
     return errorResponse(failure);
   } finally {
