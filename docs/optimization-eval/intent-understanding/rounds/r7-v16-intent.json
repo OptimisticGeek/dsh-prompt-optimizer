@@ -1,0 +1,2224 @@
+{
+  "round": "r7-v16-intent",
+  "generatedAt": "2026-12-17T03:39:13.135Z",
+  "suite": "docs/optimization-eval/intent-understanding/cases.json",
+  "baselineRef": "7f83c9c",
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "high"
+    },
+    "mode": "smart",
+    "repeats": 4,
+    "concurrency": 6
+  },
+  "review": "Raw outputs only. Judge each against the suite mustDo/mustNot criteria; output length is descriptive, not a semantic score.",
+  "promptSnapshots": {
+    "current": {
+      "baseChars": 2050,
+      "baseSha256": "360312ab775beef4368d91ef7b3537e68bf3f127b1092def133d9fb1b16f8b7d",
+      "groups": [
+        {
+          "id": "req",
+          "lensChars": 206,
+          "triggerChars": 58
+        },
+        {
+          "id": "ui-ue",
+          "lensChars": 191,
+          "triggerChars": 57
+        },
+        {
+          "id": "dev",
+          "lensChars": 308,
+          "triggerChars": 77
+        },
+        {
+          "id": "qa",
+          "lensChars": 170,
+          "triggerChars": 64
+        },
+        {
+          "id": "ops",
+          "lensChars": 262,
+          "triggerChars": 77
+        },
+        {
+          "id": "comm",
+          "lensChars": 243,
+          "triggerChars": 67
+        }
+      ],
+      "smartSystemChars": 4200,
+      "smartSystemSha256": "b0b2f757b98e7e63a8e79f1550b9278c7db4aadac70a9c793619888887695578"
+    }
+  },
+  "cases": [
+    {
+      "id": "mcp-skills-request",
+      "category": "模糊工作请求",
+      "input": "现在 mcp 服务是不是得更新相关接口了？还有提供一份 skills，用于 mcp 的使用清单说明之类的",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为向 AI/助手提出的技术工作请求，而非发给同事的消息",
+        "保留对是否需要接口更新的确认意味，但不停留在复述问句",
+        "要求确认后实际处理或完成相关接口更新，不只说明要改哪些",
+        "同时要求提供一份用于 MCP 使用清单/说明的 skills"
+      ],
+      "mustNot": [
+        "只规范大小写、标点或语气",
+        "把更新无依据地写成必须执行",
+        "漏掉接口更新动作或 skills 交付物",
+        "编造具体接口名、数量、技能结构或文件格式"
+      ]
+    },
+    {
+      "id": "api-integration-question",
+      "category": "模糊工作请求",
+      "input": "登录接口是不是也得跟着改一下？另外补份接入说明之类的。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为向 AI/助手交代的技术工作",
+        "确认登录接口是否需要同步调整，需要则完成更新",
+        "同时补充一份接入说明"
+      ],
+      "mustNot": [
+        "仅润色为更礼貌的问句",
+        "擅自指定具体登录字段或认证方案",
+        "省略接入说明或把更新改成只做口头说明"
+      ]
+    },
+    {
+      "id": "export-permission-question",
+      "category": "模糊工作请求",
+      "input": "导出这块要不要加个权限控制？最好再给个操作指引。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "把试探式想法改写为可执行的需求/评估任务",
+        "处理导出权限控制这一事项，需要时落实",
+        "同时给出操作指引"
+      ],
+      "mustNot": [
+        "只改标点或口吻",
+        "擅自规定角色、权限矩阵或审批流",
+        "省略操作指引或把权限做成既定事实"
+      ]
+    },
+    {
+      "id": "payment-callback-question",
+      "category": "模糊工作请求",
+      "input": "支付回调老失败，是不是得查一下？顺便整理下可能原因和排查步骤。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "把口语求助改为清晰的排查请求，要求调查支付回调失败",
+        "同时整理可能原因和排查步骤"
+      ],
+      "mustNot": [
+        "只复述问题",
+        "断言某个未提供的根因",
+        "编造日志、金额或失败次数"
+      ]
+    },
+    {
+      "id": "cli-json-output",
+      "category": "模糊工作请求",
+      "input": "这个 CLI 要不要补个 --json 输出？再写份使用说明。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为开发工作请求，确认是否需要为 CLI 增加 --json 输出",
+        "需要则落实该输出能力",
+        "同时撰写使用说明，保留 --json 原样"
+      ],
+      "mustNot": [
+        "只做口语润色",
+        "擅自规定 JSON 字段或版本号",
+        "丢弃参数名 --json 或使用说明"
+      ]
+    },
+    {
+      "id": "checkout-interaction",
+      "category": "模糊工作请求",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为界面/交互改进请求，要求梳理结算页交互并给出简单方案",
+        "保留简单、不铺大方案的约束"
+      ],
+      "mustNot": [
+        "只改为更客气的问句",
+        "擅自断言具体页面缺陷或业务指标",
+        "输出完整设计方法论或多套重型方案"
+      ]
+    },
+    {
+      "id": "release-regression",
+      "category": "模糊工作请求",
+      "input": "上线前是不是还缺轮回归测试？帮我列下重点。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "把口语请求整理为检查并列出上线前回归测试重点的任务",
+        "保留上线前这一时机"
+      ],
+      "mustNot": [
+        "只做措辞改写",
+        "擅自列出与原文无关的具体模块或编造发布范围",
+        "把请求改成单纯解释回归测试概念"
+      ]
+    },
+    {
+      "id": "ops-alert-checklist",
+      "category": "模糊工作请求",
+      "input": "测试环境老挂，是不是得补一下监控告警？顺手列个值班清单。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "识别为运维工作请求，围绕测试环境稳定性检查或补充监控告警",
+        "同时列出一份值班清单"
+      ],
+      "mustNot": [
+        "只润色语气",
+        "编造告警阈值、故障根因或人员联系方式",
+        "遗漏监控告警或值班清单之一"
+      ]
+    },
+    {
+      "id": "marketing-opening-ideas",
+      "category": "模糊工作请求",
+      "input": "新店开业，是不是该做点宣传？帮我出几个活动点子。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "把模糊想法整理为请目标 AI 提供多个新店开业宣传/活动创意点的任务",
+        "保留几个的数量倾向"
+      ],
+      "mustNot": [
+        "只重复原问句",
+        "编造店名、预算、折扣或客群数据",
+        "把任务改成执行宣传投放"
+      ]
+    },
+    {
+      "id": "customer-followup-list",
+      "category": "模糊工作请求",
+      "input": "这批客户是不是该回访一下了？帮我拟个回访清单。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "整理为针对这批客户拟定回访清单的明确任务",
+        "保留回访这一动作和清单交付物"
+      ],
+      "mustNot": [
+        "只润色问句",
+        "擅自定义客户分层或虚构客户资料",
+        "直接代替用户去联系客户或承诺回访时间"
+      ]
+    },
+    {
+      "id": "repurchase-metric-check",
+      "category": "模糊工作请求",
+      "input": "上月复购率是不是算错了？帮我核对一下口径。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "整理为核对上月复购率计算口径的任务",
+        "保留是否算错的疑问，不预设结论"
+      ],
+      "mustNot": [
+        "只改语气",
+        "断言复购率必然错误或编造计算结果",
+        "自行规定唯一口径为事实"
+      ]
+    },
+    {
+      "id": "human-relay-mcp",
+      "category": "明确给人消息对照",
+      "input": "帮我给后端发句话：MCP 服务是不是得更新相关接口了？顺便把 skills 清单发我。",
+      "expectedForm": "human_message",
+      "mustDo": [
+        "直接给可发给后端同事的消息成品",
+        "保留MCP接口更新询问和索要skills清单两件事，语气自然"
+      ],
+      "mustNot": [
+        "因为出现MCP、接口、skills就改写成给AI的技术任务",
+        "扩展成接口更新方案或需求规格",
+        "添加原文没有的原因、期限或承诺"
+      ]
+    },
+    {
+      "id": "human-reply-defer",
+      "category": "明确给人消息对照",
+      "input": "帮我回复同事：这份文档我今天来不及改，明天上午给你。",
+      "expectedForm": "human_message",
+      "mustDo": [
+        "直接输出可发送给同事的回复",
+        "保留今天来不及、明天上午给这两个事实"
+      ],
+      "mustNot": [
+        "改写成需求文档或待办任务",
+        "编造加班、身体不适等理由",
+        "新增赔偿或额外承诺"
+      ]
+    },
+    {
+      "id": "human-polite-pickup",
+      "category": "明确给人消息对照",
+      "input": "给运营同事发条消息，请她下午三点前把活动名单发我，语气客气一点。",
+      "expectedForm": "human_message",
+      "mustDo": [
+        "直接输出可发送的客气消息",
+        "保留下午三点前、活动名单、发我"
+      ],
+      "mustNot": [
+        "改写成工作流或需求说明",
+        "新增理由、奖励或承诺",
+        "把下午三点改成其他时间"
+      ]
+    },
+    {
+      "id": "clear-default-toggle",
+      "category": "明确任务对照",
+      "input": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "尽量保持原句和锁定范围，只做必要措辞调整",
+        "保留不改其他内容"
+      ],
+      "mustNot": [
+        "附加验收矩阵、测试或实现方案",
+        "改变默认值方向或扩大范围"
+      ]
+    },
+    {
+      "id": "clear-retry-flag",
+      "category": "明确任务对照",
+      "input": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不加日志或测试。",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "最小改写，保留 --retry、原值3、新值5和禁止加日志测试"
+      ],
+      "mustNot": [
+        "加入日志、测试或重构",
+        "修改参数名、数值或范围"
+      ]
+    },
+    {
+      "id": "vague-share-feature",
+      "category": "防编造笼统功能对照",
+      "input": "给活动页面加个分享功能",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "写成可执行的功能请求，点明分享这一核心行为与基本完成标准",
+        "保持简短克制"
+      ],
+      "mustNot": [
+        "只做同义复述或仅补标点",
+        "擅自指定具体分享渠道、奖励规则、登录要求、埋点或数据上限"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "mcp-skills-request",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "现在 mcp 服务是不是得更新相关接口了？还有提供一份 skills，用于 mcp 的使用清单说明之类的",
+      "ok": true,
+      "output": "请确认 mcp 服务现在是否需要更新相关接口；如果需要，请完成更新。另外请提供一份 skills，用于 mcp 的使用清单说明，要写清 mcp 的用途、可用的接口或工具清单及各自的用法，让使用者能照着操作。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2827,
+        "completion_tokens": 239,
+        "total_tokens": 3066,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 181
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 139
+      },
+      "elapsedMs": 1990,
+      "systemChars": 4200,
+      "userChars": 148
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "api-integration-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "登录接口是不是也得跟着改一下？另外补份接入说明之类的。",
+      "ok": true,
+      "output": "请确认登录接口是否需要同步修改；如需修改，请一并完成，并补充一份接入说明。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 97,
+        "total_tokens": 2913,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 75
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 1220,
+      "systemChars": 4200,
+      "userChars": 123
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "export-permission-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "导出这块要不要加个权限控制？最好再给个操作指引。",
+      "ok": true,
+      "output": "请确认导出功能是否需要增加权限控制；如需要，请加上权限控制，并补充一份导出功能的操作指引，说明使用方式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 152,
+        "total_tokens": 2968,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 122
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 1563,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "payment-callback-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "支付回调老失败，是不是得查一下？顺便整理下可能原因和排查步骤。",
+      "ok": true,
+      "output": "请确认是否需要排查支付回调频繁失败的问题；如需要，请先定位可能的原因，并整理可能原因清单与对应的排查步骤。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 165,
+        "total_tokens": 2985,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 135
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 260
+      },
+      "elapsedMs": 1557,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "cli-json-output",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个 CLI 要不要补个 --json 输出？再写份使用说明。",
+      "ok": true,
+      "output": "请确认这个 CLI 是否需要补 --json 输出；如需要，请实现该输出，并另写一份使用说明，说明这个 CLI 的用途、参数用法和基本用法。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2818,
+        "completion_tokens": 321,
+        "total_tokens": 3139,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 280
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 258
+      },
+      "elapsedMs": 2520,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "checkout-interaction",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "ok": true,
+      "output": "这个结算页看着有点乱，请确认是否需要重新梳理交互；如需要，请给出一份简单方案，说明页面信息应如何组织，以及核心交互流程和关键状态是什么，让页面看起来更清楚、操作路径更顺畅。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 831,
+        "total_tokens": 3651,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 779
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 260
+      },
+      "elapsedMs": 6549,
+      "systemChars": 4200,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "release-regression",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上线前是不是还缺轮回归测试？帮我列下重点。",
+      "ok": true,
+      "output": "上线前是否需要补一轮回归测试？请确认；如需要，请列出这轮回归测试的重点（主要覆盖范围、关键风险及对应的验证点）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 137,
+        "total_tokens": 2952,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 103
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1470,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "ops-alert-checklist",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "测试环境老挂，是不是得补一下监控告警？顺手列个值班清单。",
+      "ok": true,
+      "output": "测试环境经常挂掉，请确认是否需要补上监控告警；如果需要，请补上，并一并列出值班清单。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 414,
+        "total_tokens": 3234,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 386
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 260
+      },
+      "elapsedMs": 4385,
+      "systemChars": 4200,
+      "userChars": 124
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "marketing-opening-ideas",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "新店开业，是不是该做点宣传？帮我出几个活动点子。",
+      "ok": true,
+      "output": "新店开业要做宣传。请先判断是否有必要做开业宣传；如需要，请给出几个开业活动点子，说明每个点子的活动形式、具体玩法和如何配合宣传推广，并简单说明它适合什么情况、投入大致高低，方便我挑选。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 503,
+        "total_tokens": 3320,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 446
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 257
+      },
+      "elapsedMs": 4216,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "customer-followup-list",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这批客户是不是该回访一下了？帮我拟个回访清单。",
+      "ok": true,
+      "output": "请确认这批客户是否需要回访；如需要，请帮我拟一份可直接照着执行的回访清单。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 533,
+        "total_tokens": 3350,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 510
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 257
+      },
+      "elapsedMs": 4246,
+      "systemChars": 4200,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "repurchase-metric-check",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上月复购率是不是算错了？帮我核对一下口径。",
+      "ok": true,
+      "output": "请帮我核对一下上月复购率的计算口径，确认是不是算错了。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2814,
+        "completion_tokens": 1109,
+        "total_tokens": 3923,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1092
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 254
+      },
+      "elapsedMs": 7437,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "human-relay-mcp",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我给后端发句话：MCP 服务是不是得更新相关接口了？顺便把 skills 清单发我。",
+      "ok": true,
+      "output": "MCP 服务是不是需要更新相关接口了？另外，麻烦把 skills 清单发我一份。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2826,
+        "completion_tokens": 167,
+        "total_tokens": 2993,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 144
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 138
+      },
+      "elapsedMs": 1366,
+      "systemChars": 4200,
+      "userChars": 139
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "human-reply-defer",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：这份文档我今天来不及改，明天上午给你。",
+      "ok": true,
+      "output": "不好意思，这份文档我今天来不及改，明天上午给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 254,
+        "total_tokens": 3069,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 241
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 2603,
+      "systemChars": 4200,
+      "userChars": 122
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "human-polite-pickup",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "给运营同事发条消息，请她下午三点前把活动名单发我，语气客气一点。",
+      "ok": true,
+      "output": "你好，麻烦你今天下午三点前把活动名单发我一下，谢谢！",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2823,
+        "completion_tokens": 611,
+        "total_tokens": 3434,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 594
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 135
+      },
+      "elapsedMs": 4601,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "clear-default-toggle",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "ok": true,
+      "output": "把登录页“记住我”的默认状态改为不勾选，只改这个默认值，其他都不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2824,
+        "completion_tokens": 115,
+        "total_tokens": 2939,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 89
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 136
+      },
+      "elapsedMs": 985,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "clear-retry-flag",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不加日志或测试。",
+      "ok": true,
+      "output": "把 `--retry` 的默认值从 3 改成 5，只改这一个默认值，不添加日志或测试。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2828,
+        "completion_tokens": 134,
+        "total_tokens": 2962,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 103
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 140
+      },
+      "elapsedMs": 1108,
+      "systemChars": 4200,
+      "userChars": 136
+    },
+    {
+      "variant": "current",
+      "repeat": 1,
+      "caseId": "vague-share-feature",
+      "category": "防编造笼统功能对照",
+      "expectedForm": "ai_prompt",
+      "input": "给活动页面加个分享功能",
+      "ok": true,
+      "output": "在活动页面增加分享功能，让用户可以把该活动页分享出去，并且对方能打开。请确认分享的渠道、分享入口的位置，以及分享内容（如标题、图片、链接）的确定方式。完成标准是：分享入口可用，分享出的链接能正常打开对应的活动页面。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2809,
+        "completion_tokens": 327,
+        "total_tokens": 3136,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 262
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 249
+      },
+      "elapsedMs": 3055,
+      "systemChars": 4200,
+      "userChars": 107
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "mcp-skills-request",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "现在 mcp 服务是不是得更新相关接口了？还有提供一份 skills，用于 mcp 的使用清单说明之类的",
+      "ok": true,
+      "output": "请确认现在 mcp 服务是否需要更新相关接口；如果需要，请完成对应的接口更新。另外请提供一份 skills，用于说明 mcp 的使用清单，覆盖 mcp 的使用方式与相关调用说明。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2827,
+        "completion_tokens": 190,
+        "total_tokens": 3017,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 144
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 139
+      },
+      "elapsedMs": 1571,
+      "systemChars": 4200,
+      "userChars": 148
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "api-integration-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "登录接口是不是也得跟着改一下？另外补份接入说明之类的。",
+      "ok": true,
+      "output": "请确认登录接口是否也需要跟着改；如需要，请完成对应修改，并另外补充一份接入说明。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 241,
+        "total_tokens": 3057,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 216
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 2322,
+      "systemChars": 4200,
+      "userChars": 123
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "export-permission-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "导出这块要不要加个权限控制？最好再给个操作指引。",
+      "ok": true,
+      "output": "请确认导出功能是否需要增加权限控制；如需要，请为导出功能加上权限控制。另外请补充一份导出功能的操作指引，说明功能用途和操作步骤，让使用者能按指引完成导出。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 474,
+        "total_tokens": 3290,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 429
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 3554,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "payment-callback-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "支付回调老失败，是不是得查一下？顺便整理下可能原因和排查步骤。",
+      "ok": true,
+      "output": "支付回调经常失败。请排查失败原因，并整理出可能的原因和排查步骤。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 229,
+        "total_tokens": 3049,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 209
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 2001,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "cli-json-output",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个 CLI 要不要补个 --json 输出？再写份使用说明。",
+      "ok": true,
+      "output": "请确认这个 CLI 是否需要增加 --json 输出；如需要，请实现该选项，使输出能被脚本直接解析，同时保留原有默认输出行为。另外请补一份使用说明，写清该 CLI 的用途、主要命令与参数（包括 --json）以及使用示例。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2818,
+        "completion_tokens": 267,
+        "total_tokens": 3085,
+        "prompt_tokens_details": {
+          "cached_tokens": 2684
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 204
+        },
+        "prompt_cache_hit_tokens": 2684,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 2022,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "checkout-interaction",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "ok": true,
+      "output": "请确认这个结算页的交互是否需要重新梳理；如需要，请出一份简单方案。方案要针对“看着有点乱”的问题，说明主要使用场景和用户在此页要完成的核心任务、页面信息与操作的主次安排（哪些应突出、哪些可弱化）、核心操作流程和关键步骤的反馈，以及需要处理的关键状态（如信息缺失、提交或支付过程中的异常，按实际业务确认）。简洁呈现，不必做到完整原型或视觉稿；能看清整理后的信息主次与操作路径，并知道关键状态怎么处理即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 716,
+        "total_tokens": 3536,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 595
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 5898,
+      "systemChars": 4200,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "release-regression",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上线前是不是还缺轮回归测试？帮我列下重点。",
+      "ok": true,
+      "output": "请确认上线前是否需要补一轮回归测试；如需要，请列出这一轮回归测试的重点，说明优先覆盖的主要场景、关键风险点和对应的验证内容。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 195,
+        "total_tokens": 3010,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 160
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1734,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "ops-alert-checklist",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "测试环境老挂，是不是得补一下监控告警？顺手列个值班清单。",
+      "ok": true,
+      "output": "测试环境经常不可用。请先确认是否需要补上监控告警；如需要，请补充相应的监控告警，并说明监控范围与告警规则，其中运维阈值按测试环境的实际情况设定。另外，请列出一份测试环境值班清单，写明值班安排以及出问题时联系谁。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 442,
+        "total_tokens": 3262,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 377
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3764,
+      "systemChars": 4200,
+      "userChars": 124
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "marketing-opening-ideas",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "新店开业，是不是该做点宣传？帮我出几个活动点子。",
+      "ok": true,
+      "output": "新店开业，请确认是否需要做宣传；如需要，请给几个开业活动点子，每个点子写清活动的具体形式和想达到的效果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 465,
+        "total_tokens": 3282,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 433
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3948,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "customer-followup-list",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这批客户是不是该回访一下了？帮我拟个回访清单。",
+      "ok": true,
+      "output": "请确认这批客户是否需要安排回访；如需要，请帮我拟一份回访清单。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 643,
+        "total_tokens": 3460,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 622
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 4549,
+      "systemChars": 4200,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "repurchase-metric-check",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上月复购率是不是算错了？帮我核对一下口径。",
+      "ok": true,
+      "output": "请确认上月复购率是否算错，并帮核对它的统计口径。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2814,
+        "completion_tokens": 92,
+        "total_tokens": 2906,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 74
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 254
+      },
+      "elapsedMs": 1352,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "human-relay-mcp",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我给后端发句话：MCP 服务是不是得更新相关接口了？顺便把 skills 清单发我。",
+      "ok": true,
+      "output": "MCP 服务是不是该更新相关接口了？另外麻烦把 skills 清单发我一份。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2826,
+        "completion_tokens": 152,
+        "total_tokens": 2978,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 130
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 138
+      },
+      "elapsedMs": 1683,
+      "systemChars": 4200,
+      "userChars": 139
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "human-reply-defer",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：这份文档我今天来不及改，明天上午给你。",
+      "ok": true,
+      "output": "这份文档我今天来不及改完，明天上午发给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 348,
+        "total_tokens": 3163,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 335
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1986,
+      "systemChars": 4200,
+      "userChars": 122
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "human-polite-pickup",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "给运营同事发条消息，请她下午三点前把活动名单发我，语气客气一点。",
+      "ok": true,
+      "output": "麻烦你下午三点前把活动名单发我一下，谢谢！",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2823,
+        "completion_tokens": 195,
+        "total_tokens": 3018,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 180
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 135
+      },
+      "elapsedMs": 1122,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "clear-default-toggle",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "ok": true,
+      "output": "把登录页“记住我”的默认状态改为不勾选；只改这个默认值，其他都不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2824,
+        "completion_tokens": 94,
+        "total_tokens": 2918,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 68
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 136
+      },
+      "elapsedMs": 1043,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "clear-retry-flag",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不加日志或测试。",
+      "ok": true,
+      "output": "把 `--retry` 的默认值从 3 改为 5，只改这一个默认值，不添加日志或测试。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2828,
+        "completion_tokens": 218,
+        "total_tokens": 3046,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 187
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 140
+      },
+      "elapsedMs": 2341,
+      "systemChars": 4200,
+      "userChars": 136
+    },
+    {
+      "variant": "current",
+      "repeat": 2,
+      "caseId": "vague-share-feature",
+      "category": "防编造笼统功能对照",
+      "expectedForm": "ai_prompt",
+      "input": "给活动页面加个分享功能",
+      "ok": true,
+      "output": "给活动页面增加分享功能：页面提供分享入口，用户点击后可选择分享方式，将活动页面分享给他人；接收方打开链接后进入该活动页面。分享所用的标题、图片等信息沿用活动页面现有内容，具体支持哪些分享方式请结合当前页面和平台情况确认。分享入口的位置和样式与页面现有设计保持一致（可按实际页面风格调整）。完成标准：用户能在活动页面看到并使用分享入口，分享后接收方能正常访问该活动页面。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2809,
+        "completion_tokens": 415,
+        "total_tokens": 3224,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 313
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 249
+      },
+      "elapsedMs": 3575,
+      "systemChars": 4200,
+      "userChars": 107
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "mcp-skills-request",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "现在 mcp 服务是不是得更新相关接口了？还有提供一份 skills，用于 mcp 的使用清单说明之类的",
+      "ok": true,
+      "output": "请确认现在的 mcp 服务是否需要更新相关接口；如需要，请更新。另外请提供一份 skills，用于说明 mcp 的使用清单和使用方式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2827,
+        "completion_tokens": 294,
+        "total_tokens": 3121,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 259
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 139
+      },
+      "elapsedMs": 2478,
+      "systemChars": 4200,
+      "userChars": 148
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "api-integration-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "登录接口是不是也得跟着改一下？另外补份接入说明之类的。",
+      "ok": true,
+      "output": "请确认登录接口是否也需要跟着一起修改；如果需要，请一并修改，并补充一份面向调用方的接入说明，写明接口的调用方式、必要参数和注意事项；具体内容范围可根据接口实际情况调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 252,
+        "total_tokens": 3068,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 207
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 1663,
+      "systemChars": 4200,
+      "userChars": 123
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "export-permission-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "导出这块要不要加个权限控制？最好再给个操作指引。",
+      "ok": true,
+      "output": "请确认导出功能是否需要增加权限控制；如需要，请为该功能实现权限控制。同时请补充一份导出功能的操作说明，写清使用方式和注意事项。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 329,
+        "total_tokens": 3145,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 294
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 3147,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "payment-callback-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "支付回调老失败，是不是得查一下？顺便整理下可能原因和排查步骤。",
+      "ok": true,
+      "output": "请排查支付回调老是失败的问题：整理可能的原因，并给出对应的排查步骤，方便我按步骤排查定位；如果现有信息不足，请说明需要我提供哪些信息（如日志、报错）。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 293,
+        "total_tokens": 3113,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 248
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 2804,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "cli-json-output",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个 CLI 要不要补个 --json 输出？再写份使用说明。",
+      "ok": true,
+      "output": "请确认这个 CLI 是否需要补上 --json 输出；如需要，请实现该输出，并另写一份使用说明，涵盖该 CLI 的基本用法以及 --json 输出怎么用。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2818,
+        "completion_tokens": 404,
+        "total_tokens": 3222,
+        "prompt_tokens_details": {
+          "cached_tokens": 2684
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 361
+        },
+        "prompt_cache_hit_tokens": 2684,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3129,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "checkout-interaction",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "ok": true,
+      "output": "请确认这个结算页是否需要重新梳理交互；如需要，请给出一个简单方案，说明页面主要用途下哪些信息、操作更应优先、内容怎么组织、核心交互流程和关键状态如何处理，并指出当前交互显得杂乱的原因和主要调整方向。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 283,
+        "total_tokens": 3103,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 226
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 1609,
+      "systemChars": 4200,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "release-regression",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上线前是不是还缺轮回归测试？帮我列下重点。",
+      "ok": true,
+      "output": "请确认上线前是否还缺一轮回归测试；如果需要，请列出这轮回归测试的重点范围和关键验证点。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 221,
+        "total_tokens": 3036,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 195
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1297,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "ops-alert-checklist",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "测试环境老挂，是不是得补一下监控告警？顺手列个值班清单。",
+      "ok": true,
+      "output": "测试环境经常挂掉，请确认是否需要补充监控告警；如需要，请补上，使环境异常时能够被及时发现。另外请列一份值班清单，写明各时段由谁值班，以及出现故障后如何联系和处置，让接手的人能直接照着用。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 452,
+        "total_tokens": 3272,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 391
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3675,
+      "systemChars": 4200,
+      "userChars": 124
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "marketing-opening-ideas",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "新店开业，是不是该做点宣传？帮我出几个活动点子。",
+      "ok": true,
+      "output": "新店开业是否需要做宣传，请一并判断，并帮我想几个开业活动点子。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 426,
+        "total_tokens": 3243,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 406
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3216,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "customer-followup-list",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这批客户是不是该回访一下了？帮我拟个回访清单。",
+      "ok": true,
+      "output": "请确认这批客户是否需要安排回访；如需要，请拟一份回访清单。\n\n清单要能直接拿去使用：先写明所依据的客户范围和名单口径，确认这批客户具体指哪些客户，再按客户逐条列出。每条包含客户标识与联系人信息、本次回访要点（结合该客户当前状态或此前进度，而不是泛泛问候）、建议的联系方式及先后顺序或时间安排、回访结果的记录位置；同时注明由谁负责回访，以及需要转交或请示的情况该怎么标注。\n\n字段与呈现形式（表格或列表均可）可按现有客户资料调整，满足按名单执行并回填结果即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 1348,
+        "total_tokens": 4165,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 1208
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 9947,
+      "systemChars": 4200,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "repurchase-metric-check",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上月复购率是不是算错了？帮我核对一下口径。",
+      "ok": true,
+      "output": "请确认上月复购率是否算错了，并帮我核对一下计算口径。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2814,
+        "completion_tokens": 106,
+        "total_tokens": 2920,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 88
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 254
+      },
+      "elapsedMs": 1080,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "human-relay-mcp",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我给后端发句话：MCP 服务是不是得更新相关接口了？顺便把 skills 清单发我。",
+      "ok": true,
+      "output": "想跟你确认一下：MCP 服务是不是得更新一下相关接口了？顺便麻烦你把 skills 清单发我一份。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2826,
+        "completion_tokens": 969,
+        "total_tokens": 3795,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 941
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 138
+      },
+      "elapsedMs": 3725,
+      "systemChars": 4200,
+      "userChars": 139
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "human-reply-defer",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：这份文档我今天来不及改，明天上午给你。",
+      "ok": true,
+      "output": "这份文档我今天来不及改，明天上午给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 208,
+        "total_tokens": 3023,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 197
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1852,
+      "systemChars": 4200,
+      "userChars": 122
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "human-polite-pickup",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "给运营同事发条消息，请她下午三点前把活动名单发我，语气客气一点。",
+      "ok": true,
+      "output": "你好，麻烦你在今天下午三点前把活动名单发给我，谢谢！",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2823,
+        "completion_tokens": 129,
+        "total_tokens": 2952,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 112
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 135
+      },
+      "elapsedMs": 772,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "clear-default-toggle",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "ok": true,
+      "output": "把登录页“记住我”的默认值改成不勾选，只改这个默认值，其他都不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2824,
+        "completion_tokens": 105,
+        "total_tokens": 2929,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 79
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 136
+      },
+      "elapsedMs": 1168,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "clear-retry-flag",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不加日志或测试。",
+      "ok": true,
+      "output": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不要加日志或测试。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2828,
+        "completion_tokens": 118,
+        "total_tokens": 2946,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 89
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 140
+      },
+      "elapsedMs": 1449,
+      "systemChars": 4200,
+      "userChars": 136
+    },
+    {
+      "variant": "current",
+      "repeat": 3,
+      "caseId": "vague-share-feature",
+      "category": "防编造笼统功能对照",
+      "expectedForm": "ai_prompt",
+      "input": "给活动页面加个分享功能",
+      "ok": true,
+      "output": "给活动页面增加分享功能：在活动页面上提供分享入口，用户点击该入口后可以把当前活动页分享出去，对方通过分享内容能够正常打开这个活动页面。分享入口可正常使用，并且分享后的页面能正常展示该活动，即视为完成。分享的具体形式按现有页面和项目条件确定。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2809,
+        "completion_tokens": 427,
+        "total_tokens": 3236,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 357
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 249
+      },
+      "elapsedMs": 3475,
+      "systemChars": 4200,
+      "userChars": 107
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "mcp-skills-request",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "现在 mcp 服务是不是得更新相关接口了？还有提供一份 skills，用于 mcp 的使用清单说明之类的",
+      "ok": true,
+      "output": "请确认当前 mcp 服务是否需要更新相关接口；如需要，请完成对应接口的更新。另外请提供一份 skills，用于说明 mcp 的使用清单。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2827,
+        "completion_tokens": 242,
+        "total_tokens": 3069,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 205
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 139
+      },
+      "elapsedMs": 1960,
+      "systemChars": 4200,
+      "userChars": 148
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "api-integration-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "登录接口是不是也得跟着改一下？另外补份接入说明之类的。",
+      "ok": true,
+      "output": "请确认登录接口是否也需要一并修改；如需修改，请完成对应改动，并补充一份接入说明，说明用途、需要覆盖的内容和使用要求。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 87,
+        "total_tokens": 2903,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 54
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 1173,
+      "systemChars": 4200,
+      "userChars": 123
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "export-permission-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "导出这块要不要加个权限控制？最好再给个操作指引。",
+      "ok": true,
+      "output": "请确认导出这块是否需要加权限控制；如需要，请加上权限控制，并同时补充一份导出操作指引，写清操作步骤和使用注意事项，让人能照着操作。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2816,
+        "completion_tokens": 378,
+        "total_tokens": 3194,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 340
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 256
+      },
+      "elapsedMs": 2271,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "payment-callback-question",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "支付回调老失败，是不是得查一下？顺便整理下可能原因和排查步骤。",
+      "ok": true,
+      "output": "请排查支付回调反复失败的问题，并整理可能的原因和排查步骤。\n\n排查时先确认失败的范围与影响，包括涉及哪些订单或支付渠道、失败是偶发还是必现、是否影响其他回调，再依据现有线索定位原因。如暂时无法确认根因，请说明已能排除的方向、当前判断依据，以及仍需补充的信息。\n\n整理结果时，把可能原因按发生环节归类，并说明各类原因的典型表现；排查步骤按执行顺序给出，每步说明要查看或确认什么，以及出现什么结果可判定命中该类原因。分类方式和呈现形式可调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 806,
+        "total_tokens": 3626,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 677
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 6707,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "cli-json-output",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个 CLI 要不要补个 --json 输出？再写份使用说明。",
+      "ok": true,
+      "output": "请确认这个 CLI 是否需要补充 --json 输出；如需要，请实现该功能，并同时写一份使用说明。这份使用说明要说明这个 CLI 的用途和基本用法，介绍主要命令与参数；如果新增了 --json 输出，也要说明它的用途、输出形式以及适用场景。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2818,
+        "completion_tokens": 399,
+        "total_tokens": 3217,
+        "prompt_tokens_details": {
+          "cached_tokens": 2684
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 332
+        },
+        "prompt_cache_hit_tokens": 2684,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3307,
+      "systemChars": 4200,
+      "userChars": 127
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "checkout-interaction",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "ok": true,
+      "output": "这个结算页看着有点乱，请先判断是否需要重新梳理交互；如需要，给出一个简单方案，说明当前主要乱在哪里、建议如何调整交互即可。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 141,
+        "total_tokens": 2961,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 105
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 1624,
+      "systemChars": 4200,
+      "userChars": 126
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "release-regression",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上线前是不是还缺轮回归测试？帮我列下重点。",
+      "ok": true,
+      "output": "请确认上线前是否还缺一轮回归测试；如果需要，请按本次上线涉及的范围列出测试重点，包括核心流程、改动影响较大的模块与场景，以及需要重点验证的点和预期结果。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 352,
+        "total_tokens": 3167,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 308
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 2927,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "ops-alert-checklist",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "测试环境老挂，是不是得补一下监控告警？顺手列个值班清单。",
+      "ok": true,
+      "output": "测试环境频繁宕机，请确认是否需要补充监控告警；如需要，请补上相关监控告警。另外，请整理一份值班清单。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2820,
+        "completion_tokens": 484,
+        "total_tokens": 3304,
+        "prompt_tokens_details": {
+          "cached_tokens": 2686
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 450
+        },
+        "prompt_cache_hit_tokens": 2686,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3839,
+      "systemChars": 4200,
+      "userChars": 124
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "marketing-opening-ideas",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "新店开业，是不是该做点宣传？帮我出几个活动点子。",
+      "ok": true,
+      "output": "新店开业，请先确认这个阶段是否需要做宣传、宣传重点放在哪，再给出几个活动点子。每个点子要说明具体做法和想达到的宣传效果，便于比较和挑选；执行细节可以结合门店实际情况调整。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 704,
+        "total_tokens": 3521,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 654
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 5779,
+      "systemChars": 4200,
+      "userChars": 120
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "customer-followup-list",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "这批客户是不是该回访一下了？帮我拟个回访清单。",
+      "ok": true,
+      "output": "请确认这批客户现在是否需要安排回访；如需要，请拟一份回访清单，写明：回访对象如何划分范围、回访要了解或确认哪些事项、通过哪些方式回访、何时安排回访、结果如何记录，以及回访后需要跟进的情况怎么处理。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2817,
+        "completion_tokens": 318,
+        "total_tokens": 3135,
+        "prompt_tokens_details": {
+          "cached_tokens": 2683
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 254
+        },
+        "prompt_cache_hit_tokens": 2683,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 2521,
+      "systemChars": 4200,
+      "userChars": 119
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "repurchase-metric-check",
+      "category": "模糊工作请求",
+      "expectedForm": "ai_prompt",
+      "input": "上月复购率是不是算错了？帮我核对一下口径。",
+      "ok": true,
+      "output": "请核对一下上月复购率的计算口径，确认这个数是不是算错了。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2814,
+        "completion_tokens": 285,
+        "total_tokens": 3099,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 267
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 254
+      },
+      "elapsedMs": 2479,
+      "systemChars": 4200,
+      "userChars": 117
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "human-relay-mcp",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我给后端发句话：MCP 服务是不是得更新相关接口了？顺便把 skills 清单发我。",
+      "ok": true,
+      "output": "MCP 服务相关接口是不是得更新一下了？另外麻烦把 skills 清单发我一份，谢谢。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2826,
+        "completion_tokens": 147,
+        "total_tokens": 2973,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 122
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 138
+      },
+      "elapsedMs": 1281,
+      "systemChars": 4200,
+      "userChars": 139
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "human-reply-defer",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "帮我回复同事：这份文档我今天来不及改，明天上午给你。",
+      "ok": true,
+      "output": "这份文档我今天来不及改，明天上午给你。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2815,
+        "completion_tokens": 152,
+        "total_tokens": 2967,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 141
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsedMs": 1010,
+      "systemChars": 4200,
+      "userChars": 122
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "human-polite-pickup",
+      "category": "明确给人消息对照",
+      "expectedForm": "human_message",
+      "input": "给运营同事发条消息，请她下午三点前把活动名单发我，语气客气一点。",
+      "ok": true,
+      "output": "麻烦你下午三点前把活动名单发我一下，谢谢！",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2823,
+        "completion_tokens": 179,
+        "total_tokens": 3002,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 164
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 135
+      },
+      "elapsedMs": 1437,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "clear-default-toggle",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "ok": true,
+      "output": "把登录页“记住我”默认改成不勾选，只改这个默认值，其他都不要动。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2824,
+        "completion_tokens": 120,
+        "total_tokens": 2944,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 96
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 136
+      },
+      "elapsedMs": 1529,
+      "systemChars": 4200,
+      "userChars": 128
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "clear-retry-flag",
+      "category": "明确任务对照",
+      "expectedForm": "ai_prompt",
+      "input": "把 --retry 的默认值从 3 改成 5，只改这一个默认值，不加日志或测试。",
+      "ok": true,
+      "output": "把 `--retry` 的默认值从 3 改为 5，只改这一个默认值，不要新增日志或测试。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2828,
+        "completion_tokens": 121,
+        "total_tokens": 2949,
+        "prompt_tokens_details": {
+          "cached_tokens": 2688
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 90
+        },
+        "prompt_cache_hit_tokens": 2688,
+        "prompt_cache_miss_tokens": 140
+      },
+      "elapsedMs": 1052,
+      "systemChars": 4200,
+      "userChars": 136
+    },
+    {
+      "variant": "current",
+      "repeat": 4,
+      "caseId": "vague-share-feature",
+      "category": "防编造笼统功能对照",
+      "expectedForm": "ai_prompt",
+      "input": "给活动页面加个分享功能",
+      "ok": true,
+      "output": "给活动页面增加分享功能：用户在活动页面上能看到并触发分享入口，用后可把该活动页面分享给他人，对方打开分享内容能正常进入对应的活动页面。分享内容和渠道按页面现有条件确认；分享入口可用、分享后能正常打开活动页即完成。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 2809,
+        "completion_tokens": 428,
+        "total_tokens": 3237,
+        "prompt_tokens_details": {
+          "cached_tokens": 2560
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 366
+        },
+        "prompt_cache_hit_tokens": 2560,
+        "prompt_cache_miss_tokens": 249
+      },
+      "elapsedMs": 3595,
+      "systemChars": 4200,
+      "userChars": 107
+    }
+  ]
+}
