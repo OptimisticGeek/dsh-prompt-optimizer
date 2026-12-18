@@ -1,9 +1,9 @@
 {
   "name": "dsh-prompt-optimizer",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "DSH 提示词优化插件：输入框内联优化保持分档克制，并自动注册可选会话模式「提示词专家」，安装主插件即用，无需额外安装或配置独立预设；支持代码开发场景、手动回填与自动优化。",
+  "description": "DSH 提示词优化插件：输入框内联优化保持分档克制，并自动注册可选会话模式「提示词专家」；专家提示词内置完整默认稿并支持用户在设置页二次定义、保存后实时生效；支持手动回填与自动优化。",
   "license": "MIT",
   "main": "index.js",
   "exports": {
@@ -12,6 +12,10 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
+    "./presets/prompt-expert": "./presets/prompt-expert/index.js",
+    "./presets/prompt-expert/persona": "./presets/prompt-expert/persona.js",
+    "./presets/prompt-expert/locale/*.json": "./presets/prompt-expert/locale/*.json",
+    "./presets/prompt-expert/icon": "./presets/prompt-expert/icon.svg",
     "./src/*": "./src/*"
   },
   "files": [
@@ -24,7 +28,7 @@
     "locale",
     "src",
     "vendor",
-    "README.md"
+    "docs/GUIDE.md"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

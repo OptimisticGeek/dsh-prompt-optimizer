@@ -1,7 +1,8 @@
 import { createElement as h } from 'react'
 import { SETTINGS_ENTRY_ID } from '../shared/prompt.js'
 import { PromptOptimizerController } from './controller.js'
-import { PromptOptimizeBusyOverlay, PromptOptimizeToolbar, PromptOptimizerSettings } from './components.jsx'
+import { PromptOptimizeBusyOverlay, PromptOptimizeToolbar } from './components.jsx'
+import { PromptOptimizerSettings } from './settings.jsx'
 import { CSS } from './styles.js'
 
 /** Services required before the controller and slot entries can mount. */

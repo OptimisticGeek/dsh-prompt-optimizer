@@ -7,22 +7,24 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createPromptKit, normalizePromptAsset, parseScenePromptFile } from '../src/shared/prompt.js'
 import {
-  BUILTIN_SCENE_IDS, DEFAULT_PROMPT_GROUPS, DEFAULT_SMART_PROMPT, PROMPT_DIRECTORY, PROMPT_FILES,
+  BUILTIN_SCENE_IDS, DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SMART_PROMPT, PROMPT_DIRECTORY, PROMPT_FILES,
   buildOptimizationSystemPrompt, buildOptimizationUserPrompt, loadPromptAssets,
 } from '../src/host/prompt-files.js'
+import { MAX_EXPERT_PROMPT_CHARS, normalizeExpertPrompt, resolveExpertPrompt } from '../src/shared/expert-prompt.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const promptDir = path.join(root, 'prompt')
 const providerUrl = pathToFileURL(path.join(root, 'src', 'host', 'prompt-files.js')).href
 const builtUrl = pathToFileURL(path.join(root, 'index.js')).href
 
-test('prompt directory holds the single merged smart prompt and one self-headed markdown scene per code', async () => {
+test('prompt directory holds the inline smart prompt, the editable expert default and one self-headed markdown scene per code', async () => {
   assert.equal(PROMPT_DIRECTORY, promptDir)
   assert.equal(PROMPT_FILES.smart, 'smart_default.md')
-  assert.deepEqual(Object.keys(PROMPT_FILES).sort(), ['scenes', 'smart'])
+  assert.equal(PROMPT_FILES.expert, 'expert_default.md')
+  assert.deepEqual(Object.keys(PROMPT_FILES).sort(), ['expert', 'scenes', 'smart'])
   assert.deepEqual(Object.keys(PROMPT_FILES.scenes), [...BUILTIN_SCENE_IDS])
   for (const id of BUILTIN_SCENE_IDS) assert.equal(PROMPT_FILES.scenes[id], id + '_default.md')
-  const expected = [PROMPT_FILES.smart, ...Object.values(PROMPT_FILES.scenes)]
+  const expected = [PROMPT_FILES.smart, PROMPT_FILES.expert, ...Object.values(PROMPT_FILES.scenes)]
   for (const name of expected) {
     const file = path.join(promptDir, name)
     await access(file)
@@ -46,6 +48,15 @@ test('prompt directory holds the single merged smart prompt and one self-headed 
   assert.equal(smartRaw.includes('你只优化文本，不替用户执行'), true, 'the material boundary is part of the prompt constraints')
   assert.equal(smartRaw.includes('下方“待优化原文”'), false, 'no standalone bottom explanation remains')
   assert.equal(smartRaw.includes('改写末尾原文'), false, 'the old user-tail wording is gone')
+  const expertRaw = await readFile(path.join(promptDir, PROMPT_FILES.expert), 'utf8')
+  assert.equal(normalizeExpertPrompt(expertRaw), DEFAULT_EXPERT_PROMPT)
+  assert.equal(DEFAULT_EXPERT_PROMPT.length, 25461, 'the entire former static persona is preserved as the editable default')
+  assert.ok(DEFAULT_EXPERT_PROMPT.length <= MAX_EXPERT_PROMPT_CHARS)
+  assert.ok(DEFAULT_EXPERT_PROMPT.startsWith('你是 DeepSeek Harness 中的“提示词专家（Prompt Expert）”'))
+  assert.ok(DEFAULT_EXPERT_PROMPT.includes('## 生成提示词时的变量占位符（重要）'))
+  assert.equal(expertRaw.includes('{{'), false, 'the default persona keeps its placeholder guidance free of literal double-brace template variables')
+  assert.equal(resolveExpertPrompt('', DEFAULT_EXPERT_PROMPT), DEFAULT_EXPERT_PROMPT)
+  assert.equal(resolveExpertPrompt('  我的自定义专家规则  ', DEFAULT_EXPERT_PROMPT), '我的自定义专家规则')
   for (const group of DEFAULT_PROMPT_GROUPS) {
     const raw = await readFile(path.join(promptDir, PROMPT_FILES.scenes[group.id]), 'utf8')
     const parsed = parseScenePromptFile(group.id, raw)

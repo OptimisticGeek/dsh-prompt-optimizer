@@ -1,149 +1,163 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
-import vm from 'node:vm'
+import {
+  byAction, bySection, findAll, flush, loadClientDefinition, mountSettings, oneByAction, textOf,
+} from './helpers/settings-harness.mjs'
 
-async function loadDefinition() {
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  let definition
-  vm.runInNewContext(source, { window: { __ModuleLoader__: { load(value) { definition = value } } } }, { filename: 'client.js' })
-  return definition
-}
-
-function mountSettings(definition, snapshot, { setImpl, controller = {} } = {}) {
-  const state = []
-  const refs = []
-  let cursor = 0
-  let refCursor = 0
-  const calls = []
-  const groupCalls = []
-  const form = {
-    subscribe: () => () => {},
-    getSnapshot: () => snapshot,
-    set: async (key, value) => { calls.push([key, value]); if (setImpl) return setImpl(key, value); snapshot.value[key] = value; snapshot.revision += 1; return true },
-  }
-  const ctrl = { ...controller, setGroup: async (id) => { groupCalls.push(id); snapshot.value.selectedGroupId = id } }
-  const React = {
-    Fragment: Symbol.for('react.fragment'),
-    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
-    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
-    useRef: (value) => { const index = refCursor++; if (!(index in refs)) refs[index] = { current: value }; return refs[index] },
-    useState: (initial) => { const index = cursor++; if (!(index in state)) state[index] = typeof initial === 'function' ? initial() : initial; return [state[index], (next) => { state[index] = typeof next === 'function' ? next(state[index]) : next }] },
-    useMemo: (fn) => fn(),
-    useCallback: (fn) => fn,
-    useEffect: () => {},
-  }
-  const exported = definition.factory(() => React)
-  const registrations = []
-  exported.apply({ configForms: { get: () => form }, effect(fn) { fn() }, slots: { inject(_name, register) { register() }, register(_options, component) { registrations.push(component); return () => {} } } })
-  const wrapper = registrations[2]({})
-  const component = wrapper.type
-  const render = () => { cursor = 0; refCursor = 0; return component({ ...wrapper.props, controller: ctrl, form }) }
-  const tree = render()
-  return { tree, render, calls, groupCalls, form, snapshot }
-}
-
-function findAll(node, predicate, out = []) {
-  if (node == null || typeof node !== 'object') return out
-  if (Array.isArray(node)) { for (const child of node) findAll(child, predicate, out); return out }
-  if (predicate(node)) out.push(node)
-  if (Array.isArray(node.children)) for (const child of node.children) findAll(child, predicate, out)
-  return out
-}
-const byAction = (tree, name) => findAll(tree, node => node.props?.['data-dsh-po-action'] === name)[0]
-const byConfirm = (tree, name) => findAll(tree, node => node.props?.['data-dsh-po-confirm'] === name)[0]
-const byFeedback = (tree, kind) => findAll(tree, node => node.props?.[`data-dsh-po-${kind}`] !== undefined)[0]
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
-
-test('settings exposes one global restore-defaults button, not separate base and scene reset actions', async () => {
-  const definition = await loadDefinition()
-  const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
-  for (const removed of ['data-dsh-po-action="reset-prompt"', 'data-dsh-po-action="restore-groups"']) assert.equal(source.includes(removed), false, removed + ' is removed')
-  const snapshot = { status: 'ready', writable: true, revision: 1, value: { optimizeBeforeSend: false, systemPrompt: '自定义基础规则', groupsJson: JSON.stringify([{ id: 'mine', label: '我的场景', description: '', triggers: ['需要'], prompt: '自定义规则' }]), selectedGroupId: 'mine' } }
-  const ui = mountSettings(definition, snapshot)
-  const restoreButtons = findAll(ui.tree, node => node.type === 'button' && node.children?.includes?.('恢复默认'))
-  assert.equal(restoreButtons.length, 1, 'exactly one visible 恢复默认 button')
-  assert.equal(byAction(ui.tree, 'restore-defaults'), restoreButtons[0])
-  const smartGroup = findAll(ui.tree, node => node.props?.['data-dsh-po-section'] === 'smart-preview')[0]
-  assert.ok(smartGroup, 'smart-scene group renders')
-  assert.equal(findAll(smartGroup, node => node.props?.['data-dsh-po-action'] === 'restore-defaults')[0], restoreButtons[0], 'the only reset button sits inside the smart-scene group')
-  assert.equal(findAll(ui.tree, node => node.props?.['data-dsh-po-section'] === 'restore-defaults').length, 0, 'restore no longer owns a separate group')
-  const classes = restoreButtons[0].props.className.split(/\s+/u)
-  assert.ok(classes.includes('is-warning') && !classes.includes('is-danger') && !classes.includes('is-primary'), 'reset uses the muted warning tone, not error-danger or primary')
-  assert.equal(byAction(ui.tree, 'restore-defaults').props.disabled, false)
-  assert.equal(byAction(ui.tree, 'restore-defaults').props['aria-expanded'], false)
-  assert.equal(byConfirm(ui.tree, 'restore-defaults'), undefined, 'confirmation dialog starts closed')
-  assert.equal(byAction(ui.tree, 'reset-prompt'), undefined, 'base editor no longer has a separate reset button')
-  assert.equal(byAction(ui.tree, 'restore-groups'), undefined, 'scene editor no longer has a separate restore button')
+const customValue = () => ({
+  optimizeBeforeSend: true,
+  systemPrompt: '自定义通用规则',
+  expertPrompt: '自定义专家角色',
+  groupsJson: JSON.stringify([{ id: 'mine', label: '我的场景', description: '', triggers: ['需要'], prompt: '自定义场景要求' }]),
+  selectedGroupId: 'mine',
 })
 
-test('first click only opens confirmation; cancel makes no writes', async () => {
-  const definition = await loadDefinition()
-  const snapshot = { status: 'ready', writable: true, revision: 1, value: { optimizeBeforeSend: false, systemPrompt: '自定义基础规则', groupsJson: '[]', selectedGroupId: 'req' } }
-  const ui = mountSettings(definition, snapshot)
-  byAction(ui.tree, 'restore-defaults').props.onClick()
-  const opened = ui.render()
-  assert.equal(ui.calls.length, 0, 'opening confirmation does not mutate any setting')
-  assert.ok(byConfirm(opened, 'restore-defaults'), 'confirmation dialog appears')
-  const dialog = byConfirm(opened, 'restore-defaults')
+const feedback = tree => findAll(tree, node => node.props?.['data-dsh-po-reset-feedback'] !== undefined)[0]
+
+test('settings exposes one quiet restore-defaults command beside the single save, not a separate reset card or per-editor resets', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() })
+  const tree = ui.render()
+  const buttons = byAction(tree, 'restore-defaults')
+  assert.equal(buttons.length, 1)
+  assert.equal(textOf(buttons[0]), '恢复默认设置…')
+  assert.equal(buttons[0].props['aria-expanded'], false)
+  assert.equal(buttons[0].props.disabled, false)
+  assert.equal(bySection(tree, 'restore-defaults'), undefined)
+  assert.equal(findAll(tree, node => node.type === 'button' && node.props.className?.includes('is-warning')).length, 0, 'the old filled warning button is gone')
+  for (const removed of ['reset-prompt', 'restore-groups', 'save-prompt', 'save-expert-prompt', 'save-group']) {
+    assert.equal(byAction(tree, removed).length, 0, `${removed} is not a separate save/reset path`)
+  }
+  assert.equal(byAction(tree, 'save-settings').length, 1)
+  ui.dispose()
+})
+
+test('restore defaults first opens an explanatory confirmation; cancel and Escape write nothing', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() })
+  let tree = ui.render()
+  byAction(tree, 'restore-defaults')[0].props.onClick()
+  tree = ui.render()
+  assert.equal(ui.setCalls.length + ui.mutateCalls.length + ui.groupCalls.length, 0, 'opening the dialog performs no write')
+  const dialog = findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0]
+  assert.ok(dialog)
   assert.equal(dialog.props.role, 'alertdialog')
-  const text = JSON.stringify(dialog)
-  for (const phrase of ['确认恢复默认？', '智能提示词', '自定义场景', '「智能场景」', '无法撤销', '取消']) assert.ok(text.includes(phrase), 'dialog explains: ' + phrase)
-  assert.equal(byAction(opened, 'confirm-restore-defaults').props.disabled, false)
-  assert.ok(byAction(opened, 'confirm-restore-defaults').props.className.split(/\s+/u).includes('is-warning'), 'confirm action uses the same warning tone')
-  byAction(opened, 'cancel-restore-defaults').props.onClick()
-  const closed = ui.render()
-  assert.equal(byConfirm(closed, 'restore-defaults'), undefined)
-  assert.equal(ui.calls.length, 0, 'cancel never writes systemPrompt or groupsJson')
-  assert.equal(ui.groupCalls.length, 0)
-})
+  assert.equal(dialog.props['aria-modal'], 'false')
+  const copy = textOf(dialog)
+  for (const phrase of ['恢复默认设置？', '通用改写规则', '提示词专家角色', '场景', '自定义场景', '「智能场景」', '尚未保存的修改也会丢失', '无法撤销', '自动优化开关不受影响', '取消', '确认恢复默认']) {
+    assert.ok(copy.includes(phrase), 'dialog explains: ' + phrase)
+  }
+  assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], true)
+  assert.equal(byAction(tree, 'confirm-restore-defaults')[0].props.disabled, false)
 
-test('confirming restores base prompt, scenes and smart selection together and reports success', async () => {
-  const definition = await loadDefinition()
-  const snapshot = { status: 'ready', writable: true, revision: 1, value: { optimizeBeforeSend: false, systemPrompt: '自定义基础规则', groupsJson: JSON.stringify([{ id: 'mine', label: '我的场景', description: '', triggers: ['需要'], prompt: '自定义规则' }]), selectedGroupId: 'mine' } }
-  const ui = mountSettings(definition, snapshot)
-  byAction(ui.tree, 'restore-defaults').props.onClick()
+  byAction(tree, 'cancel-restore-defaults')[0].props.onClick()
+  tree = ui.render()
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.equal(ui.setCalls.length + ui.mutateCalls.length + ui.groupCalls.length, 0)
+
+  byAction(tree, 'restore-defaults')[0].props.onClick()
   const opened = ui.render()
-  byAction(opened, 'confirm-restore-defaults').props.onClick()
-  await tick()
-  const done = ui.render()
-  assert.deepEqual(ui.calls, [['systemPrompt', ''], ['groupsJson', '']], 'one confirmed operation clears both stored prompt settings')
-  assert.deepEqual(ui.groupCalls, ['smart'], 'selection returns to the default smart mode')
-  assert.equal(byConfirm(done, 'restore-defaults'), undefined, 'dialog closes after full success')
-  assert.equal(byAction(done, 'restore-defaults').props['aria-expanded'], false)
-  const feedback = byFeedback(done, 'reset-feedback')
-  assert.equal(feedback.props['data-dsh-po-reset-feedback'], 'success')
-  assert.ok(feedback.children.join('').includes('已恢复默认'))
-  assert.equal(snapshot.value.systemPrompt, '')
-  assert.equal(snapshot.value.groupsJson, '')
-  assert.equal(snapshot.value.selectedGroupId, 'smart')
-  const child = findAll(done, node => node.type?.name === 'PromptGroupsManager')[0]
-  assert.equal(child.props.resetVersion, 1, 'children are told to discard custom draft state after reset')
-  assert.equal(byAction(done, 'restore-defaults').props.disabled, false)
+  const reopened = findAll(opened, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0]
+  reopened.props.onKeyDown({ key: 'Escape', preventDefault() {} })
+  tree = ui.render()
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.equal(ui.setCalls.length + ui.mutateCalls.length + ui.groupCalls.length, 0)
+  ui.dispose()
 })
 
-test('partial or rejected restore keeps confirmation visible with an error instead of claiming success', async () => {
-  const definition = await loadDefinition()
-  const snapshot = { status: 'ready', writable: true, revision: 1, value: { optimizeBeforeSend: false, systemPrompt: '自定义基础规则', groupsJson: '[]', selectedGroupId: 'dev' } }
-  const ui = mountSettings(definition, snapshot, { setImpl: async (key, value) => { if (key === 'systemPrompt') return false; snapshot.value[key] = value; return true } })
-  byAction(ui.tree, 'restore-defaults').props.onClick()
-  const opened = ui.render()
-  byAction(opened, 'confirm-restore-defaults').props.onClick()
-  await tick()
-  const after = ui.render()
-  assert.deepEqual(ui.calls, [['systemPrompt', ''], ['groupsJson', '']], 'both parts are attempted and reported as one operation')
-  assert.ok(byConfirm(after, 'restore-defaults'), 'confirmation stays open for retry')
-  const feedback = byFeedback(after, 'reset-feedback')
-  assert.equal(feedback.props['data-dsh-po-reset-feedback'], 'error')
-  assert.ok(feedback.children.join('').includes('智能提示词') && feedback.children.join('').includes('未能恢复'))
-  assert.equal(ui.groupCalls.includes('smart'), true, 'already-cleared scenes can still return selection to smart')
+test('confirming restores both prompts, the built-in scene catalogue and smart selection together while keeping auto-optimize and discarding drafts', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() })
+  let tree = ui.render()
+  // Leave unsaved staged edits in two controls to prove the confirmed reset drops them.
+  oneByAction(tree, 'settings-auto').props.onClick()
+  oneByAction(tree, 'toggle-standard').props.onClick()
+  tree = ui.render()
+  byAction(tree, 'restore-defaults')[0].props.onClick()
+  tree = ui.render()
+  byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
+  await flush()
+  tree = ui.render()
+
+  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', '']], 'one confirmed command clears every prompt/scene override')
+  assert.deepEqual(ui.groupCalls, ['smart'])
+  assert.equal(ui.snapshot.value.systemPrompt, '')
+  assert.equal(ui.snapshot.value.expertPrompt, '')
+  assert.equal(ui.snapshot.value.groupsJson, '')
+  assert.equal(ui.snapshot.value.selectedGroupId, 'smart')
+  assert.equal(ui.snapshot.value.optimizeBeforeSend, true, 'restore defaults never changes the auto-optimize switch')
+  assert.equal(oneByAction(tree, 'settings-auto').props['aria-checked'], true, 'the unsaved staged switch was discarded with the reset')
+  assert.equal(bySection(tree, 'standard').props.className.includes('is-open'), false)
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], false)
+  const status = feedback(tree)
+  assert.equal(status.props['data-dsh-po-reset-feedback'], 'success')
+  assert.match(textOf(status), /已恢复默认设置.*自动优化开关保持不变/)
+  assert.equal(byAction(tree, 'save-settings')[0].props.disabled, true)
+  assert.equal(oneByAction(tree, 'restore-defaults').props.disabled, false)
+  ui.dispose()
 })
 
-test('non-writable settings disable opening global reset', async () => {
-  const definition = await loadDefinition()
-  const snapshot = { status: 'ready', writable: false, revision: 1, value: { optimizeBeforeSend: false, systemPrompt: '', groupsJson: '', selectedGroupId: 'smart' } }
-  const ui = mountSettings(definition, snapshot)
-  assert.equal(byAction(ui.tree, 'restore-defaults').props.disabled, true)
-  byAction(ui.tree, 'restore-defaults').props.onClick()
-  assert.equal(byConfirm(ui.render(), 'restore-defaults'), undefined)
+test('partial or rejected restore stays open, names what failed and never claims success', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, {
+    status: 'ready', writable: true, revision: 1, value: customValue(),
+  }, {
+    behavior: {
+      setImpl: async (field, value, snapshot) => {
+        if (field === 'systemPrompt') return false
+        snapshot.value[field] = value
+        snapshot.revision += 1
+        return true
+      },
+    },
+  })
+  let tree = ui.render()
+  byAction(tree, 'restore-defaults')[0].props.onClick()
+  tree = ui.render()
+  byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
+  await flush()
+  tree = ui.render()
+  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', '']], 'all parts are attempted as one operation')
+  assert.equal(ui.groupCalls.includes('smart'), true)
+  assert.ok(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0], 'confirmation stays open for retry')
+  const status = feedback(tree)
+  assert.equal(status.props['data-dsh-po-reset-feedback'], 'error')
+  assert.match(textOf(status), /未能恢复/)
+  assert.ok(textOf(status).includes('通用改写规则'))
+  assert.equal(textOf(tree).includes('已恢复默认设置'), false)
+  assert.equal(byAction(tree, 'confirm-restore-defaults')[0].props.disabled, false)
+  ui.dispose()
+})
+
+test('restored content with a failed selection change is reported instead of being shown as fully reset', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() }, {
+    controller: { async setGroup() { throw new Error('denied') } },
+  })
+  let tree = ui.render()
+  byAction(tree, 'restore-defaults')[0].props.onClick()
+  tree = ui.render()
+  byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
+  await flush()
+  tree = ui.render()
+  assert.equal(ui.snapshot.value.systemPrompt, '')
+  assert.equal(ui.snapshot.value.groupsJson, '')
+  assert.equal(ui.snapshot.value.expertPrompt, '')
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  const status = feedback(tree)
+  assert.equal(status.props['data-dsh-po-reset-feedback'], 'error')
+  assert.match(textOf(status), /默认场景未能切回「智能场景」/)
+  ui.dispose()
+})
+
+test('non-writable settings disable opening global reset and restoring', async () => {
+  const definition = await loadClientDefinition()
+  const ui = mountSettings(definition, { status: 'ready', writable: false, revision: 1, value: customValue() })
+  const tree = ui.render()
+  assert.equal(byAction(tree, 'restore-defaults')[0].props.disabled, true)
+  byAction(tree, 'restore-defaults')[0].props.onClick()
+  assert.equal(findAll(ui.render(), node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.equal(ui.setCalls.length + ui.mutateCalls.length + ui.groupCalls.length, 0)
+  ui.dispose()
 })

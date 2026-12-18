@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="promptExpertBubble" x1="5" y1="5" x2="30" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2FA7A0"/>
+      <stop offset="1" stop-color="#3D75EF"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 5.5H26C29.0376 5.5 31.5 7.96243 31.5 11V21C31.5 24.0376 29.0376 26.5 26 26.5H18L12 31V26.5H10C6.96243 26.5 4.5 24.0376 4.5 21V11C4.5 7.96243 6.96243 5.5 10 5.5Z" fill="url(#promptExpertBubble)"/>
+  <path d="M11.5 12.5L16 15.9L11.5 19.3" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M19.2 19.4H24.6" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M23.2 10.1L24.3 12.7L26.9 13.8L24.3 14.9L23.2 17.5L22.1 14.9L19.5 13.8L22.1 12.7L23.2 10.1Z" fill="white"/>
+</svg>
