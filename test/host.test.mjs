@@ -234,7 +234,7 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(seen[0].system.startsWith('我的自定义智能规则\n\n## 场景选择与融合'), true)
   assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the scene file declares its own title once under 支持场景')
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 要新增、修改、重构或评审代码'), true)
+  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 想新增或改进一个功能、网站、应用、工具、脚本、接口或算法，拿不准怎样描述要求。'), true)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n写一份接口说明')
 })
 
@@ -293,7 +293,7 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   const requestedSmart = currentOptimizationProfile(plainConfig({ selectedGroupId: 'dev' }), SMART_GROUP_ID)
   assert.equal(requestedSmart.smart, true)
   assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 1, 'the single built-in scene is a ### heading under 支持场景')
-  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 10, 'eight shared headings + 场景选择与融合 + 支持场景')
+  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 6, 'four BRTR headings + 场景选择与融合 + 支持场景')
   assert.equal((smart.systemPrompt.match(/^## 支持场景$/gm) || []).length, 1, 'smart nests every scene under one ## 支持场景 section')
   assert.equal(smart.systemPrompt.includes('\n> '), false, 'scene rules are plain policy paragraphs, not quotes')
   for (const group of getBuiltinPromptGroups()) {

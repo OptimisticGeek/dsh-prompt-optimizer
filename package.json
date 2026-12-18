@@ -1,9 +1,9 @@
 {
   "name": "dsh-prompt-optimizer",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
-  "description": "DSH 提示词优化插件：当前仅保留代码开发 1 个内置场景；指定场景只注入所选场景，选择智能场景时注入全部内置场景；内置可编辑智能提示词，按实际需要克制优化，保留原意与表达习惯，支持手动回填与输入框自动优化。",
+  "description": "DSH 提示词优化插件：输入框内联优化保持分档克制，并自动注册可选会话模式「提示词专家」，安装主插件即用，无需额外安装或配置独立预设；支持代码开发场景、手动回填与自动优化。",
   "license": "MIT",
   "main": "index.js",
   "exports": {
@@ -20,6 +20,7 @@
     "icon.svg",
     "cordis.patch.yml",
     "prompt",
+    "presets",
     "locale",
     "src",
     "vendor",
