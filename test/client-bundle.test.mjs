@@ -298,8 +298,8 @@ test('expanded smart prompt renders with the real Fragment binding instead of cr
   }
   walk(tree)
   assert.ok(found.includes('toggle:收起'), 'expanded smart prompt offers collapse')
-  assert.ok(found.includes('textarea:1664'), 'expanded smart prompt renders its editable rules draft without the code-owned suffix')
+  assert.ok(found.includes('textarea:1389'), 'expanded smart prompt renders its editable rules draft without the code-owned suffix')
   assert.ok(found.includes('save-prompt') && !found.includes('reset-prompt'), 'expanded smart prompt only saves; reset is no longer a separate action')
   assert.ok(found.includes('restore-defaults'), 'one global restore-defaults action renders outside the smart prompt editor')
-  assert.ok(found.includes('preview:总占用 2051 字符'), 'smart preview remains rendered with total occupancy')
+  assert.ok(found.includes('preview:总占用 1663 字符'), 'smart preview remains rendered with total occupancy')
 })

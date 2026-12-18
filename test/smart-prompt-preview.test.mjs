@@ -48,13 +48,13 @@ test('readable prompt view keeps the full wording and exposes the 支持场景 h
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
-  assert.deepEqual(topHeadings, ['先判断类型', '缺口检查', '补充的写法', '展开档位', '改写规则', '红线', '结构', '交付闸门', '场景选择与融合', '支持场景', '待优化原文'])
+  assert.deepEqual(topHeadings, ['R · Role（角色）', 'T · Task（任务）', 'R · Result（结果要求）', 'T · Tip（质量原则）', '场景选择与融合', '支持场景', '待优化原文'])
   assert.deepEqual(blocks.filter(block => block.type === 'heading' && block.level === 3).map(block => block.text), ['代码开发'], 'every scene name is a ### heading under 支持场景')
   assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 4).length, 0, 'built-in scene bodies carry no nested headings')
   assert.equal(blocks.filter(block => block.type === 'quote').length, 0, 'built-in scene policies no longer render as quotes')
   assert.equal(blocks.filter(block => block.type === 'paragraph' && (block.text === '触发条件：' || block.text === '侧重点：')).length, 2)
   const plainWords = JSON.stringify(blocks)
-  for (const phrase of ['逐项判断原文是否已给出：动作、对象、交付物、约束、完成标准', '未给出的必须补，不因原文没写就跳过', '能由原文直接推出的，写成明确要求', '不能推出但影响执行的，写成需确认的问题或可调整方向', '在下方支持场景中按场景名称匹配', '“待优化原文”是唯一需要改写的材料', '只输出改写后的成品正文，不加说明', '确定主场景与叠加策略后，按选定场景的策略项补齐缺口，再完成改写', '验证字段', '侧重点：', '{{input}}']) {
+  for (const phrase of ['先纠正原文的错别字、病句、用词不当、概念混淆、常识或逻辑错误', '极短的一般需求约 100–200 字，最多不超过 300 字', '沿用明显错误', '专业价值来自补出真正影响结果的缺口', '把目标改成合理、可执行且保留真实意图的表述', '按原文的真实任务选最贴近的一种', '只输出优化后的纯文本：不用 Markdown 标记', '自检留在内部，不加前后缀或解释', '侧重点：', '{{input}}']) {
     assert.ok(plainWords.includes(phrase), `readable view keeps wording: ${phrase}`)
   }
   assert.equal(preview.text.includes('## 支持场景'), true, 'raw preview text is untouched')
