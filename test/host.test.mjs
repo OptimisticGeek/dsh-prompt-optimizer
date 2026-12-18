@@ -3,15 +3,16 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Config, apply, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest } from '../index.js'
+import { Config, apply, currentExpertPrompt, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest } from '../index.js'
 import { OPTIMIZATION_REASONING_EFFORT, publicError, publicMessageForCode, runOptimization, selectReasoningEffort } from '../src/host/optimizer.js'
 import { LOG_DIRECTORY_ENV, logFilePathFor, resolveLogDirectory } from '../src/host/optimization-log.js'
 
 process.env[LOG_DIRECTORY_ENV] = mkdtempSync(path.join(tmpdir(), 'dsh-po-logs-'))
 import {
-  DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
+  DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
   getBuiltinPromptGroups, parsePromptGroups, serializePromptGroups,
 } from '../src/host/prompt-files.js'
+import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS } from '../src/shared/expert-prompt.js'
 
 function chunkStream(chunks) { return { async *[Symbol.asyncIterator]() { for (const chunk of chunks) yield chunk } } }
 function textTurn(text) { return [{ type: 'text-delta', index: 0, text }, { type: 'finish', reason: { kind: 'stop' } }] }
@@ -39,21 +40,22 @@ function harness(chunks, { sessionId = 's1', resolveReasoning = false } = {}) {
 }
 function plainConfig(overrides = {}) {
   const values = {
-    systemPrompt: '', optimizeBeforeSend: false,
+    systemPrompt: '', expertPrompt: '', optimizeBeforeSend: false,
     selectedGroupId: 'dev', groupsJson: '', ...overrides,
   }
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { get: () => value }]))
 }
 
-test('Config exposes only the smart prompt, the auto-optimize switch, the scene selection and the scene catalogue', () => {
+test('Config exposes the smart and expert prompts, the auto-optimize switch, the scene selection and the scene catalogue', () => {
   const resolved = Config({})
   assert.equal(resolved.systemPrompt.get(), '', 'empty means the built-in default')
+  assert.equal(resolved.expertPrompt.get(), '', 'empty means the built-in expert default')
   assert.equal(resolved.optimizeBeforeSend.get(), false)
   assert.equal(resolved.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(resolved.groupsJson.get(), '', 'empty means the built-in catalogue')
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['groupsJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['expertPrompt', 'groupsJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
   assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), ['代码开发'])
 })
 
@@ -266,10 +268,18 @@ test('handleOptimizeRequest reports missing model, an overlong base and provider
   assert.equal(JSON.stringify(payload).includes('MISSING_CREDENTIAL'), false)
 })
 
-test('apply registers only POST optimize on the shared /api channel', () => {
+test('apply registers only POST optimize on the shared /api channel and provides the live expert-prompt service', () => {
   const routes = []
-  const ctx = { fiber: {}, inject(names, callback) { if (names[0] === 'settings') { callback({ effect(fn) { fn() }, settings: { configure(policy, fiber) { assert.deepEqual(policy, { auto: false }); assert.equal(fiber, ctx.fiber) } } }); return } assert.deepEqual(names, ['connection']); callback({ effect(fn) { fn() }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } } }) } }
-  apply(ctx, plainConfig())
+  let providedName; let providedValue
+  const ctx = { fiber: {}, provide(name, value) { providedName = name; providedValue = value }, inject(names, callback) { if (names[0] === 'settings') { callback({ effect(fn) { fn() }, settings: { configure(policy, fiber) { assert.deepEqual(policy, { auto: false }); assert.equal(fiber, ctx.fiber) } } }); return } assert.deepEqual(names, ['connection']); callback({ effect(fn) { fn() }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } } }) } }
+  const config = plainConfig()
+  let expertValue = ''
+  config.expertPrompt = { get: () => expertValue }
+  apply(ctx, config)
+  assert.equal(providedName, EXPERT_PROMPT_SERVICE)
+  assert.equal(providedValue.current(), DEFAULT_EXPERT_PROMPT)
+  expertValue = '新的自定义专家规则'
+  assert.equal(providedValue.current(), '新的自定义专家规则', 'same service object resolves the latest accepted volatile setting')
   assert.deepEqual(routes.map(route => [route.path, route.methods]), [['/api/dsh-prompt-optimizer/optimize', ['POST']]])
   assert.equal(routes[0].requestBody, 'buffered')
 })
@@ -279,6 +289,14 @@ test('currentSystemPrompt follows the built-in smart prompt for an empty setting
   assert.equal(currentSystemPrompt(plainConfig({ systemPrompt: DEFAULT_SMART_PROMPT })), DEFAULT_SMART_PROMPT)
   assert.equal(currentSystemPrompt(plainConfig({ systemPrompt: '  我的自定义规则  ' })), '我的自定义规则')
   assert.throws(() => currentSystemPrompt(plainConfig({ systemPrompt: 'x'.repeat(20001) })), (error) => error.code === 'SYSTEM_PROMPT_TOO_LONG')
+})
+
+test('currentExpertPrompt follows the full built-in expert persona for an empty setting and preserves a custom override live', () => {
+  assert.equal(currentExpertPrompt(plainConfig()), DEFAULT_EXPERT_PROMPT)
+  assert.equal(currentExpertPrompt(plainConfig({ expertPrompt: '  我的自定义专家规则  ' })), '我的自定义专家规则')
+  assert.equal(currentExpertPrompt(plainConfig({ expertPrompt: '规则第一行\r\n\r\n包含 {{字面占位符}}，不插值。' })), '规则第一行\n\n包含 {{字面占位符}}，不插值。')
+  assert.equal(currentExpertPrompt(plainConfig({ expertPrompt: '' })), DEFAULT_EXPERT_PROMPT)
+  assert.throws(() => currentExpertPrompt(plainConfig({ expertPrompt: 'x'.repeat(MAX_EXPERT_PROMPT_CHARS + 1) })), (error) => error.code === 'EXPERT_PROMPT_TOO_LONG')
 })
 
 test('currentOptimizationProfile injects all scenes only for smart and only one scene for a concrete choice', () => {

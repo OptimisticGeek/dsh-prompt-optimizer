@@ -1181,9 +1181,22 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
   });
 }
 
+// src/shared/expert-prompt.js
+var EXPERT_PROMPT_SERVICE = "promptOptimizerExpertPrompt";
+var EXPERT_PROMPT_FILENAME = "expert_default.md";
+var MAX_EXPERT_PROMPT_CHARS = 64e3;
+function normalizeExpertPrompt(raw) {
+  return String(raw ?? "").replace(/^\uFEFF/u, "").replace(/\r\n?/g, "\n").trim();
+}
+function resolveExpertPrompt(raw, defaultPrompt) {
+  const normalized = normalizeExpertPrompt(raw);
+  return normalized === "" ? normalizeExpertPrompt(defaultPrompt) : normalized;
+}
+
 // src/host/prompt-files.js
 var PROMPT_FILES = Object.freeze({
   smart: SMART_PROMPT_FILENAME,
+  expert: EXPERT_PROMPT_FILENAME,
   scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, id + "_default.md"])))
 });
 function resolvePromptDirectory() {
@@ -1210,10 +1223,13 @@ function readPromptFile(directory, filename) {
 function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
     smartDefault: readPromptFile(directory, PROMPT_FILES.smart),
+    expertDefault: normalizeExpertPrompt(readPromptFile(directory, PROMPT_FILES.expert)),
     sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map((id) => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])]))
   };
 }
-var promptKit = createPromptKit(loadPromptAssets());
+var promptAssets = loadPromptAssets();
+var promptKit = createPromptKit(promptAssets);
+var DEFAULT_EXPERT_PROMPT = promptAssets.expertDefault;
 var {
   DEFAULT_SMART_PROMPT,
   DEFAULT_PROMPT_GROUPS,
@@ -1244,6 +1260,7 @@ var KNOWN_MESSAGES = {
   EMPTY_INPUT: "请先输入需要优化的内容。",
   INPUT_TOO_LONG: "输入内容过长，请精简后重试。",
   SYSTEM_PROMPT_TOO_LONG: "智能提示词超出长度上限，请在插件配置中缩短后重试。",
+  EXPERT_PROMPT_TOO_LONG: "提示词专家的自定义提示词超出长度上限，请在插件配置中缩短后重试。",
   NO_MODEL: "未找到可用的模型，请先在 DSH 中选择模型或配置默认模型。",
   LLM_UNAVAILABLE: "模型服务尚未就绪，请稍后重试。",
   TIMEOUT: "模型响应超时，原始文本未改动，请稍后重试。",
@@ -1258,6 +1275,7 @@ var STATUS_BY_CODE = Object.freeze({
   EMPTY_INPUT: 400,
   INPUT_TOO_LONG: 413,
   SYSTEM_PROMPT_TOO_LONG: 400,
+  EXPERT_PROMPT_TOO_LONG: 400,
   NO_MODEL: 503,
   LLM_UNAVAILABLE: 503,
   TIMEOUT: 504
@@ -1475,6 +1493,8 @@ var inject = ["llm"];
 var Config = Schema.object({
   /** Editable smart prompt; empty follows the built-in default. */
   systemPrompt: Schema.string().default("").volatile(),
+  /** Editable 提示词专家 persona; empty follows prompt/expert_default.md. Read live by the integrated preset. */
+  expertPrompt: Schema.string().default("").volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: Schema.boolean().default(false).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
@@ -1499,6 +1519,12 @@ function writeOptimizationLog(ctx, record) {
 function currentSystemPrompt(config) {
   const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, "")));
   if (prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw publicError("SYSTEM_PROMPT_TOO_LONG");
+  return prompt;
+}
+function currentExpertPrompt(config) {
+  const raw = readConfigValue(config?.expertPrompt, "");
+  const prompt = resolveExpertPrompt(raw, DEFAULT_EXPERT_PROMPT);
+  if (prompt.length > MAX_EXPERT_PROMPT_CHARS) throw publicError("EXPERT_PROMPT_TOO_LONG");
   return prompt;
 }
 function currentOptimizationProfile(config, requestedGroupId) {
@@ -1604,6 +1630,9 @@ async function handleOptimizeRequest(ctx, config, request) {
   }
 }
 function apply(ctx, config) {
+  if (typeof ctx.provide === "function") {
+    ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) });
+  }
   ctx.inject(["settings"], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
   });
@@ -1619,6 +1648,7 @@ function apply(ctx, config) {
 export {
   Config,
   apply,
+  currentExpertPrompt,
   currentOptimizationProfile,
   currentSystemPrompt,
   handleOptimizeRequest,

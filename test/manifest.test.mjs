@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import { name as registeredModuleName } from '../index.js'
 
 const root = new URL('../', import.meta.url)
@@ -28,4 +28,14 @@ test('bundle exports a self-contained 36px icon and packages it', async () => {
   assert.match(icon, /<svg[^>]*\bwidth="36"[^>]*\bheight="36"[^>]*\bviewBox="0 0 36 36"/)
   assert.ok(Buffer.byteLength(icon) < 256 * 1024)
   assert.equal(/<script\b|<style\b|<image\b|<foreignObject\b|<text\b/i.test(icon), false)
+})
+
+test('developer guide is not a root README, so the host does not render long maintenance notes above the settings form', async () => {
+  const pkg = await json('package.json')
+  assert.ok(pkg.files.includes('docs/GUIDE.md'))
+  assert.equal(pkg.files.includes('README.md'), false)
+  await assert.rejects(access(new URL('../README.md', import.meta.url)), 'no root README for the host fallback to pick up')
+  const guide = await readFile(new URL('../docs/GUIDE.md', import.meta.url), 'utf8')
+  assert.ok(guide.includes('## 可调整的设置') && guide.includes('智能场景提示词预览'))
+  assert.ok(guide.includes('(../prompt/README.md)') && guide.includes('(../presets/prompt-expert/README.md)'), 'moved guide links stay valid from docs/')
 })

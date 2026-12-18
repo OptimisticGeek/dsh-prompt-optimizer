@@ -10,11 +10,13 @@ import {
   BUILTIN_SCENE_IDS, SMART_PROMPT_FILENAME,
   createPromptKit, normalizePromptAsset,
 } from '../shared/prompt.js'
+import { EXPERT_PROMPT_FILENAME, normalizeExpertPrompt } from '../shared/expert-prompt.js'
 
 export * from '../shared/prompt.js'
 
 export const PROMPT_FILES = Object.freeze({
   smart: SMART_PROMPT_FILENAME,
+  expert: EXPERT_PROMPT_FILENAME,
   scenes: Object.freeze(Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, id + '_default.md']))),
 })
 
@@ -44,11 +46,14 @@ function readPromptFile(directory, filename) {
 export function loadPromptAssets(directory = PROMPT_DIRECTORY) {
   return {
     smartDefault: readPromptFile(directory, PROMPT_FILES.smart),
+    expertDefault: normalizeExpertPrompt(readPromptFile(directory, PROMPT_FILES.expert)),
     sceneFiles: Object.fromEntries(BUILTIN_SCENE_IDS.map(id => [id, readPromptFile(directory, PROMPT_FILES.scenes[id])])),
   }
 }
 
-export const promptKit = createPromptKit(loadPromptAssets())
+const promptAssets = loadPromptAssets()
+export const promptKit = createPromptKit(promptAssets)
+export const DEFAULT_EXPERT_PROMPT = promptAssets.expertDefault
 
 export const {
   DEFAULT_SMART_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,

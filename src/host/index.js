@@ -1,10 +1,11 @@
 /** Host half: volatile plugin config and the optimize route. */
 import z from '@deepseek-ai/schemastery'
 import {
-  API_PREFIX, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
+  API_PREFIX, DEFAULT_EXPERT_PROMPT, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
   SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId,
   parsePromptGroups, resolveSmartPrompt,
 } from './prompt-files.js'
+import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS, resolveExpertPrompt } from '../shared/expert-prompt.js'
 import {
   OptimizerError, publicError, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'
@@ -22,6 +23,8 @@ export const inject = ['llm']
 export const Config = z.object({
   /** Editable smart prompt; empty follows the built-in default. */
   systemPrompt: z.string().default('').volatile(),
+  /** Editable 提示词专家 persona; empty follows prompt/expert_default.md. Read live by the integrated preset. */
+  expertPrompt: z.string().default('').volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: z.boolean().default(false).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
@@ -51,6 +54,18 @@ function writeOptimizationLog(ctx, record) {
 export function currentSystemPrompt(config) {
   const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, '')))
   if (prompt.length > MAX_SYSTEM_PROMPT_CHARS) throw publicError('SYSTEM_PROMPT_TOO_LONG')
+  return prompt
+}
+
+/**
+ * Resolve the current 提示词专家 persona for prompt assembly. The integrated
+ * preset reads this through a shared Host service on every assembly, so an
+ * accepted setting applies without reinstalling the bundle or restarting DSH.
+ */
+export function currentExpertPrompt(config) {
+  const raw = readConfigValue(config?.expertPrompt, '')
+  const prompt = resolveExpertPrompt(raw, DEFAULT_EXPERT_PROMPT)
+  if (prompt.length > MAX_EXPERT_PROMPT_CHARS) throw publicError('EXPERT_PROMPT_TOO_LONG')
   return prompt
 }
 
@@ -158,6 +173,10 @@ export async function handleOptimizeRequest(ctx, config, request) {
 
 /** Register the optimize route on the shared authenticated /api Fetch channel. */
 export function apply(ctx, config) {
+  // The preset-scoped dynamic persona injects this service and reads it at each assembly.
+  if (typeof ctx.provide === 'function') {
+    ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) })
+  }
   // The bundle renders its own Plugins-page form instead of schema-generated fields.
   ctx.inject(['settings'], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))

@@ -2,6 +2,8 @@
 
 提示词专家是主插件 **dsh-prompt-optimizer** 自带的可选 DSH 会话模式，面向 **提示词创作、评测与自动多轮优化**。安装或更新主插件后，它会自动注册到模式选择器，无需额外安装 `@local/dsh-prompt-expert-preset`，也无需用户配置。它不改变插件的输入框内联优化行为，也不强制修改默认会话模式；需要时在新会话中选择「提示词专家」。
 
+**提示词可自定义**：人格与工作规则的默认稿位于 [prompt/expert_default.md](../../prompt/expert_default.md)。在「插件 → 提示词优化」设置页的「提示词专家角色」中展开即可基于完整默认稿修改并保存；非空内容完整覆盖默认稿，并在下一次提示词组装时由动态 persona 实际读取（已有会话的后续请求也生效）。留空或与默认完全一致会恢复为跟随内置默认稿；此项设置只影响提示词专家模式及其人格，不改变内联 ✦ 优化。说明全文见 [主插件设置说明](../../docs/GUIDE.md#可调整的设置)。
+
 ## 专业引导：不完整的诉求先变成需求契约
 
 用户给出的通常只是起点，可能缺项、模糊、把手段当目标，或并不了解提示词工程。v1.8.0 要求模式先做专业诊断，再通过**提问工具 + 量身定制的推荐选项**帮助用户完善，而不是拿到一句话就开写，也不是用术语审问用户。
@@ -259,10 +261,11 @@ prompt-runs/<任务slug>/
 
 ## 安装与维护
 
-- **预设 ID**：`prompt-expert`；**界面名称**：提示词专家；**展示顺序**：40；**集成版本**：随 `dsh-prompt-optimizer 1.2.0` 内置，提示词规则为 v2.0.0。`config.json` 只保留当前核心诉求快照，不记原话引用、逐轮消息、修订号/change log、候选与废弃版本历史及确认流水。
-- **声明位置**：主插件根目录 [cordis.patch.yml](../../cordis.patch.yml) 的 `preset-prompt-expert` 行；其中 `persona.prefix` 是运行时系统提示词，与内联优化器声明 `dsh-prompt-optimizer` 位于同一个 `insert` 列表，主插件安装时自动生效。
-- **包清单**：[package.json](../../package.json) 的 `files` 已包含 `presets`；原先独立 bundle 的 `package.json`、`locale/` 与 `icon.svg` 已移除，不再单独安装。
+- **预设 ID**：`prompt-expert`；**界面名称**：提示词专家；**展示顺序**：40；**集成版本**：随 `dsh-prompt-optimizer 1.3.0` 内置，提示词规则为 v2.0.0。`config.json` 只保留当前核心诉求快照，不记原话引用、逐轮消息、修订号/change log、候选与废弃版本历史及确认流水。
+- **声明位置**：主插件根目录 [cordis.patch.yml](../../cordis.patch.yml) 的 `preset-prompt-expert` 行；`name` 指向本包导出的子路径插件 `dsh-prompt-optimizer/presets/prompt-expert`，其 [index.js](./index.js) 复用 DSH 的预设实现，[locale/zh.json](./locale/zh.json) 与 [locale/en.json](./locale/en.json) 提供插件列表的「提示词专家」名称和简介，[icon.svg](./icon.svg) 提供该行的原创图标。
+- **人格与自定义**：预设的 `persona` 子项指向本地动态模块 [persona.js](./persona.js)，默认稿来自 [prompt/expert_default.md](../../prompt/expert_default.md)（25461 字符），用户自定义保存在主插件 Volatile 设置 `expertPrompt`（最多 64000 字符）。Host 通过 `promptOptimizerExpertPrompt` 服务提供实时生效值，`persona.js` 每次组装系统提示词时读取；空白回退默认稿，非空完整覆盖。两段 `deployment:persona-prefix/suffix` 均以 `interpolate:false` 注册，因此自定义稿中的双花括号样例会按字面保留，不再触发 DSH 模板插值。
+- **包清单**：[package.json](../../package.json) 的 `files` 已包含 `presets` 与 `prompt`，`exports` 提供预设插件、动态 persona、locale 与 icon 子路径；原先独立 bundle 不再单独安装。
 - **安装方式**：只安装/更新主插件 `dsh-prompt-optimizer`。当前 `desktop` profile 已安装主插件并卸载旧的独立 `@local/dsh-prompt-expert-preset` bundle；未修改其他模式和用户的默认模式设置。
 - **更新后**：重新加载主插件并新建会话验证；旧会话不会获得新的预设组合。
 
-> 注意：[cordis.patch.yml](../../cordis.patch.yml) 的 `persona.prefix` 会被 DSH 严格插值，源文件里不能出现未注册的双花括号模板变量。需要修改人格时请保留现有写法：在该文本中用单花括号记号描述变量规则，让模型在交付给用户的提示词中输出真正的双花括号占位符。
+> 注意：内置默认稿作为真实系统提示词使用，仍不要写入未注册的模板变量；用户自定义稿走 `interpolate:false`，可以安全放入双花括号示例。若要修改默认人格，请编辑 `prompt/expert_default.md` 并重新构建/重载，不要在 YAML 恢复静态 `prefix`，否则设置页的自定义值不会进入该模式。
