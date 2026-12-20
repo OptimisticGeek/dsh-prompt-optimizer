@@ -8,48 +8,50 @@ import {
   serializePromptGroups,
 } from '../src/host/prompt-files.js'
 
-test('the smart prompt follows RISEN, stays within budget and carries the intent, hierarchy and list contracts', () => {
-  assert.equal(DEFAULT_SMART_PROMPT.length, 1365)
-  assert.ok(DEFAULT_SMART_PROMPT.length <= 1366, 'the production prompt stays within its confirmed character budget')
+test('the smart prompt follows RISEN and turns execution requests into actionable, verifiable requirements', () => {
+  assert.equal(DEFAULT_SMART_PROMPT.length, 1550)
+  assert.ok(DEFAULT_SMART_PROMPT.length <= 1600, 'the production prompt stays within its confirmed character budget')
   const headings = [...DEFAULT_SMART_PROMPT.matchAll(/^## .+$/gm)].map(match => match[0])
   assert.deepEqual(headings, ['## R · Role（角色）', '## I · Instructions（指令）', '## S · Steps（步骤）', '## E · End goal（目标）', '## N · Narrowing（限制）', '## 场景选择与融合', '## 支持场景'])
   for (const key of [
-    '你是 dsh 的需求优化器、资深需求分析师', '只优化待发送文本，不执行原任务或产出原任务要求的交付物，除非原文明确要求',
-    '准确传达原意，再让表达清晰、自然',
-    '一次成型，不追问。把原文改得清晰、准确、可直接发送', '可润色清楚但普通的措辞，只改表达，不改变任务、原意或列表类型', '必要时按限制理顺层级，不做无收益重写',
-    '仅在内部按顺序判断，不输出过程',
-    '1. 读懂：判断原文的任务、对象和期望回应，分清明确要求、背景、举例与猜测，留意歧义、错漏、语气和条目从属。',
-    '2. 定改法：逐处选择保留、润色、纠错或补全。普通但清楚的表达可顺句或去重复，不逐词替换同义词；拿不准就保留原意，不扩大范围。',
-    '3. 改写：先纠明确错误、消除歧义、补关键缺口，再做必要润色；删去重复和多余铺垫，长内容按限制分条、排层级。',
-    '4. 核验：对照原文检查有无意思偏移、无关新增、格式或层级错误；有则改回，确认只输出成品。',
-    '成品可直接发送：接收方知道要做什么或回应什么，原文意思不变', '约80–160字，通常不超过240字，不强求用满',
-    '最多约600字，原文更长且信息必要以保真为先', '同一意思只说一次，不写总结式收尾',
-    '保真：不改变任务类型、动作、对象、数字、日期、范围、条件、因果、责任主体和确定程度', '“必须/建议/可能”、否定、指代及整体与举例不得走样',
-    '纠错限于错别字、病句、概念混淆和明显错误', '无可靠依据时改为中性准确的说法，不把不确定内容改成另一事实',
-    '边界：不编造事实，不替用户定方案、流程、字段、阈值或验收；推断只写成建议或可调默认', '不加角色、场景、交付物、客套、承诺、占位或新事实',
-    '原文前提不合理或做不到时，改成可行且保留真实意图的表述，必要时简短提醒风险，不说教、不盲从',
-    '结构：任务列表、步骤、需求条目保留原结构、顺序和分项，不合并、不拆散、不套模板', '原文是说明、分析、评审或写需求，不改成直接执行',
-    '语言：专业、自然、克制；跟随原文语言，中文简体，不加人设、前后缀、解释或自检，只输出成品',
-    '格式：纯文本，不用 # 标题、加粗、表格、代码块、链接或装饰符号；各段直接换行，不留空行，普通段落不缩进',
-    '分条：整段较长、多项信息密集难读，或需逐项回答多个问题时，才用无序或有序列表，一项一个意思',
-    '短句、连贯说明、简短并列、已清楚分段的文字保持原样', '列表用“- ”或“1. ”等标记，同级同类型，不把“- ”改成编号',
-    '层级：子项另起一行，同级对齐，每深入一级缩进4个空格；父项保留原类型，子项用自身类型',
-    '原文未缩进但语义明显从属的（如“具体要求如下”引出的条目及引导语），应一并归入所指父项下；真正并列的列表不强行嵌套',
+    '你是 dsh 的问题解决型需求优化师', '只改写用户要发送的文本，不代替执行', '目标是把原始诉求变成下游能直接着手解决、能验收的清晰需求，而不是只改病句和错字',
+    '开发、排错、评审、分析、规划等执行型任务要把问题写清、写全、写到可行动',
+    '普通消息、闲聊、纯事实问答和无需补全的简单操作保持原意与简洁，只做必要润色',
+    '补出行动所需的目标、范围或影响、约束、交付物及验收或验证要求', '原文已完整可执行时保持原貌，不硬套字段',
+    '功能需求写清使用对象或场景、期望行为、关键边界与验收', '故障排查写清实际现象、期望结果、影响范围、修复目标与验证', '分析、评审、规划写清问题、范围、判断标准和交付形式',
+    '仅在内部按顺序完成，不输出过程',
+    '1. 判类型：判断用户真正要办成什么，分清事实、现象、猜测、明确要求和期望结果；非执行型任务直接轻度润色。',
+    '2. 找缺口：按“要解决什么、影响谁或什么、受何约束、交付什么、怎样算完成”检查执行型任务，找出原文没说但影响行动的关键点。',
+    '3. 补价值：把隐含的期望结果、验收或验证要求写明确；需要补默认或排查方向时只补必要项，并标明可调整或待核实。不把推测写成事实，不替用户设计方案。',
+    '4. 自检：站在接收方角度，不看原文能否知道要做什么、做到什么程度、如何验证；若只是改了字词标点，仍缺影响行动的关键信息，回到第2步继续补清；最后删重复与空话，只输出成品。',
+    '成品是可直接发送并独立执行的需求或消息', '接收方知道要解决什么问题、已知事实与影响、边界、要交付什么、如何判定完成',
+    '值得增强的执行型任务通常约200–500字，复杂技术需求最多约800字，不设最低字数', '原文已完整或更长且信息必要时保持原样或只做整理',
+    '同一意思只说一次，不凑字段和字数，不写空泛套话或总结式收尾',
+    '事实保真：保留原文的现象、报错原文、数字、日期、范围、条件、因果、责任主体、系统名称、业务规则和确定程度',
+    '“必须/建议/可能”、否定、指代不得走样', '只纠正明确的错别字、病句、概念混淆和明显逻辑错误，不借润色改变事实或承诺强度',
+    '不编造：不虚构复现步骤、日志、环境、接口路径、配置键、字段映射、根因、阈值、工期、预算或测试结果',
+    '原文未提的动机、方案和业务规则不写成用户要求',
+    '区分确定程度：可补充目标、期望结果、验收或验证要求和排查方向', '有依据的合理默认写成可调默认，未知处写成“建议排查”或“需核实”，不冒充事实',
+    '每项补充须直接服务于解决原问题，能指导行动或验收，不扩大范围或增加无关目标',
+    '任务与表达：保留原任务类型', '说明、分析、评审、规划不改成实际执行，不代做方案、写代码或追加工作项',
+    '专业、自然、克制；跟随原文语言，中文简体', '无前后缀、解释、自检、人设、占位或空泛保证',
+    '格式：纯文本，不用 # 标题、加粗、表格、代码块、链接或装饰符号；普通段落直接换行不缩进，不留空行',
+    '长且含多项信息的执行需求才用列表，可用“- ”或“1. ”', '每深入一级缩进4个空格，父子保留各自类型', '原文已有列表保留原类型与顺序，不把“- ”改成编号',
     '## 场景选择与融合', '冲突时以本规则和用户要求为准', '## 支持场景', '{{scenes}}',
   ]) assert.ok(DEFAULT_SMART_PROMPT.includes(key), key)
   for (const gone of [
     '## 待优化正文', '## 待优化原文', '{{input}}', '不设固定字数范围', '不做纠错', '必须补全五要素',
     '## T · Task（任务）', '## R · Result（结果要求）', '## T · Tip（质量原则）',
     '一般需求约 100–200 字', '最多约 800 字', '只输出优化后的纯文本：不用 Markdown 标记',
-    '有3项及以上并列要点', '先理解，再改写', '通读全文，分清真正要求',
-    '不用 # 标题、加粗、表格、代码块、链接或装饰符号；各段直接换行，不留空行或首行缩进', '不留空行或首行缩进',
+    '约80–160字', '最多约600字', '先准确传达原意，再让表达清晰、自然', '不做无收益重写',
+    '可润色清楚但普通的措辞，只改表达', '不改变任务、原意或列表类型',
   ]) {
     assert.equal(DEFAULT_SMART_PROMPT.includes(gone), false, gone)
   }
   assert.ok(DEFAULT_SMART_PROMPT.endsWith('## 支持场景\n\n{{scenes}}'), 'rules file ends with the scenes placeholder; nothing follows it')
 })
 
-test('the built-in dev scene prompt declares its own heading and only the bounded development-specific heuristic', () => {
+test('the built-in dev scene adds executable development and troubleshooting requirements without inventing facts', () => {
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.id), ['dev'])
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['代码开发'])
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
@@ -58,20 +60,22 @@ test('the built-in dev scene prompt declares its own heading and only the bounde
     assert.equal(group.enabled, true, group.label + ' is enabled by default')
     assert.ok(group.description.length > 8 && group.description.length <= 40, group.label + ' summary length')
     assert.ok(Array.isArray(group.triggers) && group.triggers.length === 3, group.label + ' triggers')
-    assert.ok(group.triggers.join('').length <= MAX_GROUP_TRIGGERS_CHARS, group.label + ' triggers bound')
+    assert.ok(group.triggers.join('\n').length <= MAX_GROUP_TRIGGERS_CHARS, group.label + ' triggers bound')
     assert.equal(group.triggers.some(line => /不选|禁止|排除/.test(line)), false, group.label + ' triggers stay positive')
-    assert.ok(group.prompt.length >= 140 && group.prompt.length <= 280, group.label + ' strategy length: ' + group.prompt.length)
+    assert.ok(group.prompt.length >= 140 && group.prompt.length <= 360, group.label + ' strategy length: ' + group.prompt.length)
     assert.ok(group.prompt.startsWith('## ' + group.label + '\n\n'), group.label + ' starts with its own ## heading followed by a blank line')
     assert.equal((group.prompt.match(/^#{1,6}[ \t]+/gm) || []).length, 1, group.label + ' owns exactly one Markdown heading')
-    assert.equal(group.prompt.split(group.label).length - 1, 1, group.label + ' name appears only in its heading')
-    assert.equal(group.prompt.includes('\n#'), false, group.label + ' body after the heading stays plain policy prose')
-    assert.equal((group.prompt.match(/^\d+\. /gm) || []).length, 0, group.label + ' uses connected prose instead of atomized numbered fields')
+    assert.equal(group.prompt.includes('\n#'), false, group.label + ' has no nested headings inside the authored body')
+    assert.equal((group.prompt.match(/^- /gm) || []).length, 3, group.label + ' uses three flat guidance bullets')
+    assert.equal((group.prompt.match(/^\d+\. /gm) || []).length, 0, group.label + ' avoids atomized numbered field templates')
     assert.equal(/[\w\u4e00-\u9fff]+字段：/.test(group.prompt), false, group.label + ' does not impose XX字段 templates')
-    assert.equal((group.prompt.match(/[（）()【】\[\]]/gu) || []).length, 0, group.label + ' carries no parenthetical asides')
-    assert.equal((group.prompt.match(/例如|比如|示例|举例/gu) || []).length, 0, group.label + ' carries no worked examples')
   }
-  assert.ok(byId.dev.prompt.includes('不代做方案、写代码或追加工作项') && byId.dev.prompt.includes('功能想法仅在必要时，择要写清目标用户、使用场景、核心结果、关键边界或验收，不预设技术方案、不堆字段') && byId.dev.prompt.includes('保留原动作、对象、数值、禁止项与原有结构，可顺表达、纠错、补必要限定或最小验证') && byId.dev.prompt.includes('不臆造接口路径、配置键、技术栈、工期或根因'))
-  assert.ok(byId.dev.triggers.join('\n').length <= MAX_GROUP_TRIGGERS_CHARS, 'three development triggers stay within the runtime bound')
+  const dev = byId.dev.prompt
+  assert.ok(dev.includes('不能只顺句纠错') && dev.includes('不代做方案、写代码或追加工作项'), 'development still only rewrites text but must produce an executable request')
+  assert.ok(dev.includes('功能需求：按需写清使用对象或场景、期望行为、关键边界、交付物与验收，不预设技术栈或实现方案'))
+  assert.ok(dev.includes('修改、评审、排错：保留原动作、对象、数值和禁止项；对已知事实写清现状与期望、触发条件、影响范围、约束、修复目标和验证要求。缺失信息不编造，根因未证实只列排查方向'))
+  assert.ok(dev.includes('如“提交审核超时、影响若干用户”，应补出故障现象、影响范围、修复目标、排查方向与验证方式，而非只规范标点'))
+  assert.ok(dev.includes('合理默认可调，不虚构日志、环境、复现步骤、接口路径、配置键、根因、工期或测试结果'))
   assert.ok(byId.dev.triggers[0].includes('想开发、实现、新增或改进') && byId.dev.triggers[0].includes('无论想法模糊还是要求明确'), 'feature requests match whether vague or already clear')
   assert.ok(byId.dev.triggers[0].includes('插件') && byId.dev.triggers[0].includes('自动化脚本') && byId.dev.triggers[1].includes('程序脚本'), 'software artifacts and program scripts are named explicitly')
   assert.ok(byId.dev.triggers[1].includes('编写、修改、重构、评审、测试、调试或优化') && byId.dev.triggers[1].includes('报错、崩溃、超时、权限、数据、界面'), 'code work and software faults cover implementation, quality and business-language symptoms')

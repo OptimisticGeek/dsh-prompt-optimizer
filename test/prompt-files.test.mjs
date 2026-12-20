@@ -36,7 +36,7 @@ test('prompt directory holds the inline smart prompt, the editable expert defaul
   }
   const smartRaw = await readFile(path.join(promptDir, PROMPT_FILES.smart), 'utf8')
   assert.equal(normalizePromptAsset(smartRaw), DEFAULT_SMART_PROMPT)
-  assert.ok(DEFAULT_SMART_PROMPT.startsWith('## R · Role（角色）\n你是 dsh 的需求优化器'))
+  assert.ok(DEFAULT_SMART_PROMPT.startsWith('## R · Role（角色）\n你是 dsh 的问题解决型需求优化师'))
   assert.equal(smartRaw.includes('<!-- dsh:'), false, 'the smart prompt is plain readable Markdown without HTML markers')
   assert.equal(smartRaw.includes('## 场景选择与融合'), true)
   assert.equal(smartRaw.includes('## 支持场景\n\n{{scenes}}'), true)
@@ -45,7 +45,7 @@ test('prompt directory holds the inline smart prompt, the editable expert defaul
   assert.equal(smartRaw.includes('## 待优化原文'), false, 'neither input heading is stored in the editable prompt')
   assert.equal(smartRaw.includes('{{input}}'), false, 'input placeholder is owned by code, not by smart_default.md')
   assert.equal(smartRaw.trim().split('\n').at(-1), '{{scenes}}', 'the rules file ends with the scenes placeholder')
-  assert.equal(smartRaw.includes('只优化待发送文本，不执行原任务'), true, 'the material boundary is part of the prompt constraints')
+  assert.equal(smartRaw.includes('只改写用户要发送的文本，不代替执行'), true, 'the material boundary is part of the prompt constraints')
   assert.equal(smartRaw.includes('下方“待优化原文”'), false, 'no standalone bottom explanation remains')
   assert.equal(smartRaw.includes('改写末尾原文'), false, 'the old user-tail wording is gone')
   const expertRaw = await readFile(path.join(promptDir, PROMPT_FILES.expert), 'utf8')
@@ -200,20 +200,20 @@ test('asset normalization and placeholder substitution never reinterpret prompt 
   const groups = kit.getBuiltinPromptGroups()
   const emptyScenes = kit.buildOptimizationSystemPrompt({ smartPrompt: kit.DEFAULT_SMART_PROMPT, groups: [] })
   assert.equal(emptyScenes.includes('{{scenes}}'), false)
-  assert.ok(emptyScenes.startsWith('## R · Role（角色）\n你是 dsh 的需求优化器'))
+  assert.ok(emptyScenes.startsWith('## R · Role（角色）\n你是 dsh 的问题解决型需求优化师'))
 })
 
 test('source and built Host no longer embed built-in prompt bodies or scene metadata; browser bundle receives the editable text', async () => {
   const source = await readFile(path.join(root, 'src', 'shared', 'prompt.js'), 'utf8')
   const hostBundle = await readFile(path.join(root, 'index.js'), 'utf8')
-  for (const marker of ['你是 dsh 的需求优化器、资深需求分析师', '只优化待发送文本，不执行原任务', '每深入一级缩进4个空格', '仅在内部按顺序判断，不输出过程', '场景是专业视角', '把模糊开发请求优化为清晰、有边界的开发需求。', '想开发、实现、新增或改进软件功能、网站、应用、系统、插件、工具、自动化脚本、接口或算法，无论想法模糊还是要求明确。', "Object.freeze({ id: 'dev', label:"]) {
+  for (const marker of ['你是 dsh 的问题解决型需求优化师', '只改写用户要发送的文本，不代替执行', '每深入一级缩进4个空格，父子保留各自类型', '仅在内部按顺序完成，不输出过程', '场景是专业视角', '提交审核超时、影响若干用户', '把模糊开发请求优化为清晰、有边界的开发需求。', '想开发、实现、新增或改进软件功能、网站、应用、系统、插件、工具、自动化脚本、接口或算法，无论想法模糊还是要求明确。', "Object.freeze({ id: 'dev', label:"]) {
     assert.equal(source.includes(marker), false, 'shared logic must not embed prompt text: ' + marker)
     assert.equal(hostBundle.includes(marker), false, 'Host bundle must load prompt text from files: ' + marker)
   }
   const browserAssets = await readFile(path.join(root, 'src', 'client', 'prompt-assets.browser.js'), 'utf8')
   for (const removed of ['scene_template', 'smart_template', 'base_default']) assert.equal(browserAssets.includes(removed), false, 'browser loader only imports the merged smart prompt and scenes: ' + removed)
   const clientBundle = await readFile(path.join(root, 'client.js'), 'utf8')
-  assert.ok(clientBundle.includes('只优化待发送文本，不执行原任务') && clientBundle.includes('每深入一级缩进4个空格') && clientBundle.includes('仅在内部按顺序判断，不输出过程') && clientBundle.includes('场景是专业视角') && clientBundle.includes('{{scenes}}') && clientBundle.includes('## 待优化原文') && clientBundle.includes('{{input}}') && clientBundle.includes('## 代码开发') && clientBundle.includes('description: 把模糊开发请求优化为清晰、有边界的开发需求。') && clientBundle.includes('想开发、实现、新增或改进软件功能') && clientBundle.includes('triggers:'), 'browser text modules include the merged smart prompt and full scene files with metadata from prompt/')
+  assert.ok(clientBundle.includes('问题解决型需求优化师') && clientBundle.includes('只改写用户要发送的文本，不代替执行') && clientBundle.includes('每深入一级缩进4个空格，父子保留各自类型') && clientBundle.includes('仅在内部按顺序完成，不输出过程') && clientBundle.includes('提交审核超时、影响若干用户') && clientBundle.includes('场景是专业视角') && clientBundle.includes('{{scenes}}') && clientBundle.includes('## 待优化原文') && clientBundle.includes('{{input}}') && clientBundle.includes('## 代码开发') && clientBundle.includes('description: 把模糊开发请求优化为清晰、有边界的开发需求。') && clientBundle.includes('想开发、实现、新增或改进软件功能') && clientBundle.includes('triggers:'), 'browser text modules include the merged smart prompt and full scene files with metadata from prompt/')
   for (const removed of ['scene_template', 'smart_template', 'base_default']) assert.equal(clientBundle.includes(removed), false, 'browser bundle contains no template file references: ' + removed)
   const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   assert.ok(pkg.files.includes('prompt'), 'packaged artifact includes prompt directory')
