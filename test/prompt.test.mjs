@@ -8,27 +8,42 @@ import {
   serializePromptGroups,
 } from '../src/host/prompt-files.js'
 
-test('the smart prompt follows BRTR, stays concise and retains only the code-owned scene placeholder', () => {
-  assert.equal(DEFAULT_SMART_PROMPT.length, 1389)
-  assert.ok(DEFAULT_SMART_PROMPT.length <= 1664, 'the production prompt stays within its confirmed character budget')
+test('the smart prompt follows RISEN, stays within budget and carries the intent, hierarchy and list contracts', () => {
+  assert.equal(DEFAULT_SMART_PROMPT.length, 1365)
+  assert.ok(DEFAULT_SMART_PROMPT.length <= 1366, 'the production prompt stays within its confirmed character budget')
   const headings = [...DEFAULT_SMART_PROMPT.matchAll(/^## .+$/gm)].map(match => match[0])
-  assert.deepEqual(headings, ['## R · Role（角色）', '## T · Task（任务）', '## R · Result（结果要求）', '## T · Tip（质量原则）', '## 场景选择与融合', '## 支持场景'])
+  assert.deepEqual(headings, ['## R · Role（角色）', '## I · Instructions（指令）', '## S · Steps（步骤）', '## E · End goal（目标）', '## N · Narrowing（限制）', '## 场景选择与融合', '## 支持场景'])
   for (const key of [
-    '你是 dsh 的需求优化器、资深需求分析师', '你只优化文本，不替用户执行',
-    '先纠正原文的错别字、病句、用词不当、概念混淆、常识或逻辑错误',
-    '1. 明确指令、命令、简单操作', '不为显得专业而添加角色、场景、交付物、验收字段，不逐条扩写',
-    '2. 消息、邮件、回复', '不加客套、签名、承诺、占位符或新事实，篇幅接近原文',
-    '3. 模糊、口语化的一句话需求', '极短的一般需求约 100–200 字，最多不超过 300 字',
-    '不要写成完整需求文档，更不要替用户设计方案、流程、数据模型或新增工作项',
-    '4. 复杂且多方协作的需求', '原文本身已有多个目标、角色或约束时', '最多约 800 字，不套模板硬拆',
-    '任务列表、步骤或需求条目保留原结构与顺序', '不能为了“保真”沿用明显错误',
-    '专业价值来自补出真正影响结果的缺口、说清含糊处、纠正错误和给出合理的可调默认',
-    '原文基于常识错误或不合理前提提出做不到的目标时，把目标改成合理、可执行且保留真实意图的表述',
-    '不说教、不居高临下、不盲从错误前提', '跟随原文语言，中文用简体',
-    '只输出优化后的纯文本：不用 Markdown 标记', '自检留在内部，不加前后缀或解释',
-    '## 场景选择与融合', '以主规则和用户要求为准', '## 支持场景', '{{scenes}}',
+    '你是 dsh 的需求优化器、资深需求分析师', '只优化待发送文本，不执行原任务或产出原任务要求的交付物，除非原文明确要求',
+    '准确传达原意，再让表达清晰、自然',
+    '一次成型，不追问。把原文改得清晰、准确、可直接发送', '可润色清楚但普通的措辞，只改表达，不改变任务、原意或列表类型', '必要时按限制理顺层级，不做无收益重写',
+    '仅在内部按顺序判断，不输出过程',
+    '1. 读懂：判断原文的任务、对象和期望回应，分清明确要求、背景、举例与猜测，留意歧义、错漏、语气和条目从属。',
+    '2. 定改法：逐处选择保留、润色、纠错或补全。普通但清楚的表达可顺句或去重复，不逐词替换同义词；拿不准就保留原意，不扩大范围。',
+    '3. 改写：先纠明确错误、消除歧义、补关键缺口，再做必要润色；删去重复和多余铺垫，长内容按限制分条、排层级。',
+    '4. 核验：对照原文检查有无意思偏移、无关新增、格式或层级错误；有则改回，确认只输出成品。',
+    '成品可直接发送：接收方知道要做什么或回应什么，原文意思不变', '约80–160字，通常不超过240字，不强求用满',
+    '最多约600字，原文更长且信息必要以保真为先', '同一意思只说一次，不写总结式收尾',
+    '保真：不改变任务类型、动作、对象、数字、日期、范围、条件、因果、责任主体和确定程度', '“必须/建议/可能”、否定、指代及整体与举例不得走样',
+    '纠错限于错别字、病句、概念混淆和明显错误', '无可靠依据时改为中性准确的说法，不把不确定内容改成另一事实',
+    '边界：不编造事实，不替用户定方案、流程、字段、阈值或验收；推断只写成建议或可调默认', '不加角色、场景、交付物、客套、承诺、占位或新事实',
+    '原文前提不合理或做不到时，改成可行且保留真实意图的表述，必要时简短提醒风险，不说教、不盲从',
+    '结构：任务列表、步骤、需求条目保留原结构、顺序和分项，不合并、不拆散、不套模板', '原文是说明、分析、评审或写需求，不改成直接执行',
+    '语言：专业、自然、克制；跟随原文语言，中文简体，不加人设、前后缀、解释或自检，只输出成品',
+    '格式：纯文本，不用 # 标题、加粗、表格、代码块、链接或装饰符号；各段直接换行，不留空行，普通段落不缩进',
+    '分条：整段较长、多项信息密集难读，或需逐项回答多个问题时，才用无序或有序列表，一项一个意思',
+    '短句、连贯说明、简短并列、已清楚分段的文字保持原样', '列表用“- ”或“1. ”等标记，同级同类型，不把“- ”改成编号',
+    '层级：子项另起一行，同级对齐，每深入一级缩进4个空格；父项保留原类型，子项用自身类型',
+    '原文未缩进但语义明显从属的（如“具体要求如下”引出的条目及引导语），应一并归入所指父项下；真正并列的列表不强行嵌套',
+    '## 场景选择与融合', '冲突时以本规则和用户要求为准', '## 支持场景', '{{scenes}}',
   ]) assert.ok(DEFAULT_SMART_PROMPT.includes(key), key)
-  for (const gone of ['## 待优化正文', '## 待优化原文', '{{input}}', '不设固定字数范围', '不做纠错', '必须补全五要素']) {
+  for (const gone of [
+    '## 待优化正文', '## 待优化原文', '{{input}}', '不设固定字数范围', '不做纠错', '必须补全五要素',
+    '## T · Task（任务）', '## R · Result（结果要求）', '## T · Tip（质量原则）',
+    '一般需求约 100–200 字', '最多约 800 字', '只输出优化后的纯文本：不用 Markdown 标记',
+    '有3项及以上并列要点', '先理解，再改写', '通读全文，分清真正要求',
+    '不用 # 标题、加粗、表格、代码块、链接或装饰符号；各段直接换行，不留空行或首行缩进', '不留空行或首行缩进',
+  ]) {
     assert.equal(DEFAULT_SMART_PROMPT.includes(gone), false, gone)
   }
   assert.ok(DEFAULT_SMART_PROMPT.endsWith('## 支持场景\n\n{{scenes}}'), 'rules file ends with the scenes placeholder; nothing follows it')
@@ -39,9 +54,10 @@ test('the built-in dev scene prompt declares its own heading and only the bounde
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['代码开发'])
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
   for (const group of DEFAULT_PROMPT_GROUPS) {
-    assert.deepEqual(Object.keys(group), ['id', 'label', 'description', 'triggers', 'prompt'], group.label + ' schema')
+    assert.deepEqual(Object.keys(group), ['id', 'label', 'description', 'triggers', 'prompt', 'enabled'], group.label + ' schema')
+    assert.equal(group.enabled, true, group.label + ' is enabled by default')
     assert.ok(group.description.length > 8 && group.description.length <= 40, group.label + ' summary length')
-    assert.ok(Array.isArray(group.triggers) && group.triggers.length === 2, group.label + ' triggers')
+    assert.ok(Array.isArray(group.triggers) && group.triggers.length === 3, group.label + ' triggers')
     assert.ok(group.triggers.join('').length <= MAX_GROUP_TRIGGERS_CHARS, group.label + ' triggers bound')
     assert.equal(group.triggers.some(line => /不选|禁止|排除/.test(line)), false, group.label + ' triggers stay positive')
     assert.ok(group.prompt.length >= 140 && group.prompt.length <= 280, group.label + ' strategy length: ' + group.prompt.length)
@@ -54,8 +70,12 @@ test('the built-in dev scene prompt declares its own heading and only the bounde
     assert.equal((group.prompt.match(/[（）()【】\[\]]/gu) || []).length, 0, group.label + ' carries no parenthetical asides')
     assert.equal((group.prompt.match(/例如|比如|示例|举例/gu) || []).length, 0, group.label + ' carries no worked examples')
   }
-  assert.ok(byId.dev.prompt.includes('不代做方案、写代码或追加工作项') && byId.dev.prompt.includes('只纠错、补必要限定与最小验证') && byId.dev.prompt.includes('不臆造接口路径、配置键、技术栈、工期或根因'))
-  assert.ok(byId.dev.triggers.join('').includes('同步更新接口、配置、文档、说明与 skills'), 'development routing covers technical assets beyond code edits')
+  assert.ok(byId.dev.prompt.includes('不代做方案、写代码或追加工作项') && byId.dev.prompt.includes('功能想法仅在必要时，择要写清目标用户、使用场景、核心结果、关键边界或验收，不预设技术方案、不堆字段') && byId.dev.prompt.includes('保留原动作、对象、数值、禁止项与原有结构，可顺表达、纠错、补必要限定或最小验证') && byId.dev.prompt.includes('不臆造接口路径、配置键、技术栈、工期或根因'))
+  assert.ok(byId.dev.triggers.join('\n').length <= MAX_GROUP_TRIGGERS_CHARS, 'three development triggers stay within the runtime bound')
+  assert.ok(byId.dev.triggers[0].includes('想开发、实现、新增或改进') && byId.dev.triggers[0].includes('无论想法模糊还是要求明确'), 'feature requests match whether vague or already clear')
+  assert.ok(byId.dev.triggers[0].includes('插件') && byId.dev.triggers[0].includes('自动化脚本') && byId.dev.triggers[1].includes('程序脚本'), 'software artifacts and program scripts are named explicitly')
+  assert.ok(byId.dev.triggers[1].includes('编写、修改、重构、评审、测试、调试或优化') && byId.dev.triggers[1].includes('报错、崩溃、超时、权限、数据、界面'), 'code work and software faults cover implementation, quality and business-language symptoms')
+  assert.ok(byId.dev.triggers[2].includes('同步更新开发文档、部署配置、使用说明与 skills'), 'development routing keeps technical assets beyond code edits')
 })
 
 test('an empty setting means the built-in default, and only a real difference is stored', () => {
@@ -72,7 +92,7 @@ test('an empty setting means the built-in default, and only a real difference is
   assert.deepEqual(parsePromptGroups(stored).map(group => group.id), ['custom'])
   const copy = getBuiltinPromptGroups()
   copy[0].triggers.push('changed')
-  assert.equal(DEFAULT_PROMPT_GROUPS[0].triggers.length, 2, 'built-in copies must not mutate the frozen defaults')
+  assert.equal(DEFAULT_PROMPT_GROUPS[0].triggers.length, 3, 'built-in copies must not mutate the frozen defaults')
   assert.deepEqual(parsePromptGroups(DEFAULT_PROMPT_GROUPS_JSON), DEFAULT_PROMPT_GROUPS)
 })
 
@@ -88,9 +108,9 @@ test('legacy custom groups stay readable; old exclusions and the virtual smart i
     { id: 'no-prompt', label: '缺提示词', prompt: '  ' },
   ]))
   assert.deepEqual(parsed, [
-    { id: 'legal', label: '法务', description: '起草或审阅合同', triggers: ['起草或审阅合同'], prompt: '严谨审阅' },
-    { id: 'academic', label: '学术', description: '论文写作', triggers: ['写论文', '改论文'], prompt: '关注证据与引用' },
-    { id: 'empty', label: '空', description: '', triggers: [], prompt: '规则' },
+    { id: 'legal', label: '法务', description: '起草或审阅合同', triggers: ['起草或审阅合同'], prompt: '严谨审阅', enabled: true },
+    { id: 'academic', label: '学术', description: '论文写作', triggers: ['写论文', '改论文'], prompt: '关注证据与引用', enabled: true },
+    { id: 'empty', label: '空', description: '', triggers: [], prompt: '规则', enabled: true },
   ])
   for (const value of parsed) assert.equal('exclusions' in value, false)
   for (const raw of ['not json', '[]', {}, { schemaVersion: 7, groups: [] }, null]) assert.deepEqual(parsePromptGroups(raw), DEFAULT_PROMPT_GROUPS)
@@ -126,7 +146,7 @@ test('smart injects every scene under 支持场景; a concrete scene injects onl
   assert.equal(smart.includes('{{scenes}}'), false, 'the scenes placeholder is always resolved')
   assert.equal((smart.match(/^## 支持场景$/gm) || []).length, 1, 'smart nests every scene under one ## 支持场景 section')
   assert.equal((smart.match(/^### /gm) || []).length, 1, 'each scene name is a ### heading under 支持场景')
-  assert.equal((smart.match(/^## /gm) || []).length, 6, 'four BRTR sections + 场景选择与融合 + 支持场景')
+  assert.equal((smart.match(/^## /gm) || []).length, 7, 'five RISEN sections + 场景选择与融合 + 支持场景')
   assert.equal((smart.match(/^侧重点：$/gm) || []).length, 1)
   assert.equal((smart.match(/^触发条件：$/gm) || []).length, 1)
   assert.equal(smart.includes('禁止条件'), false)
@@ -143,7 +163,7 @@ test('smart injects every scene under 支持场景; a concrete scene injects onl
     assert.equal(smart.split('\n' + heading + '\n').length - 1, 0, group.label + ' no longer injects a second ## title')
     const focused = buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups, groupId: group.id })
     assert.ok(focused.includes(block), 'concrete mode renders only the selected scene profile for ' + group.label)
-    assert.equal((focused.match(/^## /gm) || []).length, 6, 'the merged prompt keeps all shared sections and 支持场景')
+    assert.equal((focused.match(/^## /gm) || []).length, 7, 'the merged prompt keeps all five RISEN sections, 场景选择与融合 and 支持场景')
     assert.equal((focused.match(/^### /gm) || []).length, 1, 'a concrete scene renders exactly one ### scene profile')
     assert.equal(focused.split('### ' + group.label).length - 1, 1)
     assert.equal(focused.includes('## 支持场景'), true)

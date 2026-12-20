@@ -890,6 +890,9 @@ var SMART_PROMPT_FILENAME = "smart_default.md";
 var INPUT_SECTION_HEADING = "## 待优化原文";
 var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n{{input}}";
 var BUILTIN_SCENE_IDS = Object.freeze(["dev"]);
+function isGroupEnabled(group) {
+  return group?.enabled !== false;
+}
 var TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu;
 var LEGACY_INJECTION_HEADING_LINE = /^##[ \t]+待优化(?:正文|原文)[ \t]*$/u;
 function normalizePromptAsset(raw) {
@@ -1036,7 +1039,7 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (triggers.length === 0) throw new Error(filename + ": triggers must contain at least one list item");
     if (triggers.join("\n").length > MAX_GROUP_TRIGGERS_CHARS) throw new Error(filename + ": triggers exceed " + MAX_GROUP_TRIGGERS_CHARS + " characters in total");
     if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
-    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt }));
+    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }));
   }
   const templates2 = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE });
   const defaultSceneBlock = extractSceneBlock(smartRules);
@@ -1105,18 +1108,30 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
       let triggers = normalizeConditionList(item.triggers, MAX_GROUP_TRIGGERS_CHARS);
       if (triggers.length === 0 && description !== "") triggers = [description];
       seen.add(id);
-      parsed.push({ id, label, description, triggers, prompt });
+      parsed.push({ id, label, description, triggers, prompt, enabled: item.enabled !== false });
       if (parsed.length >= MAX_PROMPT_GROUPS) break;
     }
     return parsed.length === 0 ? getBuiltinPromptGroups2() : parsed;
   }
-  function findPromptGroup2(groupsOrRaw, preferredId) {
+  function enabledPromptGroups2(groupsOrRaw) {
     const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups2(groupsOrRaw);
+    return groups.filter(isGroupEnabled);
+  }
+  function findPromptGroup2(groupsOrRaw, preferredId) {
+    const groups = enabledPromptGroups2(groupsOrRaw);
     return groups.find((group) => group.id === preferredId) ?? groups[0];
   }
+  function resolveGroupSelection2(groupsOrRaw, selectedGroupId) {
+    if (typeof selectedGroupId !== "string" || selectedGroupId === "" || isSmartGroupId2(selectedGroupId)) return SMART_GROUP_ID;
+    const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups2(groupsOrRaw);
+    const requested = groups.find((group) => group.id === selectedGroupId);
+    if (requested !== void 0) return isGroupEnabled(requested) ? requested.id : SMART_GROUP_ID;
+    return groups.find(isGroupEnabled)?.id ?? SMART_GROUP_ID;
+  }
   function resolveSelectedGroup2(groups, selectedGroupId) {
-    if (isSmartGroupId2(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
-    return findPromptGroup2(groups, selectedGroupId);
+    const id = resolveGroupSelection2(groups, selectedGroupId);
+    if (isSmartGroupId2(id)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
+    return findPromptGroup2(groups, id);
   }
   function sceneParts(group) {
     const normalized = String(group.prompt ?? "").replace(/\r\n?/g, "\n").trim();
@@ -1147,10 +1162,12 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
   }
   function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt2(smartPrompt);
-    const list = Array.isArray(groups) ? groups : parsePromptGroups2(groups);
+    const allGroups = Array.isArray(groups) ? groups : parsePromptGroups2(groups);
+    const list = enabledPromptGroups2(allGroups);
     const concreteScene = typeof groupId === "string" && groupId !== "" && !isSmartGroupId2(groupId);
-    const picked = concreteScene ? findPromptGroup2(list, groupId) : void 0;
-    const focused = concreteScene ? picked === void 0 ? [] : [picked] : list;
+    const selectedId = concreteScene ? resolveGroupSelection2(allGroups, groupId) : SMART_GROUP_ID;
+    const picked = isSmartGroupId2(selectedId) ? void 0 : list.find((group) => group.id === selectedId);
+    const focused = isSmartGroupId2(selectedId) ? list : picked === void 0 ? [] : [picked];
     let systemSource = effectivePrompt;
     if (!systemSource.includes("{{scenes}}")) {
       if (focused.length === 0 || defaultSceneBlock === "") return systemSource;
@@ -1173,7 +1190,9 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     normalizeSystemPrompt: normalizeSystemPrompt2,
     resolveSmartPrompt: resolveSmartPrompt2,
     parsePromptGroups: parsePromptGroups2,
+    enabledPromptGroups: enabledPromptGroups2,
     findPromptGroup: findPromptGroup2,
+    resolveGroupSelection: resolveGroupSelection2,
     resolveSelectedGroup: resolveSelectedGroup2,
     buildOptimizationSystemPrompt: buildOptimizationSystemPrompt2,
     buildOptimizationUserPrompt: buildOptimizationUserPrompt2,
@@ -1240,7 +1259,9 @@ var {
   normalizeSystemPrompt,
   resolveSmartPrompt,
   parsePromptGroups,
+  enabledPromptGroups,
   findPromptGroup,
+  resolveGroupSelection,
   resolveSelectedGroup,
   buildOptimizationSystemPrompt,
   buildOptimizationUserPrompt,
@@ -1532,11 +1553,12 @@ function currentOptimizationProfile(config, requestedGroupId) {
   const groups = parsePromptGroups(migrateLegacyGroupsJson(readConfigValue(config?.groupsJson, "")));
   const selectedGroupId = readConfigValue(config?.selectedGroupId, DEFAULT_SELECTED_GROUP_ID);
   const preferredId = typeof requestedGroupId === "string" && requestedGroupId !== "" ? requestedGroupId : selectedGroupId;
-  const smart = isSmartGroupId(preferredId);
-  const group = smart ? { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL } : findPromptGroup(groups, preferredId);
+  const group = resolveSelectedGroup(groups, preferredId);
+  const smart = isSmartGroupId(group.id);
   return {
     group,
     groups,
+    enabledGroups: enabledPromptGroups(groups),
     smart,
     smartPrompt,
     systemPrompt: buildOptimizationSystemPrompt({

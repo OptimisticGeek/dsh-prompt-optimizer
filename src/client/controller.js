@@ -1,7 +1,7 @@
 /** Browser-side optimizer state machine, undo history, scene selection, preferences, and pre-submit gate. */
 import { requestOptimization } from './api.js'
 import {
-  DEFAULT_SELECTED_GROUP_ID, parsePromptGroups, resolveSelectedGroup,
+  DEFAULT_SELECTED_GROUP_ID, isGroupEnabled, parsePromptGroups, resolveSelectedGroup,
 } from './prompt-assets.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
@@ -100,6 +100,8 @@ export class PromptOptimizerController {
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
     if (id === '') throw new Error('请选择有效的场景。')
+    const target = this.groups.find(group => group.id === id)
+    if (target !== undefined && !isGroupEnabled(target)) throw new Error('该场景已停用，请先启用后再选择。')
     return await this.writeSetting('selectedGroupId', id, '场景保存被拒绝，请检查插件配置权限后重试。', '场景保存失败，请检查与 DSH Host 的连接后重试。')
   }
 

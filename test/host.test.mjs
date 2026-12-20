@@ -85,12 +85,14 @@ test('runOptimization trims outer whitespace, removes blank lines and makes no c
   assert.deepEqual(Object.keys(result), ['optimizedText'])
 })
 
-test('runOptimization removes blank lines from model output while keeping indentation', async () => {
-  const raw = '第一行\r\n\r\n\r\n\r\n第二行\n\n   \n  - 子项\n\n\n第三行\n\n\n'
+test('runOptimization removes blank lines while keeping unordered, ordered and four-space nested indentation', async () => {
+  const raw = '第一行\r\n\r\n\r\n\r\n第二行\n\n   \n  - 子项\n\n\n第三行\n\n\n1. 父项一\n2. 父项二\n    具体要求如下：\n    - 子项一\n    - 子项二\n        1. 孙项\n3. 父项三\n\n\n'
   const seen = []
   const llm = { stream(options) { seen.push(options); return chunkStream(textTurn(raw)) } }
   const result = await runOptimization({ llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' })
-  assert.equal(result.optimizedText, '第一行\n第二行\n  - 子项\n第三行')
+  assert.equal(result.optimizedText, '第一行\n第二行\n  - 子项\n第三行\n1. 父项一\n2. 父项二\n    具体要求如下：\n    - 子项一\n    - 子项二\n        1. 孙项\n3. 父项三')
+  assert.ok(result.optimizedText.includes('\n2. 父项二\n    具体要求如下：\n    - 子项一\n'), 'a four-space child block stays nested under its ordered parent')
+  assert.ok(result.optimizedText.includes('\n    - 子项二\n        1. 孙项\n3. 父项三'), 'an eight-space ordered grandchild and the next top-level parent keep distinct levels')
   assert.equal(seen.length, 1, 'blank-line removal never adds a correction call')
 })
 
@@ -236,7 +238,7 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(seen[0].system.startsWith('我的自定义智能规则\n\n## 场景选择与融合'), true)
   assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the scene file declares its own title once under 支持场景')
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 想新增或改进一个功能、网站、应用、工具、脚本、接口或算法，拿不准怎样描述要求。'), true)
+  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 想开发、实现、新增或改进软件功能、网站、应用、系统、插件、工具、自动化脚本、接口或算法，无论想法模糊还是要求明确。\n- 要编写、修改、重构、评审、测试、调试或优化代码、程序脚本、软件，或排查报错、崩溃、超时、权限、数据、界面等软件故障。\n- 要调整技术配置、接口定义、数据结构，或同步更新开发文档、部署配置、使用说明与 skills。'), true)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n写一份接口说明')
 })
 
@@ -311,7 +313,7 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   const requestedSmart = currentOptimizationProfile(plainConfig({ selectedGroupId: 'dev' }), SMART_GROUP_ID)
   assert.equal(requestedSmart.smart, true)
   assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 1, 'the single built-in scene is a ### heading under 支持场景')
-  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 6, 'four BRTR headings + 场景选择与融合 + 支持场景')
+  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 7, 'five RISEN headings + 场景选择与融合 + 支持场景')
   assert.equal((smart.systemPrompt.match(/^## 支持场景$/gm) || []).length, 1, 'smart nests every scene under one ## 支持场景 section')
   assert.equal(smart.systemPrompt.includes('\n> '), false, 'scene rules are plain policy paragraphs, not quotes')
   for (const group of getBuiltinPromptGroups()) {

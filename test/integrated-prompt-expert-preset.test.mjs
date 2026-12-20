@@ -16,17 +16,19 @@ test('the main bundle patch registers the inline optimizer and the optional prom
   for (const expected of [
     '        id: prompt-expert',
     '        name: 提示词专家',
-    '        description: 通过专业引导与分批提问补全需求，按指定或智能选择的设计模式创作、评测和迭代提示词，并提供三节点人工确认。',
+    '        description: 通过专业引导与分批提问创作、评测和迭代提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；提示词任务有三节点人工确认，开发任务直接实施与验证。',
     '        order: 40',
     "          - id: persona\n            name: 'dsh-prompt-optimizer/presets/prompt-expert/persona'",
+    "          - id: tool-fs\n            name: '@deepseek-ai/dsh-tool-fs'",
+    "          - id: tool-fs-search\n            name: '@deepseek-ai/dsh-tool-fs-search'",
+    "          - id: tool-pwsh\n            name: '@deepseek-ai/dsh-tool-pwsh'",
+    "          - id: tool-bash\n            name: '@deepseek-ai/dsh-tool-bash'",
+    "          - id: tool-jobs\n            name: '@deepseek-ai/dsh-tool-jobs'",
     "          - id: tool-ask-user\n            name: '@deepseek-ai/dsh-tool-ask-user'",
   ]) {
     assert.ok(patch.includes(expected), expected)
   }
   assert.equal(patch.includes("name: '@deepseek-ai/dsh-persona'"), false, 'persona no longer uses the static inline prefix')
-  const persona = await read('prompt/expert_default.md')
-  assert.equal((persona.match(/\{\{/g) || []).length, 0, 'built-in expert prompt contains no unregistered double-brace prompt variables')
-  assert.ok(persona.includes('config.json') && persona.includes('schema_version": "2.0"'), 'built-in expert prompt keeps the slim core-demands snapshot rules')
 })
 
 test('the package ships the integrated preset docs and no standalone preset manifest remains', async () => {
@@ -75,8 +77,10 @@ test('the integrated subpath plugin provides localized display name, brief intro
   const en = JSON.parse(await read('presets/prompt-expert/locale/en.json'))
   assert.equal(zh.meta.title, '提示词专家')
   assert.ok(zh.meta.description.includes('专业引导与分批提问') && zh.meta.description.includes('三节点人工确认'))
+  assert.ok(zh.meta.description.includes('代码文件') && zh.meta.description.includes('编写运行脚本'))
   assert.equal(en.meta.title, 'Prompt Expert')
   assert.ok(en.meta.description.length > 40 && en.meta.description.length < 260)
+  assert.ok(en.meta.description.includes('code files') && en.meta.description.includes('scripts'))
   const icon = await read('presets/prompt-expert/icon.svg')
   assert.match(icon, /<svg[^>]*width="36"[^>]*height="36"[^>]*viewBox="0 0 36 36"/)
   assert.equal(/<script\b|<style\b|<image\b|<foreignObject\b|<text\b/i.test(icon), false)

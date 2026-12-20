@@ -68,6 +68,9 @@ test('apply registers toolbar, in-composer busy overlay and Plugins-page setting
   assert.equal(toolbarTree.type.name, 'PromptOptimizeToolbar')
   assert.equal(typeof toolbarTree.props.controller, 'object')
   assert.notEqual(toolbarTree.props.controller, null)
+  const toolbarDump = JSON.stringify(toolbarTree.type(toolbarTree.props))
+  assert.ok(toolbarDump.includes('dsh-po-toolbar'), 'toolbar renders through its actual React hook imports')
+  assert.ok(toolbarDump.includes('优化提示词'), 'toolbar exposes the manual optimization action')
   const busyTree = registrations[1].component({ sessionId: 's1' })
   assert.equal(busyTree.type.name, 'PromptOptimizeBusyOverlay')
   assert.notEqual(busyTree.props.controller, null)
@@ -190,8 +193,8 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   }
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const smartOption = components.indexOf('<option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>')
-  const realOptions = components.indexOf('{groups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}')
-  assert.ok(smartOption > 0 && realOptions > smartOption, 'composer lists only the plain smart choice followed by real scenes')
+  const realOptions = components.indexOf('{enabledGroups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}')
+  assert.ok(smartOption > 0 && realOptions > smartOption, 'composer lists only the plain smart choice followed by enabled real scenes')
   assert.equal(components.includes('<option value={NO_SCENE_GROUP_ID}'), false)
   assert.equal(components.includes('（全部场景）'), false)
   assert.equal(components.includes('未选择场景'), false)
@@ -225,7 +228,7 @@ test('redesigned settings ship the plain-language labels, native form structure 
     assert.ok(bundle.includes(`"data-dsh-po-field": "${field}"`), `missing editable field: ${field}`)
   }
   assert.ok(settings.includes('data-dsh-po-field={field}') && settings.includes('field="systemPrompt"') && settings.includes('field="expertPrompt"'), 'both prompt editors expose their data field hooks')
-  for (const action of ['settings-auto', 'edit-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
+  for (const action of ['settings-auto', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
     assert.ok(bundle.includes(`"data-dsh-po-action": "${action}"`), `missing interaction hook: ${action}`)
   }
   for (const action of ['toggle-standard', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {

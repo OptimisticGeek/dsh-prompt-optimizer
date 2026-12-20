@@ -28,6 +28,11 @@ export const INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + '\n\n{{input}}'
 /** Built-in scene order/codes. All display metadata and prompt text come from each ${id}_default.md file. */
 export const BUILTIN_SCENE_IDS = Object.freeze(['dev'])
 
+/** Only an explicit stored `false` disables a scene; legacy records without the field stay enabled. */
+export function isGroupEnabled(group) {
+  return group?.enabled !== false
+}
+
 const TEMPLATE_PLACEHOLDER = /\{\{([A-Za-z][A-Za-z0-9]*)\}\}/gu
 // Previous versions allowed either heading inside the editable smart prompt. They are now recognized only to strip legacy saved custom prompts.
 const LEGACY_INJECTION_HEADING_LINE = /^##[ \t]+待优化(?:正文|原文)[ \t]*$/u
@@ -200,7 +205,7 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (triggers.length === 0) throw new Error(filename + ': triggers must contain at least one list item')
     if (triggers.join('\n').length > MAX_GROUP_TRIGGERS_CHARS) throw new Error(filename + ': triggers exceed ' + MAX_GROUP_TRIGGERS_CHARS + ' characters in total')
     if (triggers.length !== scene.triggers.length) throw new Error(filename + ': triggers must not be empty')
-    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt }))
+    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }))
   }
   // system is the editable rules/scenes only; user is the immutable code-owned input suffix.
   const templates = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE })
@@ -272,20 +277,40 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
       let triggers = normalizeConditionList(item.triggers, MAX_GROUP_TRIGGERS_CHARS)
       if (triggers.length === 0 && description !== '') triggers = [description]
       seen.add(id)
-      parsed.push({ id, label, description, triggers, prompt })
+      parsed.push({ id, label, description, triggers, prompt, enabled: item.enabled !== false })
       if (parsed.length >= MAX_PROMPT_GROUPS) break
     }
     return parsed.length === 0 ? getBuiltinPromptGroups() : parsed
   }
 
-  function findPromptGroup(groupsOrRaw, preferredId) {
+  /** Enabled scenes only; disabled scenes stay in settings but never enter prompts or selection menus. */
+  function enabledPromptGroups(groupsOrRaw) {
     const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups(groupsOrRaw)
+    return groups.filter(isGroupEnabled)
+  }
+
+  function findPromptGroup(groupsOrRaw, preferredId) {
+    const groups = enabledPromptGroups(groupsOrRaw)
     return groups.find(group => group.id === preferredId) ?? groups[0]
   }
 
+  /**
+   * Resolve a saved or requested scene id to the id that may actually be used.
+   * Smart is always selectable; a concrete choice that is disabled falls back to
+   * smart, while an unknown legacy id keeps the old first-enabled fallback.
+   */
+  function resolveGroupSelection(groupsOrRaw, selectedGroupId) {
+    if (typeof selectedGroupId !== 'string' || selectedGroupId === '' || isSmartGroupId(selectedGroupId)) return SMART_GROUP_ID
+    const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups(groupsOrRaw)
+    const requested = groups.find(group => group.id === selectedGroupId)
+    if (requested !== undefined) return isGroupEnabled(requested) ? requested.id : SMART_GROUP_ID
+    return groups.find(isGroupEnabled)?.id ?? SMART_GROUP_ID
+  }
+
   function resolveSelectedGroup(groups, selectedGroupId) {
-    if (isSmartGroupId(selectedGroupId)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL }
-    return findPromptGroup(groups, selectedGroupId)
+    const id = resolveGroupSelection(groups, selectedGroupId)
+    if (isSmartGroupId(id)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL }
+    return findPromptGroup(groups, id)
   }
 
   /**
@@ -332,10 +357,12 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
 
   function buildOptimizationSystemPrompt({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt(smartPrompt)
-    const list = Array.isArray(groups) ? groups : parsePromptGroups(groups)
+    const allGroups = Array.isArray(groups) ? groups : parsePromptGroups(groups)
+    const list = enabledPromptGroups(allGroups)
     const concreteScene = typeof groupId === 'string' && groupId !== '' && !isSmartGroupId(groupId)
-    const picked = concreteScene ? findPromptGroup(list, groupId) : undefined
-    const focused = concreteScene ? (picked === undefined ? [] : [picked]) : list
+    const selectedId = concreteScene ? resolveGroupSelection(allGroups, groupId) : SMART_GROUP_ID
+    const picked = isSmartGroupId(selectedId) ? undefined : list.find(group => group.id === selectedId)
+    const focused = isSmartGroupId(selectedId) ? list : (picked === undefined ? [] : [picked])
     let systemSource = effectivePrompt
     if (!systemSource.includes('{{scenes}}')) {
       if (focused.length === 0 || defaultSceneBlock === '') return systemSource
@@ -354,7 +381,8 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
   return Object.freeze({
     DEFAULT_SMART_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,
     isSmartGroupId, serializePromptGroups, getBuiltinPromptGroups, normalizeSystemPrompt, resolveSmartPrompt,
-    parsePromptGroups, findPromptGroup, resolveSelectedGroup, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
+    parsePromptGroups, enabledPromptGroups, findPromptGroup, resolveGroupSelection, resolveSelectedGroup,
+    buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
     templates,
   })
 }

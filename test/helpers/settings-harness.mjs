@@ -67,9 +67,11 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
   const states = []
   const refs = []
   const effectRecords = []
+  const callbackRecords = []
   let stateCursor = 0
   let refCursor = 0
   let effectCursor = 0
+  let callbackCursor = 0
   let pendingEffects = []
 
   const form = {
@@ -97,6 +99,8 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
       snapshot.revision = (snapshot.revision ?? 0) + 1
       return true
     },
+    subscribe: () => () => {},
+    getSessionState: () => options.sessionState ?? { status: 'idle' },
     ...(options.controller ?? {}),
   }
 
@@ -115,7 +119,15 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
       return refs[index]
     },
     useMemo(factory) { return factory() },
-    useCallback(fn) { return fn },
+    useCallback(fn, deps) {
+      const index = callbackCursor++
+      const previous = callbackRecords[index]
+      if (previous !== undefined && (deps === undefined || (deps.length === previous.deps.length && deps.every((value, i) => Object.is(value, previous.deps[i]))))) {
+        return previous.fn
+      }
+      callbackRecords[index] = { fn, deps: deps ?? [] }
+      return fn
+    },
     useEffect(effect, deps) {
       const index = effectCursor++
       const previous = effectRecords[index]
@@ -136,7 +148,7 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
       register(options, component) { registrations.push({ options, component }); return () => {} },
     },
   })
-  const element = registrations[2].component({})
+  const element = registrations[options.entryIndex ?? 2].component(options.entryProps ?? {})
   const Root = element.type
   const rootProps = { ...element.props, controller, form }
 
@@ -162,6 +174,7 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
       stateCursor = 0
       refCursor = 0
       effectCursor = 0
+      callbackCursor = 0
       pendingEffects = []
       const tree = expand(Root(rootProps))
       const effects = pendingEffects
@@ -177,4 +190,19 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
     render,
     dispose() { for (const dispose of disposers) { try { dispose() } catch { /* best-effort cleanup */ } } },
   }
+}
+
+/** Mount the real composer toolbar entry against the same mutable config snapshot. */
+export function mountToolbar(definition, initialSnapshot, options = {}) {
+  const input = { draft: '', phase: 'plain', occurrences: [], ...(options.input ?? {}) }
+  return mountSettings(definition, initialSnapshot, {
+    ...options,
+    entryIndex: 0,
+    entryProps: {
+      sessionId: options.sessionId ?? 's1',
+      useInput: selector => selector(input),
+      inputActions: { setDraft() {} },
+      ...(options.entryProps ?? {}),
+    },
+  })
 }

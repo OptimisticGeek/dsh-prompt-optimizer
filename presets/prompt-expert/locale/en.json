@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Expert",
-    "description": "Refine vague needs through expert guidance and batched questions, then author, evaluate, and iteratively optimize prompts with a user-chosen or intelligently selected design pattern and explicit human confirmation gates."
+    "description": "Author, evaluate, and iterate prompts through batched questions and confirmation gates, and also read, edit, and verify code files, fix defects, and write and run scripts directly."
   }
 }

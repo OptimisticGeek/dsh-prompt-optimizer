@@ -1,10 +1,10 @@
-import { createElement as h, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isComposerUndoContext, isUndoOptimizationShortcut } from './undo-shortcut.js'
 import { resolveToolbarAction } from './toolbar-action.js'
 import { shouldOccupyComposer, takeOverComposerCard } from './composer-busy.js'
 import {
   DEFAULT_SELECTED_GROUP_ID, SMART_GROUP_ID, SMART_GROUP_LABEL,
-  isSmartGroupId, parsePromptGroups, resolveSelectedGroup,
+  isGroupEnabled, isSmartGroupId, parsePromptGroups, resolveSelectedGroup,
 } from './prompt-assets.js'
 
 function SparklesIcon({ size = 14 }) {
@@ -58,6 +58,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const loading = state.status === 'loading'
   const groupsJson = config.status === 'ready' ? config.value?.groupsJson : undefined
   const groups = useMemo(() => parsePromptGroups(groupsJson), [groupsJson])
+  const enabledGroups = useMemo(() => groups.filter(isGroupEnabled), [groups])
   const configuredGroupId = config.status === 'ready' && typeof config.value?.selectedGroupId === 'string' && config.value.selectedGroupId !== '' ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
   const selectedGroup = resolveSelectedGroup(groups, configuredGroupId)
   const smartSelected = isSmartGroupId(selectedGroup.id)
@@ -185,7 +186,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
         data-dsh-po-action="group"
       >
         <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>
-        {groups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}
+        {enabledGroups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}
       </select>
       <button
         type="button"

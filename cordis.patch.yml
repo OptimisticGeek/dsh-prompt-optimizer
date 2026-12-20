@@ -8,10 +8,9 @@
 # independent and unchanged by this preset row. Existing sessions keep their
 # original composition; choose 提示词专家 when creating a new session.
 #
-# In the integrated persona, {{...}} groups are interpolated strictly by
-# DSH. The persona therefore describes output placeholder syntax without
-# containing literal double-brace groups; the model emits real double-brace
-# placeholders in the prompts it writes for the user.
+# The integrated persona is registered with interpolate:false. Literal
+# double-brace examples therefore stay literal; the model emits real
+# double-brace placeholders in the prompts it writes for the user.
 - insert:
     - id: dsh-prompt-optimizer
       name: 'dsh-prompt-optimizer'
@@ -20,7 +19,7 @@
       config:
         id: prompt-expert
         name: 提示词专家
-        description: 通过专业引导与分批提问补全需求，按指定或智能选择的设计模式创作、评测和迭代提示词，并提供三节点人工确认。
+        description: 通过专业引导与分批提问创作、评测和迭代提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；提示词任务有三节点人工确认，开发任务直接实施与验证。
         order: 40
         plugins:
           - id: persona

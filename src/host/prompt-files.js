@@ -58,5 +58,6 @@ export const DEFAULT_EXPERT_PROMPT = promptAssets.expertDefault
 export const {
   DEFAULT_SMART_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,
   isSmartGroupId, serializePromptGroups, getBuiltinPromptGroups, normalizeSystemPrompt, resolveSmartPrompt,
-  parsePromptGroups, findPromptGroup, resolveSelectedGroup, buildOptimizationSystemPrompt, buildOptimizationUserPrompt, templates,
+  parsePromptGroups, enabledPromptGroups, findPromptGroup, resolveGroupSelection, resolveSelectedGroup,
+  buildOptimizationSystemPrompt, buildOptimizationUserPrompt, templates,
 } = promptKit

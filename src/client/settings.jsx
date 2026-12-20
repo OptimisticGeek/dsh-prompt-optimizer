@@ -11,7 +11,7 @@ import {
   DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SMART_PROMPT,
   MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS,
   MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
-  normalizeExpertPrompt, normalizeSystemPrompt,
+  isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, resolveGroupSelection,
 } from './prompt-assets.js'
 import { checkSettingsDraft, conditionLength, conditionLines, createSettingsDraft } from './settings-draft.js'
 
@@ -134,7 +134,7 @@ function PromptEditor({ id, value, help, count, max, error, tooLong, locked, onC
 
 function ScenesPanel({
   groups, editingId, newSceneId, touched, errors, locked,
-  onEdit, onCloseEditor, onCancelNew, onNew, onDelete, onPatch, onBlurField,
+  onEdit, onCloseEditor, onCancelNew, onNew, onDelete, onPatch, onBlurField, onToggleEnabled,
 }) {
   const editingGroup = groups.find(group => group.id === editingId)
   const creating = newSceneId !== null && editingId === newSceneId
@@ -151,7 +151,7 @@ function ScenesPanel({
   return (
     <div className="dsh-po-scenes">
       <div className="dsh-po-scenes-intro">
-        <p className="dsh-po-hint">每个场景是一套专门的改写要求，点击即可编辑；「智能场景」会按适用请求自动挑选。最多可保留 {MAX_PROMPT_GROUPS} 个场景。</p>
+        <p className="dsh-po-hint">每个场景是一套专门的改写要求，点击即可编辑；「智能场景」会按适用请求自动挑选已启用的场景。停用后不会注入「智能场景」，也不会出现在场景下拉选项中，配置仍会保留，可随时重新启用。最多可保留 {MAX_PROMPT_GROUPS} 个场景。</p>
         <button type="button" className="dsh-po-btn is-outline is-small" onClick={onNew} disabled={locked || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">
           <PlusIcon />新建场景
         </button>
@@ -159,11 +159,13 @@ function ScenesPanel({
       <ul className="dsh-po-scene-list" aria-label="场景列表，点击可编辑">
         {groups.map(group => {
           const isEditing = editingId === group.id
+          const enabled = isGroupEnabled(group)
+          const displayLabel = group.label.trim() || '新场景（未完成）'
           return (
-            <li key={group.id} className="dsh-po-scene-entry">
+            <li key={group.id} className={`dsh-po-scene-entry${isEditing ? ' is-editing' : ''}${enabled ? '' : ' is-disabled'}`}>
               <button
                 type="button"
-                className={`dsh-po-scene-row${isEditing ? ' is-editing' : ''}`}
+                className="dsh-po-scene-row"
                 onClick={() => { onEdit(group.id) }}
                 disabled={locked}
                 aria-expanded={isEditing}
@@ -173,13 +175,31 @@ function ScenesPanel({
               >
                 <span className="dsh-po-scene-copy">
                   <span className="dsh-po-scene-label">
-                    <strong>{group.label.trim() || '新场景（未完成）'}</strong>
+                    <strong>{displayLabel}</strong>
                     {group.id === newSceneId ? <span className="dsh-po-tag is-info">未保存</span> : null}
                   </span>
                   <span className="dsh-po-scene-desc">{group.description.trim() || '暂无简介'}</span>
                 </span>
                 <ChevronIcon open={isEditing} />
               </button>
+              <div className="dsh-po-scene-toggle">
+                <span className={`dsh-po-scene-state${enabled ? ' is-on' : ''}`} aria-hidden="true">{enabled ? '已启用' : '已停用'}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={`启用场景：${displayLabel}`}
+                  title={enabled ? '已启用，点击停用' : '已停用，点击启用'}
+                  className="dsh-po-switch dsh-po-scene-switch"
+                  onClick={() => { onToggleEnabled(group.id) }}
+                  disabled={locked}
+                  data-dsh-po-action="toggle-group"
+                  data-dsh-po-field="groupEnabled"
+                  data-dsh-po-group={group.id}
+                >
+                  <span className="dsh-po-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
             </li>
           )
         })}
@@ -360,6 +380,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const dirty = ready && evaluation.dirty
   const canSave = writable && dirty && !evaluation.invalid && !saving && !resetting
   const canRestoreDefaults = writable && !saving && !resetting
+  const enabledSceneCount = draft.groups.filter(isGroupEnabled).length
   const smartPreview = useMemo(() => buildSmartPromptPreview({
     systemPrompt: ready ? accepted.systemPrompt : '',
     groupsJson: ready ? accepted.groupsJson : '',
@@ -385,7 +406,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const handleSceneChoice = useCallback((event) => {
     if (locked) return
     const next = event.target.value
-    if (next !== SMART_GROUP_ID && !draft.groups.some(group => group.id === next)) return
+    if (next !== SMART_GROUP_ID && !draft.groups.some(group => group.id === next && isGroupEnabled(group))) return
     setDraft(previous => ({ ...previous, selectedGroupId: next }))
     markEdited()
   }, [draft.groups, locked, markEdited])
@@ -414,6 +435,17 @@ export function PromptOptimizerSettings({ controller, form }) {
     markEdited()
   }, [handleTouchScene, locked, markEdited])
 
+  const handleToggleSceneEnabled = useCallback((id) => {
+    if (locked) return
+    setDraft(previous => {
+      const target = previous.groups.find(group => group.id === id)
+      if (target === undefined) return previous
+      const groups = previous.groups.map(group => group.id === id ? { ...group, enabled: !isGroupEnabled(group) } : group)
+      return { ...previous, groups, selectedGroupId: resolveGroupSelection(groups, previous.selectedGroupId) }
+    })
+    markEdited()
+  }, [locked, markEdited])
+
   const handleNewScene = useCallback(() => {
     if (locked || draft.groups.length >= MAX_PROMPT_GROUPS) return
     if (newSceneId !== null && draft.groups.some(group => group.id === newSceneId)) {
@@ -425,7 +457,7 @@ export function PromptOptimizerSettings({ controller, form }) {
     newSceneReturnRef.current = draft.selectedGroupId
     setDraft(previous => ({
       ...previous,
-      groups: [...previous.groups, { id, label: '', description: '', triggersText: '', prompt: '' }],
+      groups: [...previous.groups, { id, label: '', description: '', triggersText: '', prompt: '', enabled: true }],
       // Creating a scene makes it the default, matching the existing one-step create-and-select flow;
       // both changes are now saved together at the footer.
       selectedGroupId: id,
@@ -444,9 +476,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       let selection = previous.selectedGroupId
       if (selection === id) {
         const preferred = newSceneReturnRef.current
-        selection = preferred === SMART_GROUP_ID || remaining.some(group => group.id === preferred)
-          ? preferred
-          : remaining[0]?.id ?? SMART_GROUP_ID
+        selection = resolveGroupSelection(remaining, preferred)
       }
       return { ...previous, groups: remaining, selectedGroupId: selection }
     })
@@ -460,16 +490,15 @@ export function PromptOptimizerSettings({ controller, form }) {
     if (locked || draft.groups.length <= 1) return
     const remaining = draft.groups.filter(group => group.id !== id)
     const deletingNew = id === newSceneId
+    const fallbackSelection = remaining.find(isGroupEnabled)?.id ?? SMART_GROUP_ID
     setDraft(previous => {
       let selection = previous.selectedGroupId
       if (selection === id) {
         if (deletingNew) {
           const preferred = newSceneReturnRef.current
-          selection = preferred === SMART_GROUP_ID || remaining.some(group => group.id === preferred)
-            ? preferred
-            : remaining[0]?.id ?? SMART_GROUP_ID
+          selection = resolveGroupSelection(remaining, preferred)
         } else {
-          selection = remaining[0]?.id ?? SMART_GROUP_ID
+          selection = fallbackSelection
         }
       }
       return { ...previous, groups: previous.groups.filter(group => group.id !== id), selectedGroupId: selection }
@@ -615,9 +644,9 @@ export function PromptOptimizerSettings({ controller, form }) {
               data-dsh-po-field="selectedGroupId"
             >
               <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}（推荐）</option>
-              {draft.groups.map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新场景（未填写名称）'}</option>)}
+              {draft.groups.filter(isGroupEnabled).map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新场景（未填写名称）'}</option>)}
             </select>
-            <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能场景」会按每次要优化的内容自动选择合适的场景；也可以固定使用某一个。</p>
+            <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能场景」会按每次要优化的内容自动选择合适的场景；也可以固定使用某一个已启用的场景。</p>
           </div>
         </div>
       </section>
@@ -655,9 +684,9 @@ export function PromptOptimizerSettings({ controller, form }) {
           <Disclosure
             section="prompt-groups"
             title="优化场景"
-            hint="为不同任务准备不同的改写要求；智能场景会自动挑选。"
-            tag={`${draft.groups.length} 个场景`}
-            tagTone="neutral"
+            hint="为不同任务准备不同的改写要求；可逐个启用或停用，智能场景只挑选已启用的场景。"
+            tag={enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个场景` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个场景`}
+            tagTone={enabledSceneCount === draft.groups.length ? 'neutral' : 'info'}
             open={panels.scenes}
             onToggle={() => { togglePanel('scenes') }}
             action="toggle-scenes"
@@ -676,6 +705,7 @@ export function PromptOptimizerSettings({ controller, form }) {
               onDelete={handleDeleteScene}
               onPatch={handlePatchScene}
               onBlurField={handleTouchScene}
+              onToggleEnabled={handleToggleSceneEnabled}
             />
           </Disclosure>
 

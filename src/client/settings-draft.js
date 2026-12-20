@@ -9,8 +9,8 @@ import {
   DEFAULT_EXPERT_PROMPT, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SMART_PROMPT,
   MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS,
   MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_SYSTEM_PROMPT_CHARS,
-  SMART_GROUP_ID, normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups,
-  serializePromptGroups,
+  SMART_GROUP_ID, isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups,
+  resolveGroupSelection, serializePromptGroups,
 } from './prompt-assets.js'
 
 /** One trigger per line; surrounding and repeated whitespace is ignored. */
@@ -35,9 +35,7 @@ function storedTexts(value) {
 }
 
 function validSelection(raw, groups) {
-  if (raw === SMART_GROUP_ID) return SMART_GROUP_ID
-  if (groups.some(group => group.id === raw)) return raw
-  return groups[0]?.id ?? SMART_GROUP_ID
+  return resolveGroupSelection(groups, raw)
 }
 
 function groupForEdit(group) {
@@ -47,6 +45,7 @@ function groupForEdit(group) {
     description: group.description ?? '',
     triggersText: (group.triggers ?? []).join('\n'),
     prompt: group.prompt,
+    enabled: isGroupEnabled(group),
   }
 }
 
@@ -71,6 +70,7 @@ export function normalizeGroupDraft(group) {
     description: String(group.description ?? '').trim(),
     triggers: lines,
     prompt: String(group.prompt ?? '').trim(),
+    enabled: group.enabled !== false,
   }
 }
 
@@ -114,16 +114,22 @@ export function checkSettingsDraft(value, draft) {
     if (Object.keys(fieldErrors).length > 0) errors[group.id] = fieldErrors
   })
 
-  const selectedExists = draft.selectedGroupId === SMART_GROUP_ID || normalizedGroups.some(group => group.id === draft.selectedGroupId)
+  const selectedGroup = draft.selectedGroupId === SMART_GROUP_ID
+    ? undefined
+    : normalizedGroups.find(group => group.id === draft.selectedGroupId)
+  const selectedMissing = draft.selectedGroupId !== SMART_GROUP_ID && selectedGroup === undefined
+  // Disabling the currently fixed scene moves the selection to smart (or the
+  // first enabled scene when the old id was unknown), never to a disabled one.
+  const selectedGroupId = validSelection(draft.selectedGroupId, normalizedGroups)
   const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS
     || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS
     || Object.keys(errors).length > 0
-    || !selectedExists
+    || selectedMissing
   const autoDirty = draft.auto !== accepted.auto
   const systemDirty = normalizedSystem !== baselineSystem
   const expertDirty = normalizedExpert !== baselineExpert
   const groupsDirty = groupsJson !== baselineGroupsJson
-  const selectedDirty = selectedExists && draft.selectedGroupId !== baselineSelected
+  const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected
   const ops = []
 
   if (autoDirty) ops.push({ op: 'set', path: ['optimizeBeforeSend'], value: Boolean(draft.auto) })
@@ -131,10 +137,10 @@ export function checkSettingsDraft(value, draft) {
   if (expertDirty) ops.push({ op: 'set', path: ['expertPrompt'], value: expertValue })
   // Save the catalogue before a selection that may point at a newly created scene.
   if (groupsDirty) ops.push({ op: 'set', path: ['groupsJson'], value: groupsJson })
-  if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: draft.selectedGroupId })
+  if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
 
   return {
-    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || !selectedExists,
+    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     ops,
@@ -147,7 +153,7 @@ export function checkSettingsDraft(value, draft) {
     },
     normalized: {
       auto: Boolean(draft.auto),
-      selectedGroupId: selectedExists ? draft.selectedGroupId : baselineSelected,
+      selectedGroupId: selectedMissing ? baselineSelected : selectedGroupId,
       systemPrompt: normalizedSystem,
       systemPromptValue: systemValue,
       expertPrompt: normalizedExpert,

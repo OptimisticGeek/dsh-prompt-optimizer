@@ -2,8 +2,8 @@
 import z from '@deepseek-ai/schemastery'
 import {
   API_PREFIX, DEFAULT_EXPERT_PROMPT, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
-  SMART_GROUP_ID, SMART_GROUP_LABEL, buildOptimizationSystemPrompt, findPromptGroup, isSmartGroupId,
-  parsePromptGroups, resolveSmartPrompt,
+  buildOptimizationSystemPrompt, enabledPromptGroups, isSmartGroupId,
+  parsePromptGroups, resolveSelectedGroup, resolveSmartPrompt,
 } from './prompt-files.js'
 import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS, resolveExpertPrompt } from '../shared/expert-prompt.js'
 import {
@@ -70,18 +70,20 @@ export function currentExpertPrompt(config) {
 }
 
 /**
- * Resolve the request's scene selection once: smart is the one mode that
- * injects every scene, while a concrete choice injects just that scene.
+ * Resolve the request's scene selection once: smart injects every enabled
+ * scene, while an enabled concrete choice injects just that scene. A disabled
+ * saved/requested choice falls back to smart; disabled scenes never enter the
+ * model-facing prompt.
  */
 export function currentOptimizationProfile(config, requestedGroupId) {
   const smartPrompt = currentSystemPrompt(config)
   const groups = parsePromptGroups(migrateLegacyGroupsJson(readConfigValue(config?.groupsJson, '')))
   const selectedGroupId = readConfigValue(config?.selectedGroupId, DEFAULT_SELECTED_GROUP_ID)
   const preferredId = typeof requestedGroupId === 'string' && requestedGroupId !== '' ? requestedGroupId : selectedGroupId
-  const smart = isSmartGroupId(preferredId)
-  const group = smart ? { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL } : findPromptGroup(groups, preferredId)
+  const group = resolveSelectedGroup(groups, preferredId)
+  const smart = isSmartGroupId(group.id)
   return {
-    group, groups, smart, smartPrompt,
+    group, groups, enabledGroups: enabledPromptGroups(groups), smart, smartPrompt,
     systemPrompt: buildOptimizationSystemPrompt({
       smartPrompt, groups, groupId: smart ? undefined : group.id,
     }),

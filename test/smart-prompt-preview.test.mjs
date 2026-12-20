@@ -48,13 +48,13 @@ test('readable prompt view keeps the full wording and exposes the 支持场景 h
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
-  assert.deepEqual(topHeadings, ['R · Role（角色）', 'T · Task（任务）', 'R · Result（结果要求）', 'T · Tip（质量原则）', '场景选择与融合', '支持场景', '待优化原文'])
+  assert.deepEqual(topHeadings, ['R · Role（角色）', 'I · Instructions（指令）', 'S · Steps（步骤）', 'E · End goal（目标）', 'N · Narrowing（限制）', '场景选择与融合', '支持场景', '待优化原文'])
   assert.deepEqual(blocks.filter(block => block.type === 'heading' && block.level === 3).map(block => block.text), ['代码开发'], 'every scene name is a ### heading under 支持场景')
   assert.equal(blocks.filter(block => block.type === 'heading' && block.level === 4).length, 0, 'built-in scene bodies carry no nested headings')
   assert.equal(blocks.filter(block => block.type === 'quote').length, 0, 'built-in scene policies no longer render as quotes')
   assert.equal(blocks.filter(block => block.type === 'paragraph' && (block.text === '触发条件：' || block.text === '侧重点：')).length, 2)
   const plainWords = JSON.stringify(blocks)
-  for (const phrase of ['先纠正原文的错别字、病句、用词不当、概念混淆、常识或逻辑错误', '极短的一般需求约 100–200 字，最多不超过 300 字', '沿用明显错误', '专业价值来自补出真正影响结果的缺口', '把目标改成合理、可执行且保留真实意图的表述', '按原文的真实任务选最贴近的一种', '只输出优化后的纯文本：不用 Markdown 标记', '自检留在内部，不加前后缀或解释', '侧重点：', '{{input}}']) {
+  for (const phrase of ['准确传达原意，再让表达清晰、自然', '可润色清楚但普通的措辞，只改表达，不改变任务、原意或列表类型', '必要时按限制理顺层级', '仅在内部按顺序判断，不输出过程', '留意歧义、错漏、语气和条目从属', '普通但清楚的表达可顺句或去重复，不逐词替换同义词', '长内容按限制分条、排层级', '有无意思偏移、无关新增、格式或层级错误', '约80–160字，通常不超过240字', '不把不确定内容改成另一事实', '不改变任务类型、动作、对象、数字、日期、范围、条件、因果、责任主体和确定程度', '改成可行且保留真实意图的表述', '按原文真实任务选最贴近的一种', '纠错限于错别字、病句、概念混淆和明显错误', '纯文本，不用 # 标题、加粗、表格、代码块、链接或装饰符号', '每深入一级缩进4个空格', '原文未缩进但语义明显从属的', '真正并列的列表不强行嵌套', '同一意思只说一次，不写总结式收尾', '已清楚分段的文字保持原样', '不把“- ”改成编号', '侧重点：', '{{input}}']) {
     assert.ok(plainWords.includes(phrase), `readable view keeps wording: ${phrase}`)
   }
   assert.equal(preview.text.includes('## 支持场景'), true, 'raw preview text is untouched')
