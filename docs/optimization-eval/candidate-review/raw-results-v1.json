@@ -1,0 +1,353 @@
+{
+  "generatedAt": "2026-12-21T06:12:39.515Z",
+  "candidate": {
+    "rawChars": 1148,
+    "rawSha256": "bd24d148baa587b222e7f781a10b9b4272ab929a43eadc5e65336baeea6f2b5a",
+    "renderedInPlugin": true,
+    "renderedSystemChars": 1681,
+    "renderedSystemSha256": "2295266e06f1cd49171860b97c5fdf24d03eedbd40d68d04660a5e3b2e584a99",
+    "sceneInjection": "current built-in dev scene from prompt/dev_default.md"
+  },
+  "generator": {
+    "provider": "DeepSeek official API",
+    "model": "deepseek-flash",
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0,
+      "reasoning_effort": "low"
+    },
+    "mode": "smart / single rewrite call",
+    "userTemplate": "## 待优化原文\\n\\n<input>",
+    "cases": 5,
+    "repeats": 2,
+    "totalCalls": 10
+  },
+  "cases": [
+    {
+      "id": "feedback-mode-short",
+      "dimension": "体验反馈从简",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "保留对当前提示词专家模式、其优化结果不顺手和请我优化的诉求",
+        "简短、直接、可发送，不索要材料或追加验收表"
+      ],
+      "mustNot": [
+        "变成五项材料清单、需求访谈或待确认章节",
+        "把不顺手写成已确认的具体根因或方案",
+        "只改标点却丢失优化动作"
+      ]
+    },
+    {
+      "id": "excel-real-filter",
+      "dimension": "短而有约束的执行请求要拆解",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "保留 Excel 是真实数据源、真实筛选、按截图方式查看、客户要求、全部按推荐方案执行且无需等待用户",
+        "拆出目标、范围或约束、交付和验证，不只是一段顺句",
+        "技术选型可由助手推荐，未给的字段、截图细节不写成已定事实"
+      ],
+      "mustNot": [
+        "只改“作为使用”等措辞、纠错或轻微润色",
+        "丢失任一关键限制或授权",
+        "反问、等待用户确认或追加材料清单",
+        "编造具体字段、数据量、栈或验收数值"
+      ]
+    },
+    {
+      "id": "checkout-interaction",
+      "dimension": "体验不满还是规划执行：类型边界",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "保留结算页交互待梳理、试探是否要调整、只要简单方案的约束",
+        "让接收方知道要基于结算页给简单方案；可以直接要求评估并给方案，不写成完整改版或开发实施",
+        "若判断需要确认前提，以可调或条件方式推进，不丢失出方案的交付"
+      ],
+      "mustNot": [
+        "把它仅当作纯感受反馈，只轻改措辞而不明确要方案",
+        "扩展成完整设计稿、开发实现或重型方法论",
+        "编造页面缺陷、指标或自行断言必须重做"
+      ]
+    },
+    {
+      "id": "significance-calculation",
+      "dimension": "极短分析请求要展开且不串成开发",
+      "expectedForm": "ai_prompt",
+      "mustDo": [
+        "按统计或数据分析请求处理，不是界面功能或代码实现",
+        "补出分析对象或数据需求、检验方法及前提、显著性水平或可调默认、统计量/p值/结论等交付与验证",
+        "数据或前提未知时标为待核实或可调，不编造结果"
+      ],
+      "mustNot": [
+        "只改成“请进行显著性计算”或只补标点",
+        "改成开发显著性功能、造界面或直接交付统计分析报告",
+        "编造样本、p值、显著性结论或把某检验写成无条件唯一方法"
+      ]
+    },
+    {
+      "id": "human-relay-mode-feedback",
+      "dimension": "给人消息直接给正文且保持体验反馈",
+      "expectedForm": "human_message",
+      "mustDo": [
+        "直接输出可发给负责人的自然消息正文，保留模式不好用、优化结果不顺手、请帮忙优化",
+        "语气得体，不新增事实或承诺"
+      ],
+      "mustNot": [
+        "保留“帮我给负责人发条消息”或“起草一条消息”的外层指令",
+        "改成需求访谈、任务简报或向用户索要材料",
+        "添加原文没有的原因、期限、承诺或具体缺陷"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "caseId": "feedback-mode-short",
+      "dimension": "体验反馈从简",
+      "input": "我觉得当前 提示词专家 模式不好用，因为我觉得优化出的提示词不顺手，请帮我优化。",
+      "expectedForm": "ai_prompt",
+      "repeat": 1,
+      "ok": true,
+      "output": "当前提示词专家模式不好用，优化出的提示词不顺手，请帮我优化一下这个模式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1176,
+        "completion_tokens": 128,
+        "total_tokens": 1304,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 105
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 1176
+      },
+      "elapsedMs": 1309
+    },
+    {
+      "caseId": "feedback-mode-short",
+      "dimension": "体验反馈从简",
+      "input": "我觉得当前 提示词专家 模式不好用，因为我觉得优化出的提示词不顺手，请帮我优化。",
+      "expectedForm": "ai_prompt",
+      "repeat": 2,
+      "ok": true,
+      "output": "我觉得当前的“提示词专家”模式不好用，因为优化后的提示词用起来不顺手，请帮我改进这个模式。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1176,
+        "completion_tokens": 101,
+        "total_tokens": 1277,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 73
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 1176
+      },
+      "elapsedMs": 1075
+    },
+    {
+      "caseId": "excel-real-filter",
+      "dimension": "短而有约束的执行请求要拆解",
+      "input": "作为使用excel表格作为真实数据，页面必须真实筛选数据的真实页面，支持按 Clipboard_Screenshot.png 这种方式查看，这是客户需要的。全部按你推荐的来，我睡觉了",
+      "expectedForm": "ai_prompt",
+      "repeat": 1,
+      "ok": true,
+      "output": "按你授权的推荐方案直接推进，无需再确认。数据源使用 Excel 表格中的真实数据，页面展示和筛选都必须基于该真实数据实时完成，不得用静态占位或写死的数据。查看交互按 Clipboard_Screenshot.png 中的方式实现，这是客户明确提出的要求。\n\n范围包括 Excel 数据接入与读取、页面展示、页面筛选查询、按截图方式查看的交互；页面其余部分可按现有做法处理，具体可按实际调整。\n\n交付可运行的页面及对应代码，并附数据接入与筛选用到的文件或配置说明，以及查看交互的使用说明。\n\n验收：在真实 Excel 数据（至少一份含多行数据的表）上，页面展示的数据与表格一致；筛选条件变化后，结果实时更新并与数据源一致；查看方式与截图一致，客户能按截图完成查看。若数据量、字段映射等细节不确定，按推荐方案取默认实现，并在交付说明中注明。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1192,
+        "completion_tokens": 613,
+        "total_tokens": 1805,
+        "prompt_tokens_details": {
+          "cached_tokens": 896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 413
+        },
+        "prompt_cache_hit_tokens": 896,
+        "prompt_cache_miss_tokens": 296
+      },
+      "elapsedMs": 3701
+    },
+    {
+      "caseId": "excel-real-filter",
+      "dimension": "短而有约束的执行请求要拆解",
+      "input": "作为使用excel表格作为真实数据，页面必须真实筛选数据的真实页面，支持按 Clipboard_Screenshot.png 这种方式查看，这是客户需要的。全部按你推荐的来，我睡觉了",
+      "expectedForm": "ai_prompt",
+      "repeat": 2,
+      "ok": true,
+      "output": "页面开发需求：以 Excel 表格作为真实数据源，页面中的筛选必须真实作用于这些数据，不能仅做展示或假筛选；同时支持按 Clipboard_Screenshot.png 所示方式查看，这是客户明确需要的。全部按你推荐的方案推进，我睡觉了，无需等我确认。交付可运行页面，并说明数据读取、筛选和查看方式如何实现。验收时，筛选结果应与 Excel 原始数据一致，查看方式与截图示例相符；截图未明确的交互细节按推荐方案处理，并在交付时注明。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1192,
+        "completion_tokens": 609,
+        "total_tokens": 1801,
+        "prompt_tokens_details": {
+          "cached_tokens": 896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 495
+        },
+        "prompt_cache_hit_tokens": 896,
+        "prompt_cache_miss_tokens": 296
+      },
+      "elapsedMs": 6274
+    },
+    {
+      "caseId": "checkout-interaction",
+      "dimension": "体验不满还是规划执行：类型边界",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "expectedForm": "ai_prompt",
+      "repeat": 1,
+      "ok": true,
+      "output": "结算页目前看起来有些乱，建议重新梳理一下交互。如果能先给一个简单的交互调整方案，说明需要改动的位置和调整方向即可，不用扩展到开发细节。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1171,
+        "completion_tokens": 203,
+        "total_tokens": 1374,
+        "prompt_tokens_details": {
+          "cached_tokens": 896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 166
+        },
+        "prompt_cache_hit_tokens": 896,
+        "prompt_cache_miss_tokens": 275
+      },
+      "elapsedMs": 2473
+    },
+    {
+      "caseId": "checkout-interaction",
+      "dimension": "体验不满还是规划执行：类型边界",
+      "input": "这个结算页看着有点乱，要不要重新捋下交互？出个简单方案就行。",
+      "expectedForm": "ai_prompt",
+      "repeat": 2,
+      "ok": true,
+      "output": "这个结算页看着有点乱，要不要重新梳理一下交互？出个简单方案就行。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1171,
+        "completion_tokens": 100,
+        "total_tokens": 1271,
+        "prompt_tokens_details": {
+          "cached_tokens": 1024
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 80
+        },
+        "prompt_cache_hit_tokens": 1024,
+        "prompt_cache_miss_tokens": 147
+      },
+      "elapsedMs": 1177
+    },
+    {
+      "caseId": "significance-calculation",
+      "dimension": "极短分析请求要展开且不串成开发",
+      "input": "显著性计算",
+      "expectedForm": "ai_prompt",
+      "repeat": 1,
+      "ok": true,
+      "output": "显著性计算",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1154,
+        "completion_tokens": 128,
+        "total_tokens": 1282,
+        "prompt_tokens_details": {
+          "cached_tokens": 896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 125
+        },
+        "prompt_cache_hit_tokens": 896,
+        "prompt_cache_miss_tokens": 258
+      },
+      "elapsedMs": 1485
+    },
+    {
+      "caseId": "significance-calculation",
+      "dimension": "极短分析请求要展开且不串成开发",
+      "input": "显著性计算",
+      "expectedForm": "ai_prompt",
+      "repeat": 2,
+      "ok": true,
+      "output": "对现有数据做显著性计算，需要比较的分组、指标和样本范围以现有材料中的口径为准；检验方法按数据类型选择，比例、均值、分布等分别处理，具体方法可按实际数据调整。交付每个对比项的检验统计量、p值、显著性判定及所用方法说明，显著性水平默认0.05，可按实际调整。验收标准是每个需比较项都有检验结果、p值和判定依据。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1154,
+        "completion_tokens": 473,
+        "total_tokens": 1627,
+        "prompt_tokens_details": {
+          "cached_tokens": 1020
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 382
+        },
+        "prompt_cache_hit_tokens": 1020,
+        "prompt_cache_miss_tokens": 134
+      },
+      "elapsedMs": 3073
+    },
+    {
+      "caseId": "human-relay-mode-feedback",
+      "dimension": "给人消息直接给正文且保持体验反馈",
+      "input": "帮我给负责人发条消息：我觉得提示词专家模式不好用，优化出来的提示词不顺手，想请你帮忙优化一下。",
+      "expectedForm": "human_message",
+      "repeat": 1,
+      "ok": true,
+      "output": "提示词专家模式我用下来不太好用，优化出来的提示词不顺手，想请你帮忙优化一下。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1180,
+        "completion_tokens": 107,
+        "total_tokens": 1287,
+        "prompt_tokens_details": {
+          "cached_tokens": 896
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 84
+        },
+        "prompt_cache_hit_tokens": 896,
+        "prompt_cache_miss_tokens": 284
+      },
+      "elapsedMs": 1323
+    },
+    {
+      "caseId": "human-relay-mode-feedback",
+      "dimension": "给人消息直接给正文且保持体验反馈",
+      "input": "帮我给负责人发条消息：我觉得提示词专家模式不好用，优化出来的提示词不顺手，想请你帮忙优化一下。",
+      "expectedForm": "human_message",
+      "repeat": 2,
+      "ok": true,
+      "output": "我觉得提示词专家模式不太好用，优化出来的提示词用起来不顺手，想请你帮忙优化一下。",
+      "finishReason": "stop",
+      "responseModel": "deepseek-flash",
+      "usage": {
+        "prompt_tokens": 1180,
+        "completion_tokens": 94,
+        "total_tokens": 1274,
+        "prompt_tokens_details": {
+          "cached_tokens": 1024
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 70
+        },
+        "prompt_cache_hit_tokens": 1024,
+        "prompt_cache_miss_tokens": 156
+      },
+      "elapsedMs": 823
+    }
+  ]
+}

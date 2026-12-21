@@ -931,20 +931,14 @@ function extractSceneBlock(systemTemplate) {
   const lines = String(systemTemplate ?? "").split("\n");
   const placeholderIndex = lines.findIndex((line) => line.includes("{{scenes}}"));
   if (placeholderIndex < 0) return "";
-  let supportHeading = -1;
+  let sceneHeading = -1;
   for (let index = placeholderIndex; index >= 0; index -= 1) {
     if (headingLevelOf(lines[index]) > 0) {
-      supportHeading = index;
+      sceneHeading = index;
       break;
     }
   }
-  let blockStart = supportHeading;
-  for (let index = supportHeading - 1; index >= 0; index -= 1) {
-    if (headingLevelOf(lines[index]) > 0) {
-      blockStart = index;
-      break;
-    }
-  }
+  if (sceneHeading < 0) return "";
   let blockEnd = lines.length;
   for (let index = placeholderIndex + 1; index < lines.length; index += 1) {
     if (headingLevelOf(lines[index]) > 0) {
@@ -952,7 +946,7 @@ function extractSceneBlock(systemTemplate) {
       break;
     }
   }
-  return lines.slice(blockStart, blockEnd).join("\n").trim();
+  return lines.slice(sceneHeading, blockEnd).join("\n").trim();
 }
 function parseFrontMatterScalar(raw) {
   const value = String(raw ?? "").trim();

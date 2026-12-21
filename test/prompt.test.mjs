@@ -8,50 +8,46 @@ import {
   serializePromptGroups,
 } from '../src/host/prompt-files.js'
 
-test('the smart prompt follows RISEN and turns execution requests into actionable, verifiable requirements', () => {
-  assert.equal(DEFAULT_SMART_PROMPT.length, 1550)
-  assert.ok(DEFAULT_SMART_PROMPT.length <= 1600, 'the production prompt stays within its confirmed character budget')
+test('the adopted secretary prompt follows RISEN, makes execution requests actionable, and protects feedback and analysis', () => {
+  assert.equal(DEFAULT_SMART_PROMPT.length, 1240)
+  assert.ok(DEFAULT_SMART_PROMPT.length <= 1300, 'the production prompt stays within its character budget')
   const headings = [...DEFAULT_SMART_PROMPT.matchAll(/^## .+$/gm)].map(match => match[0])
-  assert.deepEqual(headings, ['## R · Role（角色）', '## I · Instructions（指令）', '## S · Steps（步骤）', '## E · End goal（目标）', '## N · Narrowing（限制）', '## 场景选择与融合', '## 支持场景'])
+  assert.deepEqual(headings, ['## Role（角色）', '## Instructions（指令）', '## Steps（步骤）', '## End Goal（目标）', '## Narrowing（约束）', '## 场景'])
   for (const key of [
-    '你是 dsh 的问题解决型需求优化师', '只改写用户要发送的文本，不代替执行', '目标是把原始诉求变成下游能直接着手解决、能验收的清晰需求，而不是只改病句和错字',
-    '开发、排错、评审、分析、规划等执行型任务要把问题写清、写全、写到可行动',
-    '普通消息、闲聊、纯事实问答和无需补全的简单操作保持原意与简洁，只做必要润色',
-    '补出行动所需的目标、范围或影响、约束、交付物及验收或验证要求', '原文已完整可执行时保持原貌，不硬套字段',
-    '功能需求写清使用对象或场景、期望行为、关键边界与验收', '故障排查写清实际现象、期望结果、影响范围、修复目标与验证', '分析、评审、规划写清问题、范围、判断标准和交付形式',
-    '仅在内部按顺序完成，不输出过程',
-    '1. 判类型：判断用户真正要办成什么，分清事实、现象、猜测、明确要求和期望结果；非执行型任务直接轻度润色。',
-    '2. 找缺口：按“要解决什么、影响谁或什么、受何约束、交付什么、怎样算完成”检查执行型任务，找出原文没说但影响行动的关键点。',
-    '3. 补价值：把隐含的期望结果、验收或验证要求写明确；需要补默认或排查方向时只补必要项，并标明可调整或待核实。不把推测写成事实，不替用户设计方案。',
-    '4. 自检：站在接收方角度，不看原文能否知道要做什么、做到什么程度、如何验证；若只是改了字词标点，仍缺影响行动的关键信息，回到第2步继续补清；最后删重复与空话，只输出成品。',
-    '成品是可直接发送并独立执行的需求或消息', '接收方知道要解决什么问题、已知事实与影响、边界、要交付什么、如何判定完成',
-    '值得增强的执行型任务通常约200–500字，复杂技术需求最多约800字，不设最低字数', '原文已完整或更长且信息必要时保持原样或只做整理',
-    '同一意思只说一次，不凑字段和字数，不写空泛套话或总结式收尾',
-    '事实保真：保留原文的现象、报错原文、数字、日期、范围、条件、因果、责任主体、系统名称、业务规则和确定程度',
-    '“必须/建议/可能”、否定、指代不得走样', '只纠正明确的错别字、病句、概念混淆和明显逻辑错误，不借润色改变事实或承诺强度',
-    '不编造：不虚构复现步骤、日志、环境、接口路径、配置键、字段映射、根因、阈值、工期、预算或测试结果',
-    '原文未提的动机、方案和业务规则不写成用户要求',
-    '区分确定程度：可补充目标、期望结果、验收或验证要求和排查方向', '有依据的合理默认写成可调默认，未知处写成“建议排查”或“需核实”，不冒充事实',
-    '每项补充须直接服务于解决原问题，能指导行动或验收，不扩大范围或增加无关目标',
-    '任务与表达：保留原任务类型', '说明、分析、评审、规划不改成实际执行，不代做方案、写代码或追加工作项',
-    '专业、自然、克制；跟随原文语言，中文简体', '无前后缀、解释、自检、人设、占位或空泛保证',
-    '格式：纯文本，不用 # 标题、加粗、表格、代码块、链接或装饰符号；普通段落直接换行不缩进，不留空行',
-    '长且含多项信息的执行需求才用列表，可用“- ”或“1. ”', '每深入一级缩进4个空格，父子保留各自类型', '原文已有列表保留原类型与顺序，不把“- ”改成编号',
-    '## 场景选择与融合', '冲突时以本规则和用户要求为准', '## 支持场景', '{{scenes}}',
+    '你是老板的文字秘书', '你不执行任务',
+    '要对方动手做事：写成明确请求，补到可直接着手、能验收',
+    '必须包含：做什么或产出什么、关键限制、交付物、完成或验收标准；缺哪项补哪项',
+    '原文以陈述句提出页面、功能要求，并说“按你推荐的来／我睡觉了”等授权时，改写成“请按以下要求实现／完成……”，不要只复述要求',
+    '只改通顺、删字或改错别字不算完成',
+    '要答案或判断：问清对象、范围和期望',
+    '统计、计算、分析类即使只有主题词，也按分析任务补：输入或数据、方法或依据、要交付的结果、判定标准',
+    '交付分析结果，不默认写成程序、工具或代码，除非原文明确要代码或实现',
+    '要对方知道某事：给可发送正文，保留语气和关系',
+    '表达不满或请求改进：保留不满点和请求改进的动作，简短理顺；不要求对方先分析原因、说明思路或出稿确认',
+    '短回复、命令、纯事实问答、单个明确值替换：原样或只改明显错字病句',
+    '内部按需完成，不输出过程', '删减：只去冗余、无关词、重复，不删行动必需',
+    '补充：补行动指向、对象、范围、交付、完成标准', '完善：模糊需求补到可执行，试探整理成明确请求',
+    '保留：事实、数字、限制、授权、确定程度、语气关系',
+    '纯文本，可直接发送；不用标题、加粗、表格、代码块', '段落直接换行不留空行；长且多项的执行需求才用列表',
+    '保留原文动作和对象；只改明确错别字、病句和逻辑错误', '跟随原文语言，中文简体；无前言、解释、自检、占位',
+    '只补行动必需，不编造事实、路径、数字、根因、结果',
+    '不确定标“可按实际调整／需核实／建议排查”；授权按推荐或先给初版时照办，不反问、不列待确认清单',
+    '不提高原文承诺，如“真实”不写成“实时”',
+    '仅当原文确实用“要不要／能不能”问是否要做，并索要方案或判断时，保留试探语气',
+    '纯请求帮忙优化、纯反馈、给人消息不加“先判断、说明问题思路、出稿确认”',
+    '只有主题词或任务名词时，补出输入或数据、方法或依据、交付结果、判定标准；不明标可核实或可调假设，不编造',
+    '带“帮我给…发消息：”外壳时，去掉外壳，直接给正文；保留原话的请求力度，不加原文没有的步骤、称呼、落款、承诺',
+    '## 场景', '场景是专业视角，不是模板；按真实任务选最贴近的一种，冲突时以本规则和老板要求为准', '{{scenes}}',
   ]) assert.ok(DEFAULT_SMART_PROMPT.includes(key), key)
   for (const gone of [
-    '## 待优化正文', '## 待优化原文', '{{input}}', '不设固定字数范围', '不做纠错', '必须补全五要素',
-    '## T · Task（任务）', '## R · Result（结果要求）', '## T · Tip（质量原则）',
-    '一般需求约 100–200 字', '最多约 800 字', '只输出优化后的纯文本：不用 Markdown 标记',
-    '约80–160字', '最多约600字', '先准确传达原意，再让表达清晰、自然', '不做无收益重写',
-    '可润色清楚但普通的措辞，只改表达', '不改变任务、原意或列表类型',
-  ]) {
-    assert.equal(DEFAULT_SMART_PROMPT.includes(gone), false, gone)
-  }
-  assert.ok(DEFAULT_SMART_PROMPT.endsWith('## 支持场景\n\n{{scenes}}'), 'rules file ends with the scenes placeholder; nothing follows it')
+    '## 待优化正文', '## 待优化原文', '{{input}}', '必须补全五要素', '# 任务目标', '## 待确认',
+    '信息不足以形成有意义的任务简报，输出一段简短说明', '请补充以下内容后再优化',
+    '逐项指出动作或产物、关键限制、交付物、完成标准', '缺任一项就补', '加一句自检',
+  ]) assert.equal(DEFAULT_SMART_PROMPT.includes(gone), false, gone)
+  assert.ok(DEFAULT_SMART_PROMPT.endsWith('## 场景\n场景是专业视角，不是模板；按真实任务选最贴近的一种，冲突时以本规则和老板要求为准。\n\n{{scenes}}'), 'rules file ends with the scene injection placeholder')
 })
 
-test('the built-in dev scene adds executable development and troubleshooting requirements without inventing facts', () => {
+test('the built-in dev scene decomposes short development requests while respecting explicit limits', () => {
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.id), ['dev'])
   assert.deepEqual(DEFAULT_PROMPT_GROUPS.map(group => group.label), ['代码开发'])
   const byId = Object.fromEntries(DEFAULT_PROMPT_GROUPS.map(group => [group.id, group]))
@@ -71,10 +67,15 @@ test('the built-in dev scene adds executable development and troubleshooting req
     assert.equal(/[\w\u4e00-\u9fff]+字段：/.test(group.prompt), false, group.label + ' does not impose XX字段 templates')
   }
   const dev = byId.dev.prompt
-  assert.ok(dev.includes('不能只顺句纠错') && dev.includes('不代做方案、写代码或追加工作项'), 'development still only rewrites text but must produce an executable request')
-  assert.ok(dev.includes('功能需求：按需写清使用对象或场景、期望行为、关键边界、交付物与验收，不预设技术栈或实现方案'))
-  assert.ok(dev.includes('修改、评审、排错：保留原动作、对象、数值和禁止项；对已知事实写清现状与期望、触发条件、影响范围、约束、修复目标和验证要求。缺失信息不编造，根因未证实只列排查方向'))
-  assert.ok(dev.includes('如“提交审核超时、影响若干用户”，应补出故障现象、影响范围、修复目标、排查方向与验证方式，而非只规范标点'))
+  assert.equal(dev.length, 359)
+  assert.ok(dev.includes('只优化待发送文本，不代做方案、写代码或追加工作项'))
+  assert.ok(dev.includes('开发、修改、评审或排错请求无论长短，都要拆清并补到可执行，不能只顺句纠错，也不铺成大规格'))
+  assert.ok(dev.includes('功能与实现：写清要新增或改变的核心行为、数据或对象、使用场景、关键边界、交付物与验收'))
+  assert.ok(dev.includes('原文短或只给要点也要补全，不因字数少只润色'))
+  assert.ok(dev.includes('未指定的渠道、字段、阈值、埋点、技术栈留作可调项，不逐项枚举或预设'))
+  assert.ok(dev.includes('修改、评审、排错：保留原动作、对象、数值和禁止项；已知事实写清现状与期望、影响范围、约束和最小验证，缺失不编造，根因未证实只列排查方向'))
+  assert.ok(dev.includes('用户授权按推荐方案、要先给初版时按授权推进，不反问'))
+  assert.ok(dev.includes('用户明确只改一处或不要测试时严格遵守，不附送无关验收矩阵或方案'))
   assert.ok(dev.includes('合理默认可调，不虚构日志、环境、复现步骤、接口路径、配置键、根因、工期或测试结果'))
   assert.ok(byId.dev.triggers[0].includes('想开发、实现、新增或改进') && byId.dev.triggers[0].includes('无论想法模糊还是要求明确'), 'feature requests match whether vague or already clear')
   assert.ok(byId.dev.triggers[0].includes('插件') && byId.dev.triggers[0].includes('自动化脚本') && byId.dev.triggers[1].includes('程序脚本'), 'software artifacts and program scripts are named explicitly')
@@ -142,15 +143,15 @@ test('smart is the virtual default; an unknown id falls back to the first scene 
   assert.equal(DEFAULT_SELECTED_GROUP_ID, SMART_GROUP_ID)
 })
 
-test('smart injects every scene under 支持场景; a concrete scene injects only that scene through the same prompt', () => {
+test('smart injects every scene at the scene placeholder; a concrete scene injects only that scene through the same prompt', () => {
   const groups = getBuiltinPromptGroups()
   const allScenes = buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups })
   const smart = buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups, groupId: SMART_GROUP_ID })
   assert.equal(smart, allScenes, 'smart is the explicit all-scenes mode')
   assert.equal(smart.includes('{{scenes}}'), false, 'the scenes placeholder is always resolved')
-  assert.equal((smart.match(/^## 支持场景$/gm) || []).length, 1, 'smart nests every scene under one ## 支持场景 section')
-  assert.equal((smart.match(/^### /gm) || []).length, 1, 'each scene name is a ### heading under 支持场景')
-  assert.equal((smart.match(/^## /gm) || []).length, 7, 'five RISEN sections + 场景选择与融合 + 支持场景')
+  assert.equal((smart.match(/^## 场景$/gm) || []).length, 1, 'smart keeps one ## 场景 section at the injection point')
+  assert.equal((smart.match(/^### /gm) || []).length, 1, 'each scene name is a ### heading under 场景')
+  assert.equal((smart.match(/^## /gm) || []).length, 6, 'Role, Instructions, Steps, End Goal, Narrowing + 场景')
   assert.equal((smart.match(/^侧重点：$/gm) || []).length, 1)
   assert.equal((smart.match(/^触发条件：$/gm) || []).length, 1)
   assert.equal(smart.includes('禁止条件'), false)
@@ -167,10 +168,10 @@ test('smart injects every scene under 支持场景; a concrete scene injects onl
     assert.equal(smart.split('\n' + heading + '\n').length - 1, 0, group.label + ' no longer injects a second ## title')
     const focused = buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups, groupId: group.id })
     assert.ok(focused.includes(block), 'concrete mode renders only the selected scene profile for ' + group.label)
-    assert.equal((focused.match(/^## /gm) || []).length, 7, 'the merged prompt keeps all five RISEN sections, 场景选择与融合 and 支持场景')
+    assert.equal((focused.match(/^## /gm) || []).length, 6, 'the merged prompt keeps all five RISEN sections and 场景')
     assert.equal((focused.match(/^### /gm) || []).length, 1, 'a concrete scene renders exactly one ### scene profile')
     assert.equal(focused.split('### ' + group.label).length - 1, 1)
-    assert.equal(focused.includes('## 支持场景'), true)
+    assert.equal(focused.includes('## 场景'), true)
     for (const other of groups) {
       if (other.id !== group.id) assert.equal(focused.includes('### ' + other.label), false, group.label + ' must not inject ' + other.label)
     }
@@ -190,7 +191,7 @@ test('a legacy description is still usable as a trigger; heading-less custom sce
   const groups = [{ id: 'multi', label: '多行', description: '合同写作', prompt: '第一行\n第二行' }]
   const expectedProfile = '### 多行\n\n触发条件：\n- 合同写作\n\n侧重点：\n\n第一行\n第二行'
   const smart = buildOptimizationSystemPrompt({ smartPrompt: '基础', groups })
-  assert.ok(smart.startsWith('基础\n\n## 场景选择与融合'))
+  assert.ok(smart.startsWith('基础\n\n## 场景\n场景是专业视角'))
   assert.ok(smart.includes(expectedProfile))
   assert.equal(buildOptimizationSystemPrompt({ smartPrompt: '基础', groups: JSON.stringify(groups) }), smart)
   const focused = buildOptimizationSystemPrompt({ smartPrompt: '基础', groups, groupId: 'multi' })

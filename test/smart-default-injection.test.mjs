@@ -16,7 +16,7 @@ test('rules-only smart prompt plus the code-forced original suffix sends a non-e
   assert.equal(user.includes('{{input}}'), false)
   assert.equal(system.includes('## 待优化'), false, 'the input section belongs only to the user message')
   assert.equal(DEFAULT_SMART_PROMPT.includes('## 待优化') || DEFAULT_SMART_PROMPT.includes('{{input}}'), false, 'editable rules no longer carry the injection template')
-  assert.equal(system.includes('## 支持场景'), true)
+  assert.equal(system.includes('## 场景'), true)
   let captured
   const llm = { stream(options) { captured = options; return (async function* () { yield { type: 'text-delta', index: 0, text: '请排查这个接口的报错并给出原因与修复建议。' }; yield { type: 'finish', reason: { kind: 'stop' } } })() } }
   const result = await runOptimization({ llm, route: { provider: 'test', model: 'test' }, systemPrompt: system, smartPrompt: DEFAULT_SMART_PROMPT, text: draft, reasoningEffort: 'off' })

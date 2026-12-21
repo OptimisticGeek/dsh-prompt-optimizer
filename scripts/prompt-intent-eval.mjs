@@ -53,11 +53,26 @@ async function loadApiKey() {
 const apiKey = await loadApiKey()
 const hash = text => crypto.createHash('sha256').update(text).digest('hex')
 const currentModule = await import(pathToFileURL(path.join(root, 'src', 'host', 'prompt-files.js')).href)
-const baselineSource = execFileSync('git', ['show', baselineRef + ':src/shared/prompt.js'], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
-const baselineFile = path.join(os.tmpdir(), 'dsh-prompt-intent-baseline-' + process.pid + '-' + Date.now() + '.mjs')
-await writeFile(baselineFile, baselineSource, 'utf8')
-let baselineModule
-try { baselineModule = await import(pathToFileURL(baselineFile).href) } finally { await rm(baselineFile, { force: true }) }
+function gitShow(filename, ref = baselineRef) {
+  return execFileSync('git', ['show', ref + ':' + filename], { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+}
+async function loadBaseline(ref) {
+  // Current commits keep optimizer text in prompt/*.md. Bind those frozen files
+  // to the pure prompt kit so the baseline stays reproducible after later edits.
+  try {
+    const smartDefault = currentModule.normalizePromptAsset(gitShow('prompt/smart_default.md', ref))
+    const sceneFiles = {}
+    for (const id of currentModule.BUILTIN_SCENE_IDS) sceneFiles[id] = currentModule.normalizePromptAsset(gitShow('prompt/' + id + '_default.md', ref))
+    return currentModule.createPromptKit({ smartDefault, sceneFiles })
+  } catch {
+    // Older refs embedded their prompts in src/shared/prompt.js.
+    const source = gitShow('src/shared/prompt.js', ref)
+    const file = path.join(os.tmpdir(), 'dsh-prompt-intent-baseline-' + process.pid + '-' + Date.now() + '.mjs')
+    await writeFile(file, source, 'utf8')
+    try { return await import(pathToFileURL(file).href) } finally { await rm(file, { force: true }) }
+  }
+}
+const baselineModule = await loadBaseline(baselineRef)
 const modules = { baseline: baselineModule, current: currentModule }
 for (const variant of requested) if (!modules[variant]) throw new Error('unknown variant: ' + variant)
 const snapshots = {}

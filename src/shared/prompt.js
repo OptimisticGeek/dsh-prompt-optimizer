@@ -80,27 +80,25 @@ function headingLevelOf(line) {
 }
 
 /**
- * Reusable scene-selection and 支持场景 block extracted from the built-in
- * smart prompt. Custom prompts without {{scenes}} keep receiving this block so
- * scene rendering still works when only the rules were customized.
+ * Reusable scene section extracted from the built-in smart prompt: the nearest
+ * heading above {{scenes}} through the placeholder. Custom prompts without the
+ * placeholder keep receiving this section, without duplicating unrelated rules
+ * that precede it.
  */
 function extractSceneBlock(systemTemplate) {
   const lines = String(systemTemplate ?? '').split('\n')
   const placeholderIndex = lines.findIndex(line => line.includes('{{scenes}}'))
   if (placeholderIndex < 0) return ''
-  let supportHeading = -1
+  let sceneHeading = -1
   for (let index = placeholderIndex; index >= 0; index -= 1) {
-    if (headingLevelOf(lines[index]) > 0) { supportHeading = index; break }
+    if (headingLevelOf(lines[index]) > 0) { sceneHeading = index; break }
   }
-  let blockStart = supportHeading
-  for (let index = supportHeading - 1; index >= 0; index -= 1) {
-    if (headingLevelOf(lines[index]) > 0) { blockStart = index; break }
-  }
+  if (sceneHeading < 0) return ''
   let blockEnd = lines.length
   for (let index = placeholderIndex + 1; index < lines.length; index += 1) {
     if (headingLevelOf(lines[index]) > 0) { blockEnd = index; break }
   }
-  return lines.slice(blockStart, blockEnd).join('\n').trim()
+  return lines.slice(sceneHeading, blockEnd).join('\n').trim()
 }
 
 function parseFrontMatterScalar(raw) {
