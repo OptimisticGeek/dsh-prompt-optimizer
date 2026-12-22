@@ -1502,6 +1502,80 @@ function appendOptimizationLog(record) {
   return file;
 }
 
+// src/shared/iteration-policy.js
+var ITERATION_PROFILES_FIELD = "iterationProfilesJson";
+var ITERATION_PROFILE_ID_FIELD = "iterationProfileId";
+var AUTO_ITERATE_FIELD = "autoIterateWithoutAsking";
+var PROMPT_EXPERT_POLICY_SERVICE = "promptExpertIterationPolicy";
+var DEFAULT_ITERATION_PROFILES = Object.freeze([
+  Object.freeze({ id: "fast", name: "轻量快筛", builtin: true, casesMax: 3, runsPerCase: 1, maxIterations: 1 }),
+  Object.freeze({ id: "standard", name: "标准双跑", builtin: true, casesMax: 3, runsPerCase: 2, maxIterations: 1 }),
+  Object.freeze({ id: "deep", name: "深度评测", builtin: true, casesMax: 5, runsPerCase: 2, maxIterations: 2 })
+]);
+function copyIterationProfile(profile) {
+  return { id: profile.id, name: profile.name, builtin: profile.builtin === true, casesMax: profile.casesMax, runsPerCase: profile.runsPerCase, maxIterations: profile.maxIterations };
+}
+function getDefaultIterationProfiles() {
+  return DEFAULT_ITERATION_PROFILES.map(copyIterationProfile);
+}
+function positiveInteger(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+function maxIterationCalls(profile) {
+  if (!profile || !positiveInteger(profile.casesMax) || !positiveInteger(profile.runsPerCase) || !positiveInteger(profile.maxIterations)) return NaN;
+  const total = profile.casesMax * profile.runsPerCase * profile.maxIterations;
+  return Number.isSafeInteger(total) ? total : NaN;
+}
+function validateIterationProfile(profile) {
+  if (!profile || typeof profile !== "object") return ["档位格式无效。"];
+  const errors = [];
+  if (typeof profile.name !== "string" || profile.name.trim() === "") errors.push("档位名称不能为空。");
+  if (!positiveInteger(profile.casesMax)) errors.push("代表用例数必须是正整数。");
+  if (!positiveInteger(profile.runsPerCase)) errors.push("每例测试轮数必须是正整数。");
+  if (!positiveInteger(profile.maxIterations)) errors.push("最大迭代次数必须是正整数。");
+  if (errors.length === 0 && !Number.isSafeInteger(maxIterationCalls(profile))) errors.push("最坏调用数超出可表示范围。");
+  return errors;
+}
+function validateIterationProfiles(profiles) {
+  if (!Array.isArray(profiles)) return ["档位列表格式无效。"];
+  const errors = [];
+  const ids = /* @__PURE__ */ new Set();
+  const names = /* @__PURE__ */ new Set();
+  for (const [index, profile] of profiles.entries()) {
+    errors.push(...validateIterationProfile(profile).map((error) => `档位 ${index + 1}：${error}`));
+    if (typeof profile?.id !== "string" || profile.id === "") errors.push(`档位 ${index + 1}：缺少 id。`);
+    else if (ids.has(profile.id)) errors.push(`档位 ${index + 1}：id 重复。`);
+    else ids.add(profile.id);
+    const name2 = typeof profile?.name === "string" ? profile.name.trim() : "";
+    if (name2 !== "") {
+      if (names.has(name2)) errors.push(`档位 ${index + 1}：名称重复“${name2}”。`);
+      else names.add(name2);
+    }
+  }
+  for (const builtin of DEFAULT_ITERATION_PROFILES) if (!ids.has(builtin.id)) errors.push(`缺少内置档位 ${builtin.name}。`);
+  return errors;
+}
+function parseIterationProfiles(raw) {
+  if (raw === void 0 || raw === null || typeof raw === "string" && raw.trim() === "") return getDefaultIterationProfiles();
+  let value = raw;
+  if (typeof raw === "string") value = JSON.parse(raw);
+  if (!Array.isArray(value)) throw new Error("iteration profiles must be an array");
+  const normalized = value.map((item) => copyIterationProfile(item ?? {}));
+  const errors = validateIterationProfiles(normalized);
+  if (errors.length > 0) throw new Error(errors.join(" "));
+  return normalized;
+}
+function findIterationProfile(profiles, id) {
+  return profiles.find((profile) => profile.id === id);
+}
+function budgetSummary(profile, usage = {}) {
+  const perIteration = profile.casesMax * profile.runsPerCase;
+  const maxCalls = perIteration * profile.maxIterations;
+  const attempted = Math.max(0, Number(usage.attempted ?? 0));
+  const remaining = Math.max(0, maxCalls - attempted);
+  return `${profile.casesMax} 个代表用例 × 每例 ${profile.runsPerCase} 轮 × 最多 ${profile.maxIterations} 次迭代 = 最多 ${maxCalls} 次调用；已用 ${attempted} 次，剩余 ${remaining} 次`;
+}
+
 // src/host/index.js
 var name = PLUGIN_ID;
 var inject = ["llm"];
@@ -1515,8 +1589,79 @@ var Config = Schema.object({
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: Schema.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
-  groupsJson: Schema.string().default("").volatile()
+  groupsJson: Schema.string().default("").volatile(),
+  /** Prompt Expert iteration profiles; empty follows the editable built-in defaults. */
+  iterationProfilesJson: Schema.string().default("").volatile(),
+  /** Selected global Prompt Expert profile; empty means ask before the first optimization. */
+  iterationProfileId: Schema.string().default("").volatile(),
+  /** When true, Prompt Expert may iterate without asking for each test; goal and final confirmation still apply. */
+  autoIterateWithoutAsking: Schema.boolean().default(false).volatile()
 });
+function currentIterationPolicy(config) {
+  try {
+    const profiles = parseIterationProfiles(readConfigValue(config?.[ITERATION_PROFILES_FIELD], ""));
+    const selectedId = readConfigValue(config?.[ITERATION_PROFILE_ID_FIELD], "");
+    const rawAuto = readConfigValue(config?.[AUTO_ITERATE_FIELD], false);
+    const autoIterateWithoutAsking = rawAuto === true;
+    if (selectedId === "") return { configured: false, profiles, autoIterateWithoutAsking };
+    const profile = findIterationProfile(profiles, selectedId);
+    if (profile === void 0) return { configured: false, error: "选择的迭代档位不存在，请在设置中重新选择。", profiles, autoIterateWithoutAsking };
+    return { configured: true, profiles, profile, maxCalls: profile.casesMax * profile.runsPerCase * profile.maxIterations, budgetSummary: budgetSummary(profile), autoIterateWithoutAsking };
+  } catch (error) {
+    return { configured: false, error: error instanceof Error ? error.message : String(error), profiles: [], autoIterateWithoutAsking: false };
+  }
+}
+async function persistVolatileField(ctx, field, value) {
+  const editor = (() => {
+    try {
+      return ctx?.get?.("configEditor") ?? ctx?.configEditor;
+    } catch {
+      return ctx?.configEditor;
+    }
+  })();
+  const entry = ctx?.fiber?.entry;
+  if (entry === void 0 || typeof editor?.edit !== "function") {
+    return { ok: false, error: "当前运行环境无法保存插件配置，请在设置页手动调整。" };
+  }
+  try {
+    await editor.edit(entry, (current) => ({ ...current, [field]: value }));
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+function createIterationPolicyService(ctx, config) {
+  return {
+    current: () => currentIterationPolicy(config),
+    /** Persist only an explicit user-selected profile from the workflow's ask_user_question answer. */
+    async selectProfile(profileId) {
+      const before = currentIterationPolicy(config);
+      if (before.error) return { ok: false, error: before.error };
+      if (before.configured) return { ok: true, alreadyConfigured: before.profile.id === profileId };
+      const profile = findIterationProfile(before.profiles, profileId);
+      if (profile === void 0) return { ok: false, error: "选择的迭代档位不存在，请重新选择。" };
+      const saved = await persistVolatileField(ctx, ITERATION_PROFILE_ID_FIELD, profileId);
+      if (!saved.ok) return saved;
+      const after = currentIterationPolicy(config);
+      if (after.error || !after.configured || after.profile?.id !== profileId) {
+        return { ok: false, error: "档位选择未在运行中的设置里生效，请检查保存结果。" };
+      }
+      return { ok: true, alreadyConfigured: false, profile: after.profile };
+    },
+    /** The only global write available to the workflow: an explicit long-term DND answer. */
+    async enableAutoIterate() {
+      const before = currentIterationPolicy(config);
+      if (before.error) return { ok: false, error: before.error };
+      const saved = await persistVolatileField(ctx, AUTO_ITERATE_FIELD, true);
+      if (!saved.ok) return saved;
+      const after = currentIterationPolicy(config);
+      if (after.error || after.autoIterateWithoutAsking !== true) {
+        return { ok: false, error: "免打扰设置未在运行中的配置里生效，请检查保存结果。" };
+      }
+      return { ok: true };
+    }
+  };
+}
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { "cache-control": "no-store" } });
 }
@@ -1648,6 +1793,7 @@ async function handleOptimizeRequest(ctx, config, request) {
 function apply(ctx, config) {
   if (typeof ctx.provide === "function") {
     ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) });
+    ctx.provide(PROMPT_EXPERT_POLICY_SERVICE, createIterationPolicyService(ctx, config));
   }
   ctx.inject(["settings"], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
@@ -1665,6 +1811,7 @@ export {
   Config,
   apply,
   currentExpertPrompt,
+  currentIterationPolicy,
   currentOptimizationProfile,
   currentSystemPrompt,
   handleOptimizeRequest,

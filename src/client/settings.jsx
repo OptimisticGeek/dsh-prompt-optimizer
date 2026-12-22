@@ -12,6 +12,8 @@ import {
   MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS,
   MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
   isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, resolveGroupSelection,
+  copyIterationProfile, createCustomIterationProfile, getDefaultIterationProfiles, maxIterationCalls,
+  RECOMMENDED_ITERATION_PROFILE_ID, serializeIterationProfiles, validateIterationProfiles,
 } from './prompt-assets.js'
 import { checkSettingsDraft, conditionLength, conditionLines, createSettingsDraft } from './settings-draft.js'
 
@@ -346,7 +348,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const accepted = ready ? config.value : undefined
   const writable = ready && config.writable === true
   const acceptedKey = ready
-    ? [config.revision ?? '', accepted.optimizeBeforeSend, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson].join('\u0001')
+    ? [config.revision ?? '', accepted.optimizeBeforeSend, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.iterationProfilesJson, accepted.iterationProfileId, accepted.autoIterateWithoutAsking].join('\u0001')
     : ''
 
   const [draft, setDraft] = useState(() => createSettingsDraft(accepted))
@@ -378,6 +380,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const saving = saveState === 'saving'
   const locked = !writable || saving || resetting
   const dirty = ready && evaluation.dirty
+  const iterationErrors = evaluation.iterationErrors ?? []
   const canSave = writable && dirty && !evaluation.invalid && !saving && !resetting
   const canRestoreDefaults = writable && !saving && !resetting
   const enabledSceneCount = draft.groups.filter(isGroupEnabled).length
@@ -400,6 +403,50 @@ export function PromptOptimizerSettings({ controller, form }) {
   const handleAuto = useCallback(() => {
     if (locked) return
     setDraft(previous => ({ ...previous, auto: !previous.auto }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleIterationChoice = useCallback((event) => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, iterationProfileId: event.target.value }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleAutoIterate = useCallback(() => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, autoIterateWithoutAsking: !previous.autoIterateWithoutAsking }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const patchIterationProfile = useCallback((id, field, value) => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, iterationProfiles: previous.iterationProfiles.map(profile => profile.id === id ? { ...profile, [field]: field === 'name' ? value : Number(value) } : profile) }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleAddIterationProfile = useCallback(() => {
+    if (locked) return
+    setDraft(previous => {
+      const profile = createCustomIterationProfile(previous.iterationProfiles)
+      return { ...previous, iterationProfiles: [...previous.iterationProfiles, profile], iterationProfileId: profile.id }
+    })
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleDeleteIterationProfile = useCallback((id) => {
+    if (locked) return
+    setDraft(previous => {
+      const target = previous.iterationProfiles.find(profile => profile.id === id)
+      if (!target || target.builtin) return previous
+      const iterationProfiles = previous.iterationProfiles.filter(profile => profile.id !== id)
+      return { ...previous, iterationProfiles, iterationProfileId: previous.iterationProfileId === id ? '' : previous.iterationProfileId }
+    })
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleResetIterationProfiles = useCallback(() => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, iterationProfiles: getDefaultIterationProfiles(), iterationProfileId: previous.iterationProfileId.startsWith('custom-') ? '' : previous.iterationProfileId }))
     markEdited()
   }, [locked, markEdited])
 
@@ -561,25 +608,32 @@ export function PromptOptimizerSettings({ controller, form }) {
     let promptOk = false
     let groupsOk = false
     let expertOk = false
+    let iterationOk = false
     let errorDetail = ''
     try { promptOk = Boolean(await form.set('systemPrompt', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
     try { groupsOk = Boolean(await form.set('groupsJson', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
     try { expertOk = Boolean(await form.set('expertPrompt', '')) } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : '' }
+    try {
+      const profilesOk = await form.set('iterationProfilesJson', '')
+      const selectionOk = profilesOk && await form.set('iterationProfileId', '')
+      const quietOk = selectionOk && await form.set('autoIterateWithoutAsking', false)
+      iterationOk = Boolean(quietOk)
+    } catch (error) { errorDetail = typeof error?.message === 'string' ? error.message : errorDetail }
     let selectionOk = true
     try { await controller.setGroup(DEFAULT_SELECTED_GROUP_ID) } catch { selectionOk = false }
-    if (promptOk && groupsOk && expertOk && selectionOk) {
+    if (promptOk && groupsOk && expertOk && iterationOk && selectionOk) {
       setResetConfirmOpen(false)
       setSaveState('idle')
       setNewSceneId(null)
       setEditingSceneId(null)
       setTouched({})
       setPanels(previous => ({ ...previous, standard: false, scenes: false, expert: false }))
-      setResetFeedback({ tone: 'success', text: '已恢复默认设置；自动优化开关保持不变。' })
-    } else if (promptOk && groupsOk && expertOk) {
+      setResetFeedback({ tone: 'success', text: '已恢复默认设置：提示词、场景、迭代档位与免打扰均已还原；输入框自动优化开关保持不变。' })
+    } else if (promptOk && groupsOk && expertOk && iterationOk) {
       setResetConfirmOpen(false)
       setResetFeedback({ tone: 'error', text: '已有内容恢复默认，但默认场景未能切回「智能场景」，请在页面上方重新选择并保存。' })
     } else {
-      const missing = [!promptOk ? '通用改写规则' : '', !expertOk ? '提示词专家角色' : '', !groupsOk ? '内置场景' : ''].filter(Boolean).join('、')
+      const missing = [!promptOk ? '通用改写规则' : '', !expertOk ? '提示词专家角色' : '', !groupsOk ? '内置场景' : '', !iterationOk ? '迭代档位与免打扰' : ''].filter(Boolean).join('、')
       setResetFeedback({ tone: 'error', text: `恢复默认未完成：${missing}未能恢复${errorDetail ? `（${errorDetail}）` : ''}，请检查与 DSH Host 的连接后重试。` })
     }
     setResetting(false)
@@ -647,6 +701,82 @@ export function PromptOptimizerSettings({ controller, form }) {
               {draft.groups.filter(isGroupEnabled).map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新场景（未填写名称）'}</option>)}
             </select>
             <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能场景」会按每次要优化的内容自动选择合适的场景；也可以固定使用某一个已启用的场景。</p>
+          </div>
+        </div>
+      </section>
+
+      <section className="dsh-po-section" data-dsh-po-section="iteration" aria-labelledby="dsh-po-iteration-title">
+        <h3 className="dsh-po-section-title" id="dsh-po-iteration-title">提示词专家迭代</h3>
+        <p className="dsh-po-hint">只控制「提示词专家」会话的提示词优化与评测迭代，不影响输入框的 ✦ 单次改写。档位只设预算上限，具体测试用例仍需你确认。</p>
+        <div className="dsh-po-fields">
+          <div className="dsh-po-field">
+            <label className="dsh-po-label" htmlFor="dsh-po-iteration-profile">全局迭代档位</label>
+            <select id="dsh-po-iteration-profile" className="dsh-po-select" value={draft.iterationProfileId} onChange={handleIterationChoice} disabled={locked} data-dsh-po-field="iterationProfileId">
+              <option value="">未指定（首次优化时推荐并询问）</option>
+              {normalized.iterationProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}{profile.id === RECOMMENDED_ITERATION_PROFILE_ID ? '（推荐）' : ''} · 最多 {Number.isFinite(maxIterationCalls(profile)) ? maxIterationCalls(profile) : '—'} 次</option>)}
+            </select>
+            <p className="dsh-po-hint">每次新的优化先读取此全局设置；未指定时先请你选择并记录。运行中修改只影响下一次优化。</p>
+          </div>
+          <div className="dsh-po-field dsh-po-switch-field">
+            <div className="dsh-po-field-copy">
+              <span className="dsh-po-label" id="dsh-po-iteration-quiet-label">免打扰直接运行</span>
+              <p className="dsh-po-hint" id="dsh-po-iteration-quiet-hint">默认关闭。开启后按全局档位自动改稿与评测，不再逐次询问档位和测试许可；仍须先确认目的与目标，最终成稿仍交你确认，不自动提交、发布或替换线上提示词。达到预算或停止条件即停。</p>
+            </div>
+            <button id="dsh-po-iteration-quiet" type="button" role="switch" aria-checked={draft.autoIterateWithoutAsking === true} aria-labelledby="dsh-po-iteration-quiet-label" aria-describedby="dsh-po-iteration-quiet-hint" className="dsh-po-switch" onClick={handleAutoIterate} disabled={locked} data-dsh-po-action="settings-auto-iterate">
+              <span className="dsh-po-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="dsh-po-field">
+            <div className="dsh-po-section-heading dsh-po-iteration-profiles-head">
+              <span className="dsh-po-label">档位参数（三个内置档位可编辑，也可新建自定义档位）</span>
+              <div>
+                <button type="button" className="dsh-po-btn is-outline is-small" onClick={handleAddIterationProfile} disabled={locked} data-dsh-po-action="new-iteration-profile"><PlusIcon />新建档位</button>{' '}
+                <button type="button" className="dsh-po-btn is-outline is-small" onClick={handleResetIterationProfiles} disabled={locked} data-dsh-po-action="reset-iteration-profiles">恢复内置档位</button>
+              </div>
+            </div>
+            {iterationErrors.length > 0 ? <p className="dsh-po-error" role="alert">{iterationErrors.join(' ')}</p> : null}
+            <div className="dsh-po-iteration-profiles" data-dsh-po-iteration-profiles>
+              {normalized.iterationProfiles.map(profile => {
+                const calls = maxIterationCalls(profile)
+                const active = draft.iterationProfileId === profile.id
+                return (
+                  <div key={profile.id} className={`dsh-po-iteration-profile${active ? ' is-active' : ''}`} data-dsh-po-profile={profile.id}>
+                    <div className="dsh-po-iteration-identity">
+                      {profile.builtin ? (
+                        <span className="dsh-po-label">{profile.name}{profile.id === RECOMMENDED_ITERATION_PROFILE_ID ? '（推荐）' : ''} · 内置{active ? ' · 当前档位' : ''}</span>
+                      ) : (
+                        <label className="dsh-po-iteration-name-field">
+                          <span className="dsh-po-hint">自定义档位{active ? ' · 当前档位' : ''}</span>
+                          <input className="dsh-po-select dsh-po-iteration-name-input" aria-label="自定义档位名称" value={profile.name} disabled={locked} onChange={event => { patchIterationProfile(profile.id, 'name', event.target.value) }} data-dsh-po-field="iterationProfileName" />
+                        </label>
+                      )}
+                    </div>
+                    <div className="dsh-po-iteration-fields" role="group" aria-label={`${profile.name || '自定义档位'}的三个参数`}>
+                      <label className="dsh-po-iteration-param">
+                        <span className="dsh-po-iteration-param-label">代表用例数上限</span>
+                        <input className="dsh-po-select dsh-po-iteration-input" type="number" min="1" step="1" value={Number.isFinite(profile.casesMax) ? profile.casesMax : ''} disabled={locked} onChange={event => { patchIterationProfile(profile.id, 'casesMax', event.target.value) }} data-dsh-po-field="casesMax" />
+                      </label>
+                      <label className="dsh-po-iteration-param">
+                        <span className="dsh-po-iteration-param-label">每例测试轮数</span>
+                        <input className="dsh-po-select dsh-po-iteration-input" type="number" min="1" step="1" value={Number.isFinite(profile.runsPerCase) ? profile.runsPerCase : ''} disabled={locked} onChange={event => { patchIterationProfile(profile.id, 'runsPerCase', event.target.value) }} data-dsh-po-field="runsPerCase" />
+                      </label>
+                      <label className="dsh-po-iteration-param">
+                        <span className="dsh-po-iteration-param-label">最大迭代次数</span>
+                        <input className="dsh-po-select dsh-po-iteration-input" type="number" min="1" step="1" value={Number.isFinite(profile.maxIterations) ? profile.maxIterations : ''} disabled={locked} onChange={event => { patchIterationProfile(profile.id, 'maxIterations', event.target.value) }} data-dsh-po-field="maxIterations" />
+                      </label>
+                    </div>
+                    <div className="dsh-po-iteration-total" data-dsh-po-max-calls={profile.id} aria-label={Number.isFinite(calls) ? `最坏调用数：${profile.casesMax} × ${profile.runsPerCase} × ${profile.maxIterations} = ${calls} 次` : '最坏调用数：参数无效'}>
+                      <span className="dsh-po-iteration-total-label">最坏调用数</span>
+                      <span className="dsh-po-iteration-formula">{profile.casesMax} × {profile.runsPerCase} × {profile.maxIterations} =</span>
+                      <strong className="dsh-po-iteration-total-value">{Number.isFinite(calls) ? calls : '参数无效'}</strong>
+                      {Number.isFinite(calls) ? <span>次</span> : null}
+                    </div>
+                    {profile.builtin ? null : <button type="button" className="dsh-po-btn is-outline is-small dsh-po-iteration-delete" onClick={() => { handleDeleteIterationProfile(profile.id) }} disabled={locked} data-dsh-po-action="delete-iteration-profile">删除档位</button>}
+                  </div>
+                )
+              })}
+            </div>
+            <p className="dsh-po-hint">测试调用数 = 代表用例数 × 每例测试轮数 × 迭代次数。轻量档只能发现明显问题，不代表稳定。一次迭代是“优化提示词 → 测试新稿 → 给结论”；超时、失败与重试都计入实际调用。开启免打扰前请确认当前档位最大调用量。当前会话的“仅本次授权”不保存在这里，会话结束即失效。</p>
           </div>
         </div>
       </section>
@@ -783,7 +913,7 @@ export function PromptOptimizerSettings({ controller, form }) {
         >
           <div className="dsh-po-reset-copy">
             <h4 id="dsh-po-reset-confirm-title">恢复默认设置？</h4>
-            <p id="dsh-po-reset-confirm-desc">将还原内置的通用改写规则、提示词专家角色和场景，移除自定义场景，并把默认场景切回「智能场景」。尚未保存的修改也会丢失，此操作无法撤销；自动优化开关不受影响。</p>
+            <p id="dsh-po-reset-confirm-desc">将还原内置的通用改写规则、提示词专家角色和场景，移除自定义场景并把默认场景切回「智能场景」。同时把“提示词专家迭代”的三个档位参数恢复内置默认、移除自定义档位、档位选择回到“未指定”，并关闭“免打扰直接运行”。尚未保存的修改也会丢失，此操作无法撤销；输入框自动优化开关不受影响。</p>
           </div>
           <div className="dsh-po-reset-actions">
             <button type="button" className="dsh-po-btn is-outline" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>

@@ -242,7 +242,7 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   assert.equal(toggle.props.role, 'switch')
   assert.equal(toggle.props['aria-checked'], true)
   assert.equal(toggle.props.disabled, false)
-  assert.match(toggle.props['aria-label'], /代码开发/)
+  assert.ok(toggle.props['aria-label'].includes(getBuiltinPromptGroups()[0].label))
   assert.ok(textOf(sceneEntry(next, 'dev')).includes('已启用'))
   assert.ok(textOf(next).includes('停用后不会注入「智能场景」'))
   assert.equal(saveButton(next).props.disabled, true)

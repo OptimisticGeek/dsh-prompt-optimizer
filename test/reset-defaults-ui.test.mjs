@@ -79,7 +79,7 @@ test('confirming restores both prompts, the built-in scene catalogue and smart s
   await flush()
   tree = ui.render()
 
-  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', '']], 'one confirmed command clears every prompt/scene override')
+  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', ''], ['iterationProfilesJson', ''], ['iterationProfileId', ''], ['autoIterateWithoutAsking', false]], 'one confirmed command clears prompt/scene overrides and restores iteration defaults with DND off')
   assert.deepEqual(ui.groupCalls, ['smart'])
   assert.equal(ui.snapshot.value.systemPrompt, '')
   assert.equal(ui.snapshot.value.expertPrompt, '')
@@ -118,7 +118,7 @@ test('partial or rejected restore stays open, names what failed and never claims
   byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
   await flush()
   tree = ui.render()
-  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', '']], 'all parts are attempted as one operation')
+  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', ''], ['iterationProfilesJson', ''], ['iterationProfileId', ''], ['autoIterateWithoutAsking', false]], 'all parts are attempted as one operation')
   assert.equal(ui.groupCalls.includes('smart'), true)
   assert.ok(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0], 'confirmation stays open for retry')
   const status = feedback(tree)

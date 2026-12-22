@@ -24,6 +24,8 @@
         plugins:
           - id: persona
             name: 'dsh-prompt-optimizer/presets/prompt-expert/persona'
+          - id: prompt-expert-workflow
+            name: 'dsh-prompt-optimizer/presets/prompt-expert/workflow'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

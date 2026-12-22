@@ -38,10 +38,12 @@ test('intent suite guards routing by discourse function rather than jargon or to
   assert.ok(clear.every(c => c.mustDo.some(line => /保留|最小|保持/.test(line))))
 })
 
-test('semantic suite is wired to the repository evaluation script', async () => {
+test('semantic case data is retained as a manual reference, not an automatic model gate', async () => {
   const pkg = await readJson('package.json')
-  assert.equal(pkg.scripts['eval:intent'], 'node scripts/prompt-intent-eval.mjs')
+  assert.equal(pkg.scripts['eval:test-plan'], 'node scripts/prompt-test-runner.mjs')
+  assert.equal(pkg.scripts['eval:intent'], 'node scripts/prompt-test-runner.mjs')
   const runner = await readFile(new URL('scripts/prompt-intent-eval.mjs', root), 'utf8')
-  for (const key of ['baselineRef', '--variants', '--repeats', 'mustDo', 'mustNot', 'does not pretend', 'temperature: 0']) assert.ok(runner.includes(key), key)
+  assert.match(runner, /retired/)
+  assert.match(runner, /prompt-test-runner\.mjs/)
   assert.equal(/DEEPSEEK_API_KEY\s*[:=]\s*['"][^'"]+/.test(runner), false, 'runner must not embed credentials')
 })

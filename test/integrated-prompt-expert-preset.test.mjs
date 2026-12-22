@@ -19,6 +19,7 @@ test('the main bundle patch registers the inline optimizer and the optional prom
     '        description: 通过专业引导与分批提问创作、评测和迭代提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；提示词任务有三节点人工确认，开发任务直接实施与验证。',
     '        order: 40',
     "          - id: persona\n            name: 'dsh-prompt-optimizer/presets/prompt-expert/persona'",
+    "          - id: prompt-expert-workflow\n            name: 'dsh-prompt-optimizer/presets/prompt-expert/workflow'",
     "          - id: tool-fs\n            name: '@deepseek-ai/dsh-tool-fs'",
     "          - id: tool-fs-search\n            name: '@deepseek-ai/dsh-tool-fs-search'",
     "          - id: tool-pwsh\n            name: '@deepseek-ai/dsh-tool-pwsh'",
@@ -39,6 +40,7 @@ test('the package ships the integrated preset docs and no standalone preset mani
   assert.ok(pkg.files.includes('presets'), 'package files include the integrated preset documentation')
   assert.equal(pkg.exports['./presets/prompt-expert'], './presets/prompt-expert/index.js')
   assert.equal(pkg.exports['./presets/prompt-expert/persona'], './presets/prompt-expert/persona.js')
+  assert.equal(pkg.exports['./presets/prompt-expert/workflow'], './presets/prompt-expert/workflow.js')
   assert.equal(pkg.exports['./presets/prompt-expert/locale/*.json'], './presets/prompt-expert/locale/*.json')
   assert.equal(pkg.exports['./presets/prompt-expert/icon'], './presets/prompt-expert/icon.svg')
   const readme = await read('presets/prompt-expert/README.md')

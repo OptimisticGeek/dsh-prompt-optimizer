@@ -11,6 +11,8 @@ import {
   MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_SYSTEM_PROMPT_CHARS,
   SMART_GROUP_ID, isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups,
   resolveGroupSelection, serializePromptGroups,
+  DEFAULT_ITERATION_PROFILES, copyIterationProfile, parseIterationProfiles, serializeIterationProfiles,
+  validateIterationProfiles, maxIterationCalls,
 } from './prompt-assets.js'
 
 /** One trigger per line; surrounding and repeated whitespace is ignored. */
@@ -31,6 +33,9 @@ function storedTexts(value) {
     systemStored: normalizeSystemPrompt(raw.systemPrompt),
     expertStored: normalizeExpertPrompt(raw.expertPrompt),
     rawSelection: typeof raw.selectedGroupId === 'string' && raw.selectedGroupId !== '' ? raw.selectedGroupId : DEFAULT_SELECTED_GROUP_ID,
+    iterationProfiles: parseIterationProfiles(raw.iterationProfilesJson),
+    iterationProfileId: typeof raw.iterationProfileId === 'string' ? raw.iterationProfileId : '',
+    autoIterateWithoutAsking: raw.autoIterateWithoutAsking === true,
   }
 }
 
@@ -58,6 +63,9 @@ export function createSettingsDraft(value) {
     systemPrompt: accepted.systemStored === '' ? DEFAULT_SMART_PROMPT : accepted.systemStored,
     expertPrompt: accepted.expertStored === '' ? DEFAULT_EXPERT_PROMPT : accepted.expertStored,
     groups: accepted.groups.map(groupForEdit),
+    iterationProfiles: accepted.iterationProfiles.map(copyIterationProfile),
+    iterationProfileId: accepted.iterationProfileId,
+    autoIterateWithoutAsking: accepted.autoIterateWithoutAsking,
   }
 }
 
@@ -130,6 +138,15 @@ export function checkSettingsDraft(value, draft) {
   const expertDirty = normalizedExpert !== baselineExpert
   const groupsDirty = groupsJson !== baselineGroupsJson
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected
+  const normalizedIterationProfiles = (Array.isArray(draft.iterationProfiles) ? draft.iterationProfiles : []).map(copyIterationProfile)
+  const iterationErrors = validateIterationProfiles(normalizedIterationProfiles)
+  const iterationProfilesJson = iterationErrors.length === 0 ? serializeIterationProfiles(normalizedIterationProfiles) : ''
+  const iterationProfileId = normalizedIterationProfiles.some(profile => profile.id === draft.iterationProfileId) ? draft.iterationProfileId : ''
+  const baselineIterationProfilesJson = serializeIterationProfiles(accepted.iterationProfiles)
+  const iterationProfilesDirty = iterationErrors.length === 0 && iterationProfilesJson !== baselineIterationProfilesJson
+  const iterationProfileDirty = iterationErrors.length === 0 && iterationProfileId !== accepted.iterationProfileId
+  const autoIterateDirty = (draft.autoIterateWithoutAsking === true) !== accepted.autoIterateWithoutAsking
+  const iterationInvalid = iterationErrors.length > 0
   const ops = []
 
   if (autoDirty) ops.push({ op: 'set', path: ['optimizeBeforeSend'], value: Boolean(draft.auto) })
@@ -138,11 +155,15 @@ export function checkSettingsDraft(value, draft) {
   // Save the catalogue before a selection that may point at a newly created scene.
   if (groupsDirty) ops.push({ op: 'set', path: ['groupsJson'], value: groupsJson })
   if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
+  if (iterationProfilesDirty) ops.push({ op: 'set', path: ['iterationProfilesJson'], value: iterationProfilesJson })
+  if (iterationProfileDirty) ops.push({ op: 'set', path: ['iterationProfileId'], value: iterationProfileId })
+  if (autoIterateDirty) ops.push({ op: 'set', path: ['autoIterateWithoutAsking'], value: draft.autoIterateWithoutAsking === true })
 
   return {
-    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || selectedMissing,
-    invalid: fieldInvalid,
+    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || selectedMissing || iterationProfilesDirty || iterationProfileDirty || autoIterateDirty,
+    invalid: fieldInvalid || iterationInvalid,
     errors,
+    iterationErrors,
     ops,
     baseline: {
       auto: accepted.auto,
@@ -150,6 +171,9 @@ export function checkSettingsDraft(value, draft) {
       systemPrompt: baselineSystem,
       expertPrompt: baselineExpert,
       groups: accepted.groups,
+      iterationProfiles: accepted.iterationProfiles,
+      iterationProfileId: accepted.iterationProfileId,
+      autoIterateWithoutAsking: accepted.autoIterateWithoutAsking,
     },
     normalized: {
       auto: Boolean(draft.auto),
@@ -160,6 +184,10 @@ export function checkSettingsDraft(value, draft) {
       expertPromptValue: expertValue,
       groups: normalizedGroups,
       groupsJson,
+      iterationProfiles: normalizedIterationProfiles,
+      iterationProfilesJson,
+      iterationProfileId,
+      autoIterateWithoutAsking: draft.autoIterateWithoutAsking === true,
     },
   }
 }

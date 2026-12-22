@@ -11,6 +11,10 @@ import {
 } from './optimizer.js'
 import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 import { appendOptimizationLog } from './optimization-log.js'
+import {
+  AUTO_ITERATE_FIELD, ITERATION_PROFILE_ID_FIELD, ITERATION_PROFILES_FIELD, PROMPT_EXPERT_POLICY_SERVICE,
+  budgetSummary, findIterationProfile, parseIterationProfiles,
+} from '../shared/iteration-policy.js'
 
 export const name = PLUGIN_ID
 export const inject = ['llm']
@@ -31,7 +35,78 @@ export const Config = z.object({
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
   groupsJson: z.string().default('').volatile(),
+  /** Prompt Expert iteration profiles; empty follows the editable built-in defaults. */
+  iterationProfilesJson: z.string().default('').volatile(),
+  /** Selected global Prompt Expert profile; empty means ask before the first optimization. */
+  iterationProfileId: z.string().default('').volatile(),
+  /** When true, Prompt Expert may iterate without asking for each test; goal and final confirmation still apply. */
+  autoIterateWithoutAsking: z.boolean().default(false).volatile(),
 })
+
+/** Read the live global Prompt Expert policy for future workflow tools. Never silently selects a profile. */
+export function currentIterationPolicy(config) {
+  try {
+    const profiles = parseIterationProfiles(readConfigValue(config?.[ITERATION_PROFILES_FIELD], ''))
+    const selectedId = readConfigValue(config?.[ITERATION_PROFILE_ID_FIELD], '')
+    const rawAuto = readConfigValue(config?.[AUTO_ITERATE_FIELD], false)
+    const autoIterateWithoutAsking = rawAuto === true
+    if (selectedId === '') return { configured: false, profiles, autoIterateWithoutAsking }
+    const profile = findIterationProfile(profiles, selectedId)
+    if (profile === undefined) return { configured: false, error: '选择的迭代档位不存在，请在设置中重新选择。', profiles, autoIterateWithoutAsking }
+    return { configured: true, profiles, profile, maxCalls: profile.casesMax * profile.runsPerCase * profile.maxIterations, budgetSummary: budgetSummary(profile), autoIterateWithoutAsking }
+  } catch (error) {
+    return { configured: false, error: error instanceof Error ? error.message : String(error), profiles: [], autoIterateWithoutAsking: false }
+  }
+}
+
+async function persistVolatileField(ctx, field, value) {
+  const editor = (() => {
+    try { return ctx?.get?.('configEditor') ?? ctx?.configEditor } catch { return ctx?.configEditor }
+  })()
+  const entry = ctx?.fiber?.entry
+  if (entry === undefined || typeof editor?.edit !== 'function') {
+    return { ok: false, error: '当前运行环境无法保存插件配置，请在设置页手动调整。' }
+  }
+  try {
+    await editor.edit(entry, current => ({ ...current, [field]: value }))
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function createIterationPolicyService(ctx, config) {
+  return {
+    current: () => currentIterationPolicy(config),
+    /** Persist only an explicit user-selected profile from the workflow's ask_user_question answer. */
+    async selectProfile(profileId) {
+      const before = currentIterationPolicy(config)
+      if (before.error) return { ok: false, error: before.error }
+      if (before.configured) return { ok: true, alreadyConfigured: before.profile.id === profileId }
+      const profile = findIterationProfile(before.profiles, profileId)
+      if (profile === undefined) return { ok: false, error: '选择的迭代档位不存在，请重新选择。' }
+      const saved = await persistVolatileField(ctx, ITERATION_PROFILE_ID_FIELD, profileId)
+      if (!saved.ok) return saved
+      const after = currentIterationPolicy(config)
+      if (after.error || !after.configured || after.profile?.id !== profileId) {
+        return { ok: false, error: '档位选择未在运行中的设置里生效，请检查保存结果。' }
+      }
+      return { ok: true, alreadyConfigured: false, profile: after.profile }
+    },
+    /** The only global write available to the workflow: an explicit long-term DND answer. */
+    async enableAutoIterate() {
+      const before = currentIterationPolicy(config)
+      if (before.error) return { ok: false, error: before.error }
+      const saved = await persistVolatileField(ctx, AUTO_ITERATE_FIELD, true)
+      if (!saved.ok) return saved
+      const after = currentIterationPolicy(config)
+      if (after.error || after.autoIterateWithoutAsking !== true) {
+        return { ok: false, error: '免打扰设置未在运行中的配置里生效，请检查保存结果。' }
+      }
+      return { ok: true }
+    },
+  }
+}
 
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { 'cache-control': 'no-store' } })
@@ -178,6 +253,7 @@ export function apply(ctx, config) {
   // The preset-scoped dynamic persona injects this service and reads it at each assembly.
   if (typeof ctx.provide === 'function') {
     ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) })
+    ctx.provide(PROMPT_EXPERT_POLICY_SERVICE, createIterationPolicyService(ctx, config))
   }
   // The bundle renders its own Plugins-page form instead of schema-generated fields.
   ctx.inject(['settings'], (child) => {

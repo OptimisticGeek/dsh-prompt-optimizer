@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_EXPERT_PROMPT, DEFAULT_SMART_PROMPT, MAX_EXPERT_PROMPT_CHARS, MAX_SYSTEM_PROMPT_CHARS,
+  DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SMART_PROMPT, MAX_EXPERT_PROMPT_CHARS, MAX_SYSTEM_PROMPT_CHARS,
   normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups,
 } from '../src/client/prompt-assets.js'
 import {
@@ -28,12 +28,12 @@ const saveFeedback = tree => findAll(tree, node => node.props?.['data-dsh-po-sav
 test('default page follows the native plugin layout: everyday controls first, four collapsed disclosures, one save and one reset', async () => {
   const { ui, tree } = await mount()
   assert.equal(findAll(tree, node => node.props?.['data-dsh-prompt-optimizer'] === 'settings').length, 1)
-  assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['日常使用', '按需定制'], 'no duplicated plugin hero title')
+  assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['日常使用', '提示词专家迭代', '按需定制'], 'iteration setting is separate from inline optimization and no duplicated hero title')
   assert.equal(findAll(tree, node => node.props?.className === 'dsh-po-settings-hero').length, 0)
 
   const copy = textOf(tree)
   for (const required of [
-    '日常使用', '自动优化', '默认场景', '智能场景（推荐）', '按需定制', '通用改写规则', '优化场景', '提示词专家角色', '智能场景提示词预览',
+    '日常使用', '自动优化', '默认场景', '智能场景（推荐）', '提示词专家迭代', '全局迭代档位', '免打扰直接运行', '轻量快筛（推荐）', '标准双跑', '深度评测', '最坏调用数', '不影响输入框', '按需定制', '通用改写规则', '优化场景', '提示词专家角色', '智能场景提示词预览',
     '关闭后直接发送原文', '自动选择合适的场景', '只用于「提示词专家」会话', '不影响输入框的 ✦ 优化',
   ]) assert.ok(copy.includes(required), `missing plain-language text: ${required}`)
   for (const jargon of ['总占用', '智能提示词和所有场景合并后的最终内容', '提示词专家提示词', '触发条件（每行一条']) {
@@ -74,6 +74,52 @@ test('default page follows the native plugin layout: everyday controls first, fo
   assert.equal(findAll(tree, node => node.type === 'button' && node.props['data-dsh-po-action'] === 'restore-defaults').length, 1)
   assert.equal(oneByAction(tree, 'restore-defaults').props.disabled, false)
   assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], false)
+  ui.dispose()
+})
+
+test('each iteration profile keeps its three standards, worst-call total and actions on one compact row', async () => {
+  const { ui, tree } = await mount({ iterationProfileId: 'fast' })
+  const rows = findAll(tree, node => node.props?.['data-dsh-po-profile'] !== undefined)
+  assert.deepEqual(rows.map(row => row.props['data-dsh-po-profile']), ['fast', 'standard', 'deep'])
+  for (const row of rows) {
+    assert.match(row.props.className, /dsh-po-iteration-profile/)
+    const groups = findAll(row, node => node.props?.className === 'dsh-po-iteration-fields')
+    assert.equal(groups.length, 1, 'one standards grid per profile row')
+    assert.equal(groups[0].props.role, 'group')
+    const fields = findAll(groups[0], node => ['casesMax', 'runsPerCase', 'maxIterations'].includes(node.props?.['data-dsh-po-field']))
+    assert.deepEqual(fields.map(field => field.props['data-dsh-po-field']), ['casesMax', 'runsPerCase', 'maxIterations'], 'the three numeric standards share one row instead of stacking')
+    assert.ok(fields.every(field => field.props.className.includes('dsh-po-iteration-input')))
+    const total = findAll(row, node => node.props?.['data-dsh-po-max-calls'] !== undefined)
+    assert.equal(total.length, 1)
+    assert.ok(textOf(row).includes('最坏调用数'))
+    assert.equal(findAll(row, node => node.props?.['data-dsh-po-action'] === 'delete-iteration-profile').length, 0, 'built-in rows have no delete action')
+  }
+  const fastTotal = () => findAll(ui.render(), node => node.props?.['data-dsh-po-max-calls'] === 'fast')[0]
+  assert.equal(fastTotal().props['aria-label'], '最坏调用数：3 × 1 × 1 = 3 次')
+
+  const fastCases = findAll(rows[0], node => node.props?.['data-dsh-po-field'] === 'casesMax')[0]
+  fastCases.props.onChange({ target: { value: '4' } })
+  let next = ui.render()
+  assert.equal(fastTotal().props['aria-label'], '最坏调用数：4 × 1 × 1 = 4 次', 'the inline total updates without leaving the row')
+  assert.ok(textOf(fastTotal()).includes('4 × 1 × 1 ='))
+  assert.equal(saveButton(next).props.disabled, false)
+
+  oneByAction(next, 'new-iteration-profile').props.onClick()
+  next = ui.render()
+  const customRow = findAll(next, node => typeof node.props?.['data-dsh-po-profile'] === 'string' && node.props['data-dsh-po-profile'].startsWith('custom-'))[0]
+  assert.ok(customRow, 'a custom profile uses the same compact row')
+  assert.match(customRow.props.className, /dsh-po-iteration-profile/)
+  assert.equal(findAll(customRow, node => node.props?.['data-dsh-po-field'] === 'iterationProfileName').length, 1)
+  assert.ok(byAction(customRow, 'delete-iteration-profile')[0].props.className.includes('dsh-po-iteration-delete'))
+  assert.equal(findAll(customRow, node => node.props?.className === 'dsh-po-iteration-fields').length, 1)
+
+  saveButton(next).props.onClick()
+  await flush()
+  assert.equal(ui.mutateCalls.length, 1, 'editing the compact row still saves through the single atomic mutation')
+  const ops = ui.mutateCalls[0].ops
+  const profiles = JSON.parse(ops.find(op => op.path[0] === 'iterationProfilesJson').value)
+  assert.equal(profiles.find(profile => profile.id === 'fast').casesMax, 4)
+  assert.equal(profiles.length, 4)
   ui.dispose()
 })
 
@@ -284,11 +330,11 @@ test('scene editor opens on demand, explains its fields, preserves the last scen
   assert.equal(byField(next, 'groupLabel'), undefined, 'scene fields stay collapsed until a scene is chosen')
   const cards = byAction(next, 'edit-group')
   assert.equal(cards.length, 1)
-  assert.ok(textOf(cards[0]).includes('代码开发'))
+  assert.ok(textOf(cards[0]).includes(DEFAULT_PROMPT_GROUPS[0].label))
   cards[0].props.onClick()
   next = ui.render()
 
-  assert.equal(byField(next, 'groupLabel').props.value, '代码开发')
+  assert.equal(byField(next, 'groupLabel').props.value, DEFAULT_PROMPT_GROUPS[0].label)
   assert.ok(byField(next, 'groupDescription').props.value.length > 0)
   assert.ok(byField(next, 'groupTriggers').props.value.length > 0)
   assert.ok(byField(next, 'groupPrompt').props.value.length > 0)
@@ -396,7 +442,7 @@ test('duplicate scene names are flagged inline and block saving until the name i
   let next = ui.render()
   oneByAction(next, 'new-group').props.onClick()
   next = ui.render()
-  byField(next, 'groupLabel').props.onChange({ target: { value: '代码开发' } })
+  byField(next, 'groupLabel').props.onChange({ target: { value: DEFAULT_PROMPT_GROUPS[0].label } })
   next = ui.render()
   const alerts = findAll(next, node => node.type === 'p' && node.props.role === 'alert').map(textOf)
   assert.equal(alerts.filter(message => message.includes('已有同名场景')).length, 1, 'the open new-scene editor flags its duplicate name')

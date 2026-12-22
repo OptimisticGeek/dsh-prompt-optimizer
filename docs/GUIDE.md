@@ -4,9 +4,21 @@ DSH 本地提示词优化插件。它把输入框里的草稿变成可直接发�
 
 ## 内置「提示词专家」会话模式
 
-安装或更新主插件 `dsh-prompt-optimizer` 后，会**自动注册可选会话模式「提示词专家」**，无需再单独安装 `@local/dsh-prompt-expert-preset` 或做额外配置。它面向提示词创作、评测与多轮优化，也能直接处理代码文件、修改现有代码、编写并运行脚本；提示词任务按三节点确认推进，开发任务直接实施并验证。说明见 [presets/prompt-expert/README.md](../presets/prompt-expert/README.md)。
+安装或更新主插件 `dsh-prompt-optimizer` 后，会**自动注册可选会话模式「提示词专家」**，无需再单独安装 `@local/dsh-prompt-expert-preset` 或做额外配置。它面向提示词创作、评测与迭代优化，也能直接处理代码文件、修改现有代码、编写并运行脚本。当前内置人格要求所有需要用户决定的问题走提问工具并给推荐选项；迭代优化前先确认目的、目标、约束与满意标准；测试用例、次数与预算以工作流返回和用户明确许可为准，开发任务仍直接实施并验证。说明见 [presets/prompt-expert/README.md](../presets/prompt-expert/README.md)。
 
 该模式与输入框的 ✦ 内联优化相互独立：内联优化继续使用本插件的 `prompt/smart_default.md` 与代码开发场景，采用 `Role → Instructions → Steps → End Goal → Narrowing → 场景` 结构，按目标领会、删减、改写、补充、完善、保留来改写草稿；自动注册也不会改动其他模式或默认会话选择。需要时在新会话的模式选择器中选择「提示词专家」，旧会话保留原组合。
+
+## 提示词专家工作流与显式计划运行器
+
+提示词专家预设现在还会注册模型工具 `prompt_expert_workflow`，它是该模式迭代优化的会话级状态与门禁入口，不会出现在其他会话的普通工具列表中。典型顺序是：
+
+1. `get_policy` / `start_task` / `draft_goal` / `confirm_goal`：由模型起草目的、可观察目标、约束与非目标、满意标准及标为假设的推断项；只有 `ask_user_question` 的明确肯定才写入确认，跳过、取消、模糊或工具失败都不算。
+2. `select_profile`：全局未指定档位时返回推荐在前的档位问题；用户选择后才写入全局设置并冻结当前任务快照。已设置时直接采用，不重复问。
+3. `update_requirements`：记录每条需求的来源、状态、范围与候选落实位置；新纠正可替代旧条目标记 `superseded`。未填落实位置或显式 `gap` 的 active 条目不通过预检；测试中补规则会暂停当前计划。
+4. `prepare_test_plan`：本地校验目标、台账、候选版本/哈希、逐条用户能读懂的用例材料、档位预算、本地协议 fixture 等；只有全部通过才生成测试确认单、场景说明和唯一预算摘要。`record_test_authorization` 区分仅本次、本会话自动、始终全局免打扰与拒绝；会话授权只存内存，不写全局设置。
+5. `begin_iteration` / `reserve_run` / `record_run_result` / `finish_iteration`：每次真实调用前先占额度，失败与重试同样计数；无自动授权时重试需 `prepare_retry` 单独获准，自动授权的重试必须已写入显式计划 `retryLimit` 且不超总预算。`request_final_confirmation` 与 `finish_task` 始终要求明确答复，从不自动提交、推送、发布或写提示词文件。
+
+批量执行器是 `scripts/prompt-test-runner.mjs`，只接受完整显式计划 JSON，不挑选用例、不改写提示词、不自行开启新迭代。可先无调用校验：`node scripts/prompt-test-runner.mjs --plan plan.json --validate-only`；真实执行时另由用户明确提供凭据、计划与输出路径，报告记录每次实际分发的原始返回、`startedAt`、端到端 `elapsedMs`、用量、结束原因、重试与基础设施失败分类。小样本（少于 20 次）不估算 P95，也不输出质量总分或速度硬阈值。旧的 `prompt-intent-eval.mjs`、`prompt-eval.mjs`、`prompt-grade.mjs`、`prompt-route-eval.mjs` 已标弃用并直接退出，不再产生误导性通过或评分。独立进程运行 CLI 时只按该计划的 `maxCalls` 自记账，不会写回 DSH 进程内的会话台账；要与当前会话授权/预算共用同一账本，应在 Host 内用导出的 `runTestPlan(plan, { workflow, sessionId })` 执行冻结计划（`getExecutionPlan`），不要把独立 CLI 报告当作已自动回写会话状态。
 
 ## 能做什么
 
@@ -62,7 +74,7 @@ DSH 本地提示词优化插件。它把输入框里的草稿变成可直接发�
 内置提示词与场景配置已全部移出代码，放在根目录的 [prompt](../prompt/README.md)，一个场景一个完整 Markdown 文件：
 
 - `prompt/smart_default.md`：采用的第五版“老板的文字秘书”完整规则，按 Role、Instructions、Steps、End Goal、Narrowing、场景组织；`{{scenes}}` 位于最后的 `## 场景` 下。请求末尾的 `## 待优化原文` 与原始文本由程序固定追加，不写在该文件中。材料边界与输出限制写在提示词规则内，不再有独立的模板或底部说明。
-- `prompt/expert_default.md`：「提示词专家」模式的默认人格与工作规则（2218 字符，按 RISEN 的 Role → Instructions → Steps → End goal → Narrowing 组织），以“先弄清问题再设计”为主原则，先区分提示词任务与开发任务，再分别给出执行步骤；提示词任务包含目标提示词的 COT 优化，配置是按需创建的一页工作备忘。它通过设置页的 `expertPrompt` 自定义覆盖；留空时由该文件提供默认值，修改文件后重载即更新默认稿，不会覆盖用户已保存的自定义稿。
+- `prompt/expert_default.md`：「提示词专家」模式的默认人格与工作规则（v5，1512 字符，较旧版 2218 字符少约 32%），自身采用显式 **RISEN** 设计模式：`R · Role（角色） → I · Instructions（指令） → S · Steps（步骤） → E · End goal（目标） → N · Narrowing（约束）`，各主要素显式标注并按序组织；指令内按提问、对齐、目标、工作流、用例确认、写入授权、运行权限分条，步骤分分流、设计、实测，目标写可用成果与诚实报告，约束收事实与操作边界。它明确优化目的是让用户真正满意、可用，不把堆规则、凑长度、自评或测试通过当目标。所有提问走提问工具并给诚实推荐，用户纠正术语时先复述确认且用用户语言；每个新优化先确认目的、可观察目标、约束与非目标、满意标准，推断标为假设；测试前提交逐条具体用例、材料、观察点与期望且预算一致的确认单，获准后写入测试要求，一次许可不覆盖下一迭代或补测；付费测试前本地自检并区分候选、场景与工具故障。配套脚本、会话工作流工具与设置界面已按 [提示词专家模式改版文档](prompt-expert-revamp-spec.md) 在本地实施并通过假模型/假答复单测；真实模型行为、真实网络与桌面端交互仍待另行许可验证。它仍通过设置页的 `expertPrompt` 自定义覆盖；留空时由该文件提供默认值，修改文件后重载即更新默认稿，不会覆盖用户已保存的自定义稿。
 - `prompt/{场景code}_default.md`：内置场景各自的完整配置（当前仅 `dev_default.md`）。文件用 YAML front matter 写 `id`、场景名称 `label`、界面摘要 `description` 和触发条件列表 `triggers`，空行后是 `## 场景名` 与该场景提示词正文，例如 `## 代码开发`。改一个场景只需要编辑对应文件。
 
 `smart_default.md` 本身就是可直接阅读的纯 Markdown，整份作为 system 提示词规则，`{{scenes}}` 由程序替换为场景档案；user 消息由程序固定生成，只包含 `## 待优化原文` 和原样附加的原始正文。详细规则与校验见 [prompt/README.md](../prompt/README.md)。Host 运行时直接读取这些文件；浏览器预览由构建脚本把同一批文件作为文本模块打包。修改后执行 `npm run build`、刷新或重载插件即可，可用 `node scripts/inspect-prompts.mjs` 核对加载结果。

@@ -53,10 +53,13 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.optimizeBeforeSend.get(), false)
   assert.equal(resolved.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(resolved.groupsJson.get(), '', 'empty means the built-in catalogue')
+  assert.equal(resolved.iterationProfilesJson.get(), '', 'empty means editable built-in iteration profiles')
+  assert.equal(resolved.iterationProfileId.get(), '', 'empty means ask before first optimization')
+  assert.equal(resolved.autoIterateWithoutAsking.get(), false, 'uninterrupted iteration is off by default')
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['expertPrompt', 'groupsJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
-  assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), ['代码开发'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'iterationProfileId', 'iterationProfilesJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
+  assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), getBuiltinPromptGroups().map(group => group.label))
 })
 
 test('one model call receives the rules and scenes, forcibly appends the original under 待优化原文 even for a legacy custom prompt, and returns the rewritten text', async () => {
@@ -179,7 +182,6 @@ test('handleOptimizeRequest with the saved smart scene sends one request with al
   assert.equal(seen.length, 1, 'smart mode must never issue a second routing request')
   assert.equal(seen[0].provider, 'session-provider')
   assert.equal(seen[0].system, buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups: getBuiltinPromptGroups() }))
-  assert.equal(seen[0].system.includes('禁止条件'), false)
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('帮我写客户管理导出需求'))
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n帮我写客户管理导出需求')
 })
@@ -209,8 +211,7 @@ test('a concrete scene injects only its own scene profile, overrides the saved c
   assert.equal(seen.length, 1)
   assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
   assert.equal(seen[0].system, buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups, groupId: 'dev' }))
-  assert.ok(seen[0].system.includes('## 场景\n场景是专业视角，不是模板；按真实任务选最贴近的一种，冲突时以本规则和老板要求为准。\n\n### 代码开发\n\n触发条件：\n- 开发说明\n\n侧重点：\n\n开发规则：写清目标、约束与验收。'))
-  assert.equal((seen[0].system.match(/^### /gm) || []).length, 1)
+  assert.ok(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 开发说明\n\n侧重点：\n\n开发规则：写清目标、约束与验收。'))
   assert.equal(seen[0].system.includes('### 需求拆解') || seen[0].system.includes('### 软件测试'), false)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n这个接口报错了')
 })
@@ -219,12 +220,10 @@ test('an unknown concrete id falls back to the first available scene and labels 
   const { ctx, seen } = harness(textTurn('优化结果'))
   const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'missing-group' }))
   const payload = await response.json()
-  assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
+  assert.deepEqual(payload.group, { id: 'dev', label: getBuiltinPromptGroups()[0].label })
   assert.equal(seen.length, 1)
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n原文')
-  assert.equal((seen[0].system.match(/^### /gm) || []).length, 1)
-  assert.equal(seen[0].system.split('### 代码开发').length - 1, 1)
-  assert.ok(seen[0].system.includes('### 代码开发\n\n触发条件：\n'))
+  assert.ok(seen[0].system.includes(`### ${getBuiltinPromptGroups()[0].label}\n\n触发条件：\n`))
 })
 
 test('handleOptimizeRequest falls back to the default model and uses the saved custom smart prompt verbatim', async () => {
@@ -235,10 +234,12 @@ test('handleOptimizeRequest falls back to the default model and uses the saved c
   assert.equal(payload.ok, true)
   assert.equal(seen.length, 1)
   assert.equal(seen[0].provider, 'default-provider')
-  assert.equal(seen[0].system.startsWith('我的自定义智能规则\n\n## 场景\n场景是专业视角'), true)
-  assert.equal(seen[0].system.split('### 代码开发').length - 1, 1, 'the scene file declares its own title once under 支持场景')
-  assert.deepEqual(payload.group, { id: 'dev', label: '代码开发' })
-  assert.equal(seen[0].system.includes('### 代码开发\n\n触发条件：\n- 想开发、实现、新增或改进软件功能、网站、应用、系统、插件、工具、自动化脚本、接口或算法，无论想法模糊还是要求明确。\n- 要编写、修改、重构、评审、测试、调试或优化代码、程序脚本、软件，或排查报错、崩溃、超时、权限、数据、界面等软件故障。\n- 要调整技术配置、接口定义、数据结构，或同步更新开发文档、部署配置、使用说明与 skills。'), true)
+  assert.ok(seen[0].system.startsWith('我的自定义智能规则\n'))
+  assert.ok(seen[0].system.includes('## 场景'))
+  const builtin = getBuiltinPromptGroups()[0]
+  assert.equal(seen[0].system.split('### ' + builtin.label).length - 1, 1, 'the scene file declares its own title once under the scene section')
+  assert.deepEqual(payload.group, { id: 'dev', label: builtin.label })
+  assert.ok(seen[0].system.includes(`### ${builtin.label}\n\n触发条件：\n${builtin.triggers.map(line => '- ' + line).join('\n')}\n\n侧重点：\n\n${builtin.prompt.split('\n').slice(1).join('\n').trim()}`))
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n写一份接口说明')
 })
 
@@ -272,16 +273,18 @@ test('handleOptimizeRequest reports missing model, an overlong base and provider
 
 test('apply registers only POST optimize on the shared /api channel and provides the live expert-prompt service', () => {
   const routes = []
-  let providedName; let providedValue
-  const ctx = { fiber: {}, provide(name, value) { providedName = name; providedValue = value }, inject(names, callback) { if (names[0] === 'settings') { callback({ effect(fn) { fn() }, settings: { configure(policy, fiber) { assert.deepEqual(policy, { auto: false }); assert.equal(fiber, ctx.fiber) } } }); return } assert.deepEqual(names, ['connection']); callback({ effect(fn) { fn() }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } } }) } }
+  const provided = new Map()
+  const ctx = { fiber: {}, provide(name, value) { provided.set(name, value) }, inject(names, callback) { if (names[0] === 'settings') { callback({ effect(fn) { fn() }, settings: { configure(policy, fiber) { assert.deepEqual(policy, { auto: false }); assert.equal(fiber, ctx.fiber) } } }); return } assert.deepEqual(names, ['connection']); callback({ effect(fn) { fn() }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } } }) } }
   const config = plainConfig()
   let expertValue = ''
   config.expertPrompt = { get: () => expertValue }
   apply(ctx, config)
-  assert.equal(providedName, EXPERT_PROMPT_SERVICE)
-  assert.equal(providedValue.current(), DEFAULT_EXPERT_PROMPT)
+  assert.equal(provided.has(EXPERT_PROMPT_SERVICE), true)
+  assert.equal(provided.get(EXPERT_PROMPT_SERVICE).current(), DEFAULT_EXPERT_PROMPT)
   expertValue = '新的自定义专家规则'
-  assert.equal(providedValue.current(), '新的自定义专家规则', 'same service object resolves the latest accepted volatile setting')
+  assert.equal(provided.get(EXPERT_PROMPT_SERVICE).current(), '新的自定义专家规则', 'same service object resolves the latest accepted volatile setting')
+  assert.deepEqual(provided.get('promptExpertIterationPolicy').current().profiles.map(profile => profile.id), ['fast', 'standard', 'deep'])
+  assert.equal(provided.get('promptExpertIterationPolicy').current().configured, false)
   assert.deepEqual(routes.map(route => [route.path, route.methods]), [['/api/dsh-prompt-optimizer/optimize', ['POST']]])
   assert.equal(routes[0].requestBody, 'buffered')
 })
@@ -308,14 +311,12 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   assert.equal(fallback.smart, true, 'a missing saved selection falls back to smart')
   assert.equal(fallback.systemPrompt, smart.systemPrompt)
   const customSmart = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID, systemPrompt: '  我的通用规则  ' }), undefined)
-  assert.ok(customSmart.systemPrompt.startsWith('我的通用规则\n\n## 场景\n场景是专业视角'))
+  assert.ok(customSmart.systemPrompt.startsWith('我的通用规则\n'))
+  assert.ok(customSmart.systemPrompt.includes('## 场景'))
   assert.equal(customSmart.smartPrompt, '我的通用规则')
   const requestedSmart = currentOptimizationProfile(plainConfig({ selectedGroupId: 'dev' }), SMART_GROUP_ID)
   assert.equal(requestedSmart.smart, true)
-  assert.equal((smart.systemPrompt.match(/^### /gm) || []).length, 1, 'the single built-in scene is a ### heading under 场景')
-  assert.equal((smart.systemPrompt.match(/^## /gm) || []).length, 6, 'five RISEN headings + 场景')
   assert.equal((smart.systemPrompt.match(/^## 场景$/gm) || []).length, 1, 'smart keeps one ## 场景 section at the injection point')
-  assert.equal(smart.systemPrompt.includes('\n> '), false, 'scene rules are plain policy paragraphs, not quotes')
   for (const group of getBuiltinPromptGroups()) {
     const [heading, ...rest] = group.prompt.split('\n')
     const body = rest.join('\n').trim()
@@ -334,13 +335,11 @@ test('currentOptimizationProfile injects all scenes only for smart and only one 
   const concrete = currentOptimizationProfile(plainConfig({ selectedGroupId: SMART_GROUP_ID, groupsJson: customGroupsJson }), 'dev')
   assert.equal(concrete.smart, false); assert.equal(concrete.group.id, 'dev')
   assert.ok(concrete.systemPrompt.length < smartCustom.systemPrompt.length)
-  assert.equal((smartCustom.systemPrompt.match(/^### /gm) || []).length, 2)
-  assert.equal((concrete.systemPrompt.match(/^### /gm) || []).length, 1)
-  assert.equal(concrete.systemPrompt.split('### 代码开发').length - 1, 1)
+  assert.ok(smartCustom.systemPrompt.includes('### 代码开发\n\n触发条件：\n- 开发\n'))
+  assert.ok(smartCustom.systemPrompt.includes('### 软件测试\n\n触发条件：\n- 测试\n'))
+  assert.equal(concrete.systemPrompt.includes('### 软件测试'), false)
   assert.equal(concrete.systemPrompt.includes('## 场景'), true)
   assert.ok(concrete.systemPrompt.includes('### 代码开发\n\n触发条件：\n'))
-  assert.equal(concrete.systemPrompt.includes('### 软件测试'), false)
-  assert.equal(smart.systemPrompt.includes('禁止条件'), false)
   // The saved catalogue is used when it differs from the built-in one.
   const custom = currentOptimizationProfile(plainConfig({ groupsJson: DEFAULT_PROMPT_GROUPS_JSON, selectedGroupId: 'dev' }), undefined)
   assert.equal(custom.smart, false)

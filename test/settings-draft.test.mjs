@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  DEFAULT_EXPERT_PROMPT, DEFAULT_SMART_PROMPT, MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS,
+  DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SMART_PROMPT, MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS,
   MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_SYSTEM_PROMPT_CHARS,
   normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups, serializePromptGroups,
 } from '../src/client/prompt-assets.js'
@@ -26,7 +26,7 @@ test('a fresh draft mirrors the accepted defaults and produces no write', () => 
   assert.equal(draft.expertPrompt, normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT))
   assert.equal(draft.groups.length, 1)
   assert.equal(draft.groups[0].id, 'dev')
-  assert.match(draft.groups[0].triggersText, /\n/)
+  assert.equal(draft.groups[0].triggersText, DEFAULT_PROMPT_GROUPS[0].triggers.join('\n'))
   const checked = checkSettingsDraft(value, draft)
   assert.equal(checked.dirty, false)
   assert.equal(checked.invalid, false)
@@ -126,7 +126,7 @@ test('required fields, duplicate names and every length limit are explained per 
   assert.equal(blank.errors[blankId].prompt, '请填写这个场景的改写要求。')
 
   const duplicate = createSettingsDraft(value)
-  duplicate.groups.push({ id: 'custom-two', label: '代码开发', description: '', triggersText: '', prompt: '一套要求' })
+  duplicate.groups.push({ id: 'custom-two', label: DEFAULT_PROMPT_GROUPS[0].label, description: '', triggersText: '', prompt: '一套要求' })
   const duplicated = checkSettingsDraft(value, duplicate)
   assert.equal(duplicated.invalid, true)
   assert.equal(duplicated.errors.dev.label, '已有同名场景，请换一个名称。')

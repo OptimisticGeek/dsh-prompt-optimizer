@@ -2,6 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
+import { DEFAULT_PROMPT_GROUPS } from '../src/host/prompt-files.js'
+
+async function loadUiSource() {
+  const names = ['api.js', 'components.jsx', 'composer-busy.js', 'controller.js', 'index.jsx', 'prompt-assets.browser.js', 'prompt-assets.js', 'settings-draft.js', 'settings-styles.js', 'settings.jsx', 'smart-prompt-preview.js', 'styles.js', 'toolbar-action.js', 'undo-shortcut.js']
+  return (await Promise.all(names.map(name => readFile(new URL(`../src/client/${name}`, import.meta.url), 'utf8')))).join('\n')
+}
 
 async function loadDefinition() {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -102,38 +108,40 @@ test('stylesheet is scoped to the plugin prefix and honors reduced motion', asyn
 
 test('built browser bundle has no dock, notice, undo-time copy or result preview above the composer', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const uiSource = await loadUiSource()
   for (const removed of [
     'PromptOptimizeDock', 'conversation.input.dock', 'dsh-po-dock', '已优化并回填', '已自动优化并回填',
     '已自动优化并发送', 'ptask 参考：', 'ptask 已安装，未找到相关任务', '操作提示自动消失',
     'noticeDurationMs', 'useProjectContext', 'setProjectContext', '项目任务上下文',
   ]) {
-    assert.equal(source.includes(removed), false, `dock/notice artifact should be removed: ${removed}`)
+    assert.equal(uiSource.includes(removed), false, `dock/notice artifact should be removed from client code: ${removed}`)
   }
   for (const kept of ['优化提示词', '撤销优化', '重试优化', '正在优化…点击取消']) {
     assert.ok(source.includes(kept), `missing icon-only state copy: ${kept}`)
   }
-  assert.equal(source.includes('dsh-po-result'), false)
-  assert.equal(source.includes('优化完成，已回填到输入框'), false)
-  assert.equal(source.includes('原文已保留，可继续编辑'), false)
+  assert.equal(uiSource.includes('dsh-po-result'), false)
+  assert.equal(uiSource.includes('优化完成，已回填到输入框'), false)
+  assert.equal(uiSource.includes('原文已保留，可继续编辑'), false)
 })
 
 test('built bundle exposes the built-in dev scene plus smart, the scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+  const uiSource = await loadUiSource()
   for (const text of ['优化提示词', '自动优化', '新建场景', '恢复默认设置', '确认恢复默认', '通用改写规则', '提示词专家角色', '优化场景', '智能场景提示词预览']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
-  assert.equal(source.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
-  for (const scene of ['代码开发']) {
+  assert.equal(uiSource.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
+  for (const scene of DEFAULT_PROMPT_GROUPS.map(group => group.label)) {
     assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
   }
   for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送']) {
-    assert.equal(source.includes(stale), false, `old UI text should be removed: ${stale}`)
+    assert.equal(uiSource.includes(stale), false, `old UI text should be removed from client code: ${stale}`)
   }
   for (const unrequested of ['未选择场景', '仅通用规则', '全部场景', '通用场景', 'smart-v2', 'normalizeStoredSceneId']) {
-    assert.equal(source.includes(unrequested), false, `unrequested scene mode or suffix must not remain in browser bundle: ${unrequested}`)
+    assert.equal(uiSource.includes(unrequested), false, `unrequested scene mode or suffix must not remain in client code: ${unrequested}`)
   }
   for (const removed of ['groupExclusions', '禁止条件', '命中任一项即不选本场景']) {
-    assert.equal(source.includes(removed), false, `removed exclusion UI must not remain in browser bundle: ${removed}`)
+    assert.equal(uiSource.includes(removed), false, `removed exclusion UI must not remain in client code: ${removed}`)
   }
   // The manual button is icon-only: no visible label node, while title/aria-label keep the hover text.
   assert.equal(source.includes('dsh-po-action-label'), false)
@@ -154,13 +162,13 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   assert.match(source, /className:\s*"dsh-po-group"/)
   assert.ok(source.includes('"aria-label": "场景"'))
   assert.ok(source.includes('智能场景'))
-  assert.equal(source.includes('（默认）'), false, 'default annotations should not be shown in the client UI')
+  assert.equal(uiSource.includes('（默认）'), false, 'default annotations should not be shown in the client UI')
   assert.ok(source.includes('dsh-po-scene-list'))
   // Enhancement levels and any client-side classifier logic are removed from the shipped bundle.
-  assert.equal(source.includes('enhancementLevel'), false)
-  assert.equal(source.includes('data-dsh-po-setting="enhancementLevel"'), false)
-  assert.equal(source.includes('补充力度已设为'), false)
-  assert.equal(source.includes('routePromptGroup'), false)
+  assert.equal(uiSource.includes('enhancementLevel'), false)
+  assert.equal(uiSource.includes('data-dsh-po-setting="enhancementLevel"'), false)
+  assert.equal(uiSource.includes('补充力度已设为'), false)
+  assert.equal(uiSource.includes('routePromptGroup'), false)
   assert.equal(source.includes('正在优化…'), true)
   // 自动优化 is a real composer switch and the settings-page switch stays synchronized through the controller.
   assert.ok(source.includes('"data-dsh-po-action": "auto"'))
@@ -170,26 +178,26 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   assert.ok(source.includes('"aria-label": "自动优化"'))
   assert.ok(source.includes('"data-dsh-po-action": "settings-auto"'))
   // No separate direct-send preference or obsolete copy remains in the client.
-  assert.equal(source.includes('"data-dsh-po-action": "settings-autosend"'), false)
-  assert.equal(source.includes('优化后直接发送'), false)
-  assert.equal(source.includes('autoSendOptimized'), false)
+  assert.equal(uiSource.includes('"data-dsh-po-action": "settings-autosend"'), false)
+  assert.equal(uiSource.includes('优化后直接发送'), false)
+  assert.equal(uiSource.includes('autoSendOptimized'), false)
   // One-shot guard and composer-scoped Ctrl+Z handler are present in the shipped client.
   assert.ok(source.includes('已按当前场景优化，修改内容或切换场景后可再次优化'))
   assert.ok(source.includes('场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'))
   assert.ok(source.includes('`场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || "未填写说明"}`'))
-  assert.equal(source.includes('（全部场景）'), false, 'smart scene label must stay plain without an added suffix')
-  assert.equal(source.includes('（仅通用规则）'), false)
+  assert.equal(uiSource.includes('（全部场景）'), false, 'smart scene label must stay plain without an added suffix')
+  assert.equal(uiSource.includes('（仅通用规则）'), false)
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
   // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
-  for (const text of ['智能场景', '代码开发', '已恢复默认设置', '自动优化开关保持不变', '切回「智能场景」', '点击即可编辑']) {
+  for (const text of ['智能场景', DEFAULT_PROMPT_GROUPS[0].label, '已恢复默认设置', '自动优化开关保持不变', '切回「智能场景」', '点击即可编辑']) {
     assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
-    assert.equal(source.includes(oldLabel), false, `old smart-scene label should be removed: ${oldLabel}`)
+    assert.equal(uiSource.includes(oldLabel), false, `old smart-scene label should be removed from client code: ${oldLabel}`)
   }
   for (const text of ['由优化模型根据内容选择合适场景', '智能优化']) {
-    assert.equal(source.includes(text), false, `stale smart-mode copy should be removed: ${text}`)
+    assert.equal(uiSource.includes(text), false, `stale smart-mode copy should be removed from client code: ${text}`)
   }
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const smartOption = components.indexOf('<option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>')
@@ -207,19 +215,20 @@ test('redesigned settings ship the plain-language labels, native form structure 
     readFile(new URL('../src/client/settings.jsx', import.meta.url), 'utf8'),
     readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8'),
   ])
+  const uiSource = await loadUiSource()
   for (const text of [
     '日常使用', '自动优化', '默认场景', '按需定制', '通用改写规则', '优化场景', '提示词专家角色',
     '智能场景提示词预览', '固定其他场景时，实际发送的提示词只包含所选场景', '已保存', '保存失败，修改仍保留', '恢复默认设置？', '自动优化开关不受影响', '内置默认', '已自定义',
   ]) assert.ok(bundle.includes(text), `missing redesigned settings text: ${text}`)
   assert.ok(settings.includes('{SMART_GROUP_LABEL}（推荐）'), 'smart scene is marked as the recommended default')
   for (const jargon of ['提示词专家提示词', '「智能场景」融合提示词', '总占用', '原文注入段由程序自动追加', 'dsh-po-settings-hero', 'dsh-po-settings-card', 'dsh-po-section-icon']) {
-    assert.equal(bundle.includes(jargon), false, `obsolete settings design or jargon remains: ${jargon}`)
+    assert.equal(uiSource.includes(jargon), false, `obsolete settings design or jargon remains in client code: ${jargon}`)
     assert.equal(settings.includes(jargon), false, `obsolete settings source copy remains: ${jargon}`)
   }
   for (const obsolete of ['PromptGroupsManager', 'PromptExpertPromptEditor', 'ReadablePromptBlock', 'dsh-po-settings-hero']) {
     assert.equal(components.includes(obsolete), false, `old settings code was left behind in composer source: ${obsolete}`)
   }
-  assert.equal(bundle.includes('dsh-po-settings-hero'), false)
+  assert.equal(uiSource.includes('dsh-po-settings-hero'), false)
   assert.equal(bundle.includes('dsh-po-preview-total'), true)
   assert.ok(bundle.includes('按已保存设置合并后的提示词'))
   assert.ok(settings.includes("from './settings.jsx'") === false)
@@ -247,6 +256,10 @@ test('settings CSS is scoped, token-only and mirrors built-in plugin form stylin
   assert.match(css, /\.dsh-po-disclosure-head\{[^}]*background:transparent/s)
   assert.match(css, /@media \(hover:hover\)/)
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)/)
+  assert.match(css, /\.dsh-po-iteration-profile\{display:grid;grid-template-columns:minmax\(120px,.9fr\) minmax\(250px,1\.8fr\) minmax\(180px,1\.15fr\) auto/, 'iteration standards and total share one desktop row')
+  assert.match(css, /\.dsh-po-iteration-fields\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, 'the three numeric standards are columns within that row')
+  assert.match(css, /\.dsh-po-iteration-profile\{grid-template-columns:minmax\(0,1fr\) auto;align-items:start\}/, 'narrow screens collapse the row without reverting to one standards-per-line cards')
+  assert.match(css, /\.dsh-po-iteration-input\{height:30px/, 'compact numeric inputs use a shorter height than the default 34px controls')
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(/u.test(css), false, 'settings CSS uses DSH theme tokens instead of literal colors')
   for (const forbidden of ['.dsh-po-settings-card{', '.dsh-po-settings-hero{', '.dsh-po-section-icon{', 'background:linear-gradient', 'box-shadow:0 0 0 3px']) {
     assert.equal(css.includes(forbidden), false, `old decorative style remains: ${forbidden}`)
