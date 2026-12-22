@@ -3,14 +3,15 @@
  * It reuses the same shared builder as the Host, fed only with accepted
  * (saved) settings so unsaved drafts never appear in the preview.
  */
-import { buildOptimizationSystemPrompt, buildOptimizationUserPrompt, enabledPromptGroups, resolveSmartPrompt } from './prompt-assets.js'
+import { HISTORY_VARIABLE, buildOptimizationSystemPrompt, buildOptimizationUserPrompt, enabledPromptGroups, resolveSmartPrompt } from './prompt-assets.js'
 
 /** @returns {{ text: string, total: number, base: number, scenes: number, sceneCount: number }} */
 export function buildSmartPromptPreview({ systemPrompt = '', groupsJson = '' } = {}) {
   const smartPrompt = resolveSmartPrompt(systemPrompt)
   const groups = enabledPromptGroups(groupsJson)
   const systemText = buildOptimizationSystemPrompt({ smartPrompt, groups, groupId: undefined })
-  const injection = buildOptimizationUserPrompt('{{input}}', { smartPrompt })
+  // Show the code-owned template contract: history and input are separate variables.
+  const injection = buildOptimizationUserPrompt('{{input}}', { conversationContext: HISTORY_VARIABLE, smartPrompt })
   const text = systemText + '\n\n' + injection
   const base = smartPrompt.includes('{{scenes}}') ? smartPrompt.replace('{{scenes}}', '').length : smartPrompt.length
   return {

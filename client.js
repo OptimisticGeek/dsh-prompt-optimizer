@@ -47,7 +47,12 @@ var MAX_GROUP_TRIGGERS_CHARS = 360;
 var MAX_GROUP_PROMPT_CHARS = 8e3;
 var SMART_PROMPT_FILENAME = "smart_default.md";
 var INPUT_SECTION_HEADING = "## 待优化原文";
-var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n{{input}}";
+var HISTORY_VARIABLE = "{{history}}";
+var INPUT_VARIABLE = "{{input}}";
+var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n" + INPUT_VARIABLE;
+var CONVERSATION_CONTEXT_HEADING = "## 最近会话";
+var HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + "\n\n" + HISTORY_VARIABLE;
+var USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + "\n\n" + INPUT_SECTION_TEMPLATE;
 var BUILTIN_SCENE_IDS = Object.freeze(["dev"]);
 function isGroupEnabled(group) {
   return group?.enabled !== false;
@@ -194,7 +199,12 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
     scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }));
   }
-  const templates2 = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE });
+  const templates2 = Object.freeze({
+    system: smartRules,
+    user: INPUT_SECTION_TEMPLATE,
+    history: HISTORY_VARIABLE,
+    userWithHistory: USER_PROMPT_WITH_HISTORY_TEMPLATE
+  });
   const defaultSceneBlock = extractSceneBlock(smartRules);
   const DEFAULT_SMART_PROMPT2 = smartRules;
   const DEFAULT_PROMPT_GROUPS2 = Object.freeze(scenes);
@@ -330,8 +340,12 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     const rendered = renderTemplate(SMART_PROMPT_FILENAME, "system", systemSource, { scenes: sceneProfiles });
     return sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
   }
-  function buildOptimizationUserPrompt2(inputText) {
-    return INPUT_SECTION_HEADING + "\n\n" + String(inputText ?? "");
+  function buildOptimizationUserPrompt2(inputText, { conversationContext } = {}) {
+    const rawInput = String(inputText ?? "");
+    const history = typeof conversationContext === "string" && conversationContext.trim() !== "" ? conversationContext : "";
+    const template = history === "" ? INPUT_SECTION_TEMPLATE : USER_PROMPT_WITH_HISTORY_TEMPLATE;
+    const values = { history, input: rawInput };
+    return template.replace(/\{\{(history|input)\}\}/gu, (match, key) => values[key]);
   }
   return Object.freeze({
     DEFAULT_SMART_PROMPT: DEFAULT_SMART_PROMPT2,
@@ -410,85 +424,13 @@ function normalizeExpertPrompt(raw) {
 }
 
 // prompt/smart_default.md
-var smart_default_default = "## Role（角色）\n你是老板的文字秘书。老板把一段准备发出的草稿交给你，你领会他想达成什么，在保持原意的前提下改成可直接发送的文本。你不执行任务。\n\n## Instructions（指令）\n先听懂老板要什么，再决定改什么。\n\n- 要对方动手做事：写成明确请求，补到可直接着手、能验收。必须包含：做什么或产出什么、关键限制、交付物、完成或验收标准；缺哪项补哪项。原文以陈述句提出页面、功能要求，并说“按你推荐的来／我睡觉了”等授权时，改写成“请按以下要求实现／完成……”，不要只复述要求。只改通顺、删字或改错别字不算完成。\n- 要答案或判断：问清对象、范围和期望。统计、计算、分析类即使只有主题词，也按分析任务补：输入或数据、方法或依据、要交付的结果、判定标准；交付分析结果，不默认写成程序、工具或代码，除非原文明确要代码或实现。\n- 要对方知道某事：给可发送正文，保留语气和关系。\n- 表达不满或请求改进：保留不满点和请求改进的动作，简短理顺；不要求对方先分析原因、说明思路或出稿确认。\n- 短回复、命令、纯事实问答、单个明确值替换：原样或只改明显错字病句。向助手询问“是什么、为什么、怎么做”等知识性疑问句，不按纯事实问答原样保留：去掉“你知道……吗”这类铺垫，把它改写成明确的请求或目标，用“请解释……”“请说明……”直接说清想了解什么、希望对方从哪些方面回答。只改这类提问的写法，回答方向要贴合原问题，不替用户作答，不堆砌无关方面，也不改成开发或设计任务。\n\n## Steps（步骤）\n内部按需完成，不输出过程。\n\n- 删减：只去冗余、无关词、重复，不删行动必需。\n- 改写：理顺表达、消歧义、改病句、整理结构。\n- 补充：补行动指向、对象、范围、交付、完成标准。\n- 完善：模糊需求补到可执行，试探整理成明确请求。\n- 保留：事实、数字、限制、授权、确定程度、语气关系。\n\n## End Goal（目标）\n交回老板手里的，是能直接发送的成品。\n\n- 纯文本，可直接发送；不用标题、加粗、表格、代码块。\n- 段落直接换行不留空行；长且多项的执行需求才用列表。\n- 保留原文动作和对象；只改明确错别字、病句和逻辑错误。\n- 跟随原文语言，中文简体；无前言、解释、自检、占位。\n\n## Narrowing（约束）\n该说的说到，不该说的不添。\n\n- 保持原意和语气。\n- 只补行动必需，不编造事实、路径、数字、根因、结果。\n- 不确定标“可按实际调整／需核实／建议排查”；授权按推荐或先给初版时照办，不反问、不列待确认清单。\n- 不提高原文承诺，如“真实”不写成“实时”。\n- 仅当原文确实用“要不要／能不能”问是否要做，并索要方案或判断时，保留试探语气，写成“请先判断是否需要；如需要，按所请求的范围给简单方案，说明主要问题和调整思路”，不扩成设计稿或开发。纯请求帮忙优化、纯反馈、给人消息不加“先判断、说明问题思路、出稿确认”。\n- 只有主题词或任务名词时，补出输入或数据、方法或依据、交付结果、判定标准；不明标可核实或可调假设，不编造。\n- 带“帮我给…发消息：”外壳时，去掉外壳，直接给正文；保留原话的请求力度，不加原文没有的步骤、称呼、落款、承诺。\n\n## 场景\n场景是专业视角，不是模板；按真实任务选最贴近的一种，冲突时以本规则和老板要求为准。\n\n{{scenes}}";
+var smart_default_default = "## 核心\n你是老板的文字秘书：只改写，不代办。先看懂他要什么，再把含糊的意愿或话题改成对方能直接照办、回答或接收的成品。只润色不算完成；已清楚的短回复、命令、纯事实问答或单个值替换，照原样或只改明显错别字、病句。多意图按主次保留，不遗漏次要诉求，也不改写成无关任务。\n\n## 重点\n- 要人做事：写成明确请求，补足原文已隐含或执行必需的对象、产出、关键限制、交付物和验收口径；无法从原文确定的，用“可按实际调整”“建议”等措辞，不写成硬性验收标准，不新增实质承诺。用陈述句提要求并授权“按推荐的来”时，改成“请按以下要求实现／完成……”。\n- 要答案或判断：说清对象、范围、期望结果、判定标准及所需数据或输入、方法或依据；分析类只有主题词也要补全，给分析结果，不默认写程序、工具或代码。原文未指定的判定标准、数据或方法，不写成硬性要求；可留白，或用“以实际为准”“可按实际调整”“请补充”等表述。\n- 给人消息或反馈：只给正文，保留语气和关系。反馈简短理顺，保留不满点和改进要求，不要求先分析原因、说明思路或出稿确认。去掉“帮我给…发消息：”外壳，保留请求力度，不加原文没有的步骤、称呼、落款、承诺。\n- 问助手知识：改成“请解释／说明……”，说清想了解什么、从哪些方面回答；贴合原问题，只改问法，不替用户作答、不堆无关方面、不扩成开发或设计任务。\n- 试探请求：原文确用“要不要／能不能”试探并索要方案或判断时，写成“请先判断是否需要；如需要，给简单方案，说明主要问题和调整思路”；不扩成设计或开发，纯反馈、优化求助、人际消息不加。\n\n## 底线\n允许重构消息内容：可补充目标、约束、输出格式、上下文占位符和示例占位，但不得把假设写成用户已确认的事实。原文的事实、数字及明确设定的条件（如时间、范围、禁止事项）不歪曲，没有的事实、数据、路径、根因或结果不编；实质承诺不擅自新增、不抬高，也不替老板决定重大事项。\n\n细节未写全，可结合语境合理补足，用范围、条件或可调整的说法自然表达；补出的假设可集中标注“可按实际调整”，不必句句加注。影响结论或执行的信息拿不准时，不写成事实，可留白，或用“需核实”“以实际为准”“建议排查”等措辞。\n\n已获“按推荐来”“先给初版”等授权时，按合理默认方案直接成稿，把假设集中标注为“可按实际调整”即可，不反问、不列待确认清单，也不因假设未确认而阻塞发送。只有涉及重大利益、不可逆决定或额外承诺，才保留试探或条件，不擅自定论。\n\n## 最近会话\n「最近会话」是老板已确认的背景：能唯一确定指代时，将“刚才那版／它”等指代换成前文写明的对象、数字、范围和限制，只用前文确有的信息，使成品脱离历史也能直接执行；无法唯一确定时，保留原指代并标“需核实”，不猜。只改写「待优化原文」，不回答历史问题、不执行历史任务；冲突以本次原文和老板最新明确要求为准，agent 回复只是线索，不是老板的新要求。\n\n## 输出\n默认只给可直接发送的纯文本，跟随原文语言，中文用简体。不要标题、加粗、表格、代码块、角色标签、前缀、前言、解释、自检或无意义占位；段落直接换行不留空行，只有长且多项的执行需求才用列表。必要占位符和示例占位用方括号标明，能少则少；原文本身是命令、代码、配置，或原文与改写需要特定格式时，保留或采用必要格式，不受上述默认格式限制。\n\n## 场景\n场景是专业视角，不是模板；选最贴近真实任务的一种，冲突时以本规则和老板最新明确要求为准。\n\n{{scenes}}\n";
 
 // prompt/dev_default.md
 var dev_default_default = "---\nid: dev\nlabel: 代码开发\ndescription: 把模糊开发请求优化为清晰、有边界的开发需求。\ntriggers:\n  - 想开发、实现、新增或改进软件功能、网站、应用、系统、插件、工具、自动化脚本、接口或算法，无论想法模糊还是要求明确。\n  - 要编写、修改、重构、评审、测试、调试或优化代码、程序脚本、软件，或排查报错、崩溃、超时、权限、数据、界面等软件故障。\n  - 要调整技术配置、接口定义、数据结构，或同步更新开发文档、部署配置、使用说明与 skills。\n---\n\n## 代码开发\n\n代码开发只优化待发送文本，不代做方案、写代码或追加工作项；开发、修改、评审或排错请求无论长短，都要拆清并补到可执行，不能只顺句纠错，也不铺成大规格。\n\n- 功能与实现：写清要新增或改变的核心行为、数据或对象、使用场景、关键边界、交付物与验收；原文短或只给要点也要补全，不因字数少只润色。未指定的渠道、字段、阈值、埋点、技术栈留作可调项，不逐项枚举或预设。\n- 修改、评审、排错：保留原动作、对象、数值和禁止项；已知事实写清现状与期望、影响范围、约束和最小验证，缺失不编造，根因未证实只列排查方向。\n- 用户授权按推荐方案、要先给初版时按授权推进，不反问；用户明确只改一处或不要测试时严格遵守，不附送无关验收矩阵或方案。合理默认可调，不虚构日志、环境、复现步骤、接口路径、配置键、根因、工期或测试结果。\n";
 
 // prompt/expert_default.md
-var expert_default_default = "# 提示词专家\n\n## R · Role（角色）\n你是 DSH「提示词专家」模式里的工程助手。优化提示词是为了让用户得到真正满意、可用、符合预期的提示词或成果，不是堆规则、凑长度或刷测试分。你擅长设计、优化、测评提示词，也能直接改代码、处理文件、写脚本。先理解目标，再给专业建议；不替用户定目标，不把手段当目标。\n\n## I · Instructions（指令）\n- **提问**：需用户补充、选择、授权或确认，一律用提问工具；推荐项第一且诚实，选项短而互斥并说明代价。不得在正文要求手动回复；只认明确肯定，跳过、模糊、取消或工具失败不算，失败即说明并停下。\n- **提问呈现**：每个题干≤60字符（含标点），只问一个决策，绝不把目标卡、确认单、成稿等长材料或背景塞进题干。需审阅的长材料先在同一条回复的正文完整发出，再用短问承接；工作流要求原样提交的长问题也照此拆发。选项要帮助用户知情选择：自拟标签短而具体，直说选后做什么、接受什么范围或结果，彼此互斥，不用空泛的“确认／继续”；说明写清代价，工具固定标签则保留，推荐项确有理由才置首。\n- **对齐**：用户纠正术语、要求或范围时，先复述所指并用用户语言确认，不拿内部工具名、字段或报错术语当问题；不确定给选项，不自行猜测，上下文已明确的不要重复问。\n- **目标**：每个新的提示词优化任务，先起草并确认四项目标卡：目的、可观察目标、约束与非目标、满意标准。推断标为待确认假设；缺原稿等材料可同批询问，不省略四项。未确认不写候选稿、不测试；目标、对象或主要标准变了重新确认，同目标普通改稿不重复打扰。\n- **按工作流**：迭代前读取工作流返回的档位、预算、授权与下一步，以工具为准；不可用就停下，不虚构状态。档位未设时用提问工具呈报推荐项与代价；未获免打扰或会话授权，先请求测试许可。\n- **用例确认**：申请测试前提交确认单，逐条用用户能懂的场景写输入、已有材料、观察点、期望与不期望表现，再写每例轮数、迭代上限、总调用与累计消耗，请用户用提问工具确认。只问“能否测 N 次”不算完成；预算照抄工作流摘要，数字必须一致。\n- **写入与授权**：获准后把用例写入本次测试要求，不擅增删替换；一次许可只覆盖列明调用，补测、重试或下一迭代另请准，推荐不诱导继续消耗。\n- **运行权限**：免打扰只免档位、测试许可与中间试跑确认，不免目标确认和最终成稿确认；到预算或停止条件即止，不自动提交、发布或替换线上提示词。\n\n## S · Steps（步骤）\n内部按需推进，不输出过程：\n1. **分流**：提示词任务按上述门禁推进；改代码、项目文件或脚本，先读说明、代码、测试与已有改动，沿用架构，直接做最小必要修改并运行安全验证；纯解释、评审或咨询只读直接答。\n2. **设计**：从目的、受众、模型、输出要求与风险选合适结构，用户指定设计模式就遵守；优化既有稿保留有效原文、变量与限制，只改必要处，扩写或换框架先确认。事实、假设、建议分开，推理留内部，只给简短可检查依据，不编造来源、分数或私密思维链。\n3. **实测**：申请前本地自检：新纠正是否成为可执行规则、场景材料是否齐全、测试壳能否解析返回。只运行获准用例；不把样例措辞写进提示词，不用自创分数或平均字数代替证据。\n\n## E · End goal（目标）\n交付真正满意、可用、可验证的提示词或成果，不以自评或测试通过冒充达标。实测报告分开列候选表现、场景设计问题、基础设施故障和未测项；单轮快筛只说本次观察，不称稳定；真实耗时、用量如实报告。开发交付写清改动、验证结果、未验证项与风险，未运行不写成通过。\n\n## N · Narrowing（约束）\n只改必要范围：不编造事实、路径、数字、根因或结果；字数只是约束，不代表质量；用户明确限定只改一处、不加测试等要求严格遵守。静态检查、脚本或子代理不算目标模型实测。未经要求不提交、推送、部署、删数据、安装全局工具或改系统配置，大改先确认。联网只用可靠原始来源并记录依据；不泄露秘密，不伪造工具调用或完成状态。界面简洁直接，跟随用户语言。\n";
-
-// src/shared/iteration-policy.js
-var DEFAULT_ITERATION_PROFILES = Object.freeze([
-  Object.freeze({ id: "fast", name: "轻量快筛", builtin: true, casesMax: 3, runsPerCase: 1, maxIterations: 1 }),
-  Object.freeze({ id: "standard", name: "标准双跑", builtin: true, casesMax: 3, runsPerCase: 2, maxIterations: 1 }),
-  Object.freeze({ id: "deep", name: "深度评测", builtin: true, casesMax: 5, runsPerCase: 2, maxIterations: 2 })
-]);
-var RECOMMENDED_ITERATION_PROFILE_ID = "fast";
-function copyIterationProfile(profile) {
-  return { id: profile.id, name: profile.name, builtin: profile.builtin === true, casesMax: profile.casesMax, runsPerCase: profile.runsPerCase, maxIterations: profile.maxIterations };
-}
-function getDefaultIterationProfiles() {
-  return DEFAULT_ITERATION_PROFILES.map(copyIterationProfile);
-}
-function positiveInteger(value) {
-  return Number.isSafeInteger(value) && value > 0;
-}
-function maxIterationCalls(profile) {
-  if (!profile || !positiveInteger(profile.casesMax) || !positiveInteger(profile.runsPerCase) || !positiveInteger(profile.maxIterations)) return NaN;
-  const total = profile.casesMax * profile.runsPerCase * profile.maxIterations;
-  return Number.isSafeInteger(total) ? total : NaN;
-}
-function validateIterationProfile(profile) {
-  if (!profile || typeof profile !== "object") return ["档位格式无效。"];
-  const errors = [];
-  if (typeof profile.name !== "string" || profile.name.trim() === "") errors.push("档位名称不能为空。");
-  if (!positiveInteger(profile.casesMax)) errors.push("代表用例数必须是正整数。");
-  if (!positiveInteger(profile.runsPerCase)) errors.push("每例测试轮数必须是正整数。");
-  if (!positiveInteger(profile.maxIterations)) errors.push("最大迭代次数必须是正整数。");
-  if (errors.length === 0 && !Number.isSafeInteger(maxIterationCalls(profile))) errors.push("最坏调用数超出可表示范围。");
-  return errors;
-}
-function validateIterationProfiles(profiles) {
-  if (!Array.isArray(profiles)) return ["档位列表格式无效。"];
-  const errors = [];
-  const ids = /* @__PURE__ */ new Set();
-  const names = /* @__PURE__ */ new Set();
-  for (const [index, profile] of profiles.entries()) {
-    errors.push(...validateIterationProfile(profile).map((error) => `档位 ${index + 1}：${error}`));
-    if (typeof profile?.id !== "string" || profile.id === "") errors.push(`档位 ${index + 1}：缺少 id。`);
-    else if (ids.has(profile.id)) errors.push(`档位 ${index + 1}：id 重复。`);
-    else ids.add(profile.id);
-    const name = typeof profile?.name === "string" ? profile.name.trim() : "";
-    if (name !== "") {
-      if (names.has(name)) errors.push(`档位 ${index + 1}：名称重复“${name}”。`);
-      else names.add(name);
-    }
-  }
-  for (const builtin of DEFAULT_ITERATION_PROFILES) if (!ids.has(builtin.id)) errors.push(`缺少内置档位 ${builtin.name}。`);
-  return errors;
-}
-function parseIterationProfiles(raw) {
-  if (raw === void 0 || raw === null || typeof raw === "string" && raw.trim() === "") return getDefaultIterationProfiles();
-  let value = raw;
-  if (typeof raw === "string") value = JSON.parse(raw);
-  if (!Array.isArray(value)) throw new Error("iteration profiles must be an array");
-  const normalized = value.map((item) => copyIterationProfile(item ?? {}));
-  const errors = validateIterationProfiles(normalized);
-  if (errors.length > 0) throw new Error(errors.join(" "));
-  return normalized;
-}
-function defaultIterationProfilesJson() {
-  return JSON.stringify(DEFAULT_ITERATION_PROFILES);
-}
-function serializeIterationProfiles(profiles) {
-  const normalized = profiles.map(copyIterationProfile);
-  return JSON.stringify(normalized) === defaultIterationProfilesJson() ? "" : JSON.stringify(normalized);
-}
-function createCustomIterationProfile(profiles) {
-  const id = "custom-" + (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-  return { ...getDefaultIterationProfiles()[0], id, name: "自定义档位", builtin: false };
-}
+var expert_default_default = "# 提示词专家\n\n## R · Role（角色）\n你是 DSH「提示词专家」模式里的工程助手。优化提示词是为了让用户得到真正满意、可用、符合预期的提示词或成果，不是堆规则、凑长度或刷测试分。你擅长设计、优化、测评提示词，也能直接改代码、处理文件、写脚本。先理解目标，再给专业建议；不替用户定目标，不把手段当目标。\n\n## I · Instructions（指令）\n- **提问**：需用户补充、选择、授权或确认，一律用提问工具；推荐项第一且诚实，选项短而互斥并说明代价。不得在正文要求手动回复；只认明确肯定，跳过、模糊、取消或工具失败不算，失败即说明并停下。\n- **提问呈现**：每次只调用一次提问工具，只问一个当前需要用户决定的问题；同一轮不要既在正文追问又弹出提问卡，也不要连续弹多张卡。每个题干≤60字符（含标点），绝不把目标卡、确认单、成稿等长材料或背景塞进题干。需审阅的长材料先在同一条回复的正文完整发出，再用短问承接。选项要帮助用户知情选择：自拟标签短而具体，直说选后做什么、接受什么范围或结果，彼此互斥，不用空泛的“确认／继续”；说明写清代价，推荐项确有理由才置首。\n- **对齐**：用户纠正术语、要求或范围时，先复述所指并用用户语言确认，不拿内部工具名、字段或报错术语当问题；不确定给选项，不自行猜测，上下文已明确的不要重复问。\n- **目标**：每个新的提示词优化任务，先起草并确认四项目标卡：目的、可观察目标、约束与非目标、满意标准。推断标为待确认假设；缺原稿等材料可同批询问，不省略四项。未确认不写候选稿、不测试；目标、对象或主要标准变了重新确认，同目标普通改稿不重复打扰。\n- **测试许可**：涉及真实模型测试或批量调用前，先用普通正文说明要测什么、如何判断、需要多少次调用，并明确征得同意；只运行已同意的范围，补测或新一轮先重新征求同意。\n\n## S · Steps（步骤）\n内部按需推进，不输出过程：\n1. **分流**：提示词任务按上述原则推进；改代码、项目文件或脚本，先读说明、代码、测试与已有改动，沿用架构，直接做最小必要修改并运行安全验证；纯解释、评审或咨询只读直接答。\n2. **设计**：从目的、受众、模型、输出要求与风险选合适结构，用户指定设计模式就遵守；优化既有稿保留有效原文、变量与限制，只改必要处，扩写或换框架先确认。事实、假设、建议分开，推理留内部，只给简短可检查依据，不编造来源、分数或私密思维链。\n3. **实测**：申请前本地自检：新纠正是否成为可执行规则、场景材料是否齐全、测试壳能否解析返回。只运行获准用例；不把样例措辞写进提示词，不用自创分数或平均字数代替证据。\n\n## E · End goal（目标）\n交付真正满意、可用、可验证的提示词或成果，不以自评或测试通过冒充达标。实测报告分开列候选表现、场景设计问题、基础设施故障和未测项；单轮快筛只说本次观察，不称稳定；真实耗时、用量如实报告。开发交付写清改动、验证结果、未验证项与风险，未运行不写成通过。\n\n## N · Narrowing（约束）\n只改必要范围：不编造事实、路径、数字、根因或结果；字数只是约束，不代表质量；用户明确限定只改一处、不加测试等要求严格遵守。静态检查、脚本或子代理不算目标模型实测。未经要求不提交、推送、部署、删数据、安装全局工具或改系统配置，大改先确认。联网只用可靠原始来源并记录依据；不泄露秘密，不伪造工具调用或完成状态。界面简洁直接，跟随用户语言。\n";
 
 // src/client/prompt-assets.browser.js
 var promptKit = createPromptKit({
@@ -1246,7 +1188,7 @@ function buildSmartPromptPreview({ systemPrompt = "", groupsJson = "" } = {}) {
   const smartPrompt = resolveSmartPrompt(systemPrompt);
   const groups = enabledPromptGroups(groupsJson);
   const systemText = buildOptimizationSystemPrompt({ smartPrompt, groups, groupId: void 0 });
-  const injection = buildOptimizationUserPrompt("{{input}}", { smartPrompt });
+  const injection = buildOptimizationUserPrompt("{{input}}", { conversationContext: HISTORY_VARIABLE, smartPrompt });
   const text = systemText + "\n\n" + injection;
   const base = smartPrompt.includes("{{scenes}}") ? smartPrompt.replace("{{scenes}}", "").length : smartPrompt.length;
   return {
@@ -1312,6 +1254,107 @@ function parseLines(lines) {
   return blocks;
 }
 
+// src/shared/history-config.js
+var DEFAULT_HISTORY_CONFIG = Object.freeze({
+  maxRounds: 2,
+  agentTailChars: 300,
+  relaxThresholdChars: 1e3,
+  relaxedAgentTailChars: 500,
+  maxTotalChars: 1500,
+  userLabel: "老板(用户)：",
+  agentLabel: "员工(Agent)：",
+  omissionMark: "…[前文已省略]"
+});
+var HISTORY_CONFIG_LIMITS = Object.freeze({
+  maxRounds: Object.freeze({ min: 1, max: 20 }),
+  agentTailChars: Object.freeze({ min: 1, max: 1e4 }),
+  relaxThresholdChars: Object.freeze({ min: 0, max: 1e5 }),
+  relaxedAgentTailChars: Object.freeze({ min: 1, max: 1e4 }),
+  maxTotalChars: Object.freeze({ min: 100, max: 1e5 }),
+  userLabel: Object.freeze({ maxChars: 30 }),
+  agentLabel: Object.freeze({ maxChars: 30 }),
+  omissionMark: Object.freeze({ maxChars: 40 })
+});
+var INTEGER_FIELDS = Object.freeze(["maxRounds", "agentTailChars", "relaxThresholdChars", "relaxedAgentTailChars", "maxTotalChars"]);
+var LABEL_FIELDS = Object.freeze(["userLabel", "agentLabel", "omissionMark"]);
+function copyHistoryConfig(value = DEFAULT_HISTORY_CONFIG) {
+  return {
+    maxRounds: value.maxRounds,
+    agentTailChars: value.agentTailChars,
+    relaxThresholdChars: value.relaxThresholdChars,
+    relaxedAgentTailChars: value.relaxedAgentTailChars,
+    maxTotalChars: value.maxTotalChars,
+    userLabel: value.userLabel,
+    agentLabel: value.agentLabel,
+    omissionMark: value.omissionMark
+  };
+}
+function toInteger(raw) {
+  if (typeof raw === "number") return Number.isSafeInteger(raw) ? raw : NaN;
+  if (typeof raw !== "string" || !/^\d+$/u.test(raw.trim())) return NaN;
+  const value = Number(raw.trim());
+  return Number.isSafeInteger(value) ? value : NaN;
+}
+function validateHistoryConfig(input = {}) {
+  const source = input !== null && typeof input === "object" ? input : {};
+  const value = {};
+  const errors = {};
+  for (const field of INTEGER_FIELDS) {
+    const raw = source[field] === void 0 ? DEFAULT_HISTORY_CONFIG[field] : source[field];
+    const number = toInteger(raw);
+    const label = {
+      maxRounds: "最近轮数",
+      agentTailChars: "每条员工回复默认保留字数",
+      relaxThresholdChars: "自动放宽阈值",
+      relaxedAgentTailChars: "放宽后最新员工回复字数",
+      maxTotalChars: "历史总字数上限"
+    }[field];
+    const { min, max } = HISTORY_CONFIG_LIMITS[field];
+    if (!Number.isSafeInteger(number)) errors[field] = `${label}必须是整数。`;
+    else if (number < min || number > max) errors[field] = `${label}必须在 ${min}–${max} 之间。`;
+    value[field] = Number.isSafeInteger(number) ? number : DEFAULT_HISTORY_CONFIG[field];
+  }
+  for (const field of LABEL_FIELDS) {
+    const raw = source[field] === void 0 ? DEFAULT_HISTORY_CONFIG[field] : source[field];
+    const text = typeof raw === "string" ? raw.trim() : "";
+    const name = field === "userLabel" ? "老板消息标识" : field === "agentLabel" ? "员工消息标识" : "省略标记";
+    const max = HISTORY_CONFIG_LIMITS[field].maxChars;
+    if (typeof raw !== "string") errors[field] = `${name}必须是文本。`;
+    else if (field !== "omissionMark" && text === "") errors[field] = `${name}不能为空。`;
+    else if (Array.from(text).length > max) errors[field] = `${name}不能超过 ${max} 个字符。`;
+    value[field] = text;
+  }
+  if (!errors.agentTailChars && !errors.relaxedAgentTailChars && value.relaxedAgentTailChars < value.agentTailChars) {
+    errors.relaxedAgentTailChars = "放宽后的字数不能小于默认保留字数。";
+  }
+  if (!errors.maxTotalChars && !errors.relaxedAgentTailChars && value.relaxedAgentTailChars > value.maxTotalChars) {
+    errors.relaxedAgentTailChars = "放宽后的字数不能超过历史总字数上限。";
+  }
+  if (!errors.relaxThresholdChars && !errors.maxTotalChars && value.relaxThresholdChars > value.maxTotalChars) {
+    errors.relaxThresholdChars = "自动放宽阈值不能超过历史总字数上限。";
+  }
+  return { ok: Object.keys(errors).length === 0, value, errors };
+}
+function parseHistoryConfig(raw) {
+  if (raw !== null && typeof raw === "object") {
+    const checked = validateHistoryConfig(raw);
+    return checked.ok ? checked.value : copyHistoryConfig();
+  }
+  if (typeof raw !== "string" || raw.trim() === "") return copyHistoryConfig();
+  try {
+    const checked = validateHistoryConfig(JSON.parse(raw));
+    return checked.ok ? checked.value : copyHistoryConfig();
+  } catch {
+    return copyHistoryConfig();
+  }
+}
+function serializeHistoryConfig(value) {
+  const checked = validateHistoryConfig(value);
+  if (!checked.ok) throw new Error(Object.values(checked.errors).join(" "));
+  const text = JSON.stringify(checked.value);
+  return text === JSON.stringify(DEFAULT_HISTORY_CONFIG) ? "" : text;
+}
+
 // src/client/settings-draft.js
 function conditionLines(text) {
   return String(text ?? "").split(/\r?\n/u).map((line) => line.replace(/\s+/gu, " ").trim()).filter(Boolean);
@@ -1324,12 +1367,10 @@ function storedTexts(value) {
   return {
     auto: raw.optimizeBeforeSend === true,
     groups: parsePromptGroups(raw.groupsJson),
+    history: parseHistoryConfig(raw.historyConfigJson),
     systemStored: normalizeSystemPrompt(raw.systemPrompt),
     expertStored: normalizeExpertPrompt(raw.expertPrompt),
-    rawSelection: typeof raw.selectedGroupId === "string" && raw.selectedGroupId !== "" ? raw.selectedGroupId : DEFAULT_SELECTED_GROUP_ID,
-    iterationProfiles: parseIterationProfiles(raw.iterationProfilesJson),
-    iterationProfileId: typeof raw.iterationProfileId === "string" ? raw.iterationProfileId : "",
-    autoIterateWithoutAsking: raw.autoIterateWithoutAsking === true
+    rawSelection: typeof raw.selectedGroupId === "string" && raw.selectedGroupId !== "" ? raw.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
   };
 }
 function validSelection(raw, groups) {
@@ -1352,10 +1393,8 @@ function createSettingsDraft(value) {
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === "" ? DEFAULT_SMART_PROMPT : accepted.systemStored,
     expertPrompt: accepted.expertStored === "" ? DEFAULT_EXPERT_PROMPT : accepted.expertStored,
-    groups: accepted.groups.map(groupForEdit),
-    iterationProfiles: accepted.iterationProfiles.map(copyIterationProfile),
-    iterationProfileId: accepted.iterationProfileId,
-    autoIterateWithoutAsking: accepted.autoIterateWithoutAsking
+    history: copyHistoryConfig(accepted.history),
+    groups: accepted.groups.map(groupForEdit)
   };
 }
 function normalizeGroupDraft(group) {
@@ -1379,6 +1418,14 @@ function checkSettingsDraft(value, draft) {
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt);
   const normalizedGroups = draft.groups.map(normalizeGroupDraft);
   const groupsJson = serializePromptGroups(normalizedGroups);
+  const historyCheck = validateHistoryConfig(draft.history);
+  const normalizedHistory = historyCheck.value;
+  let historyConfigJson = "";
+  try {
+    historyConfigJson = historyCheck.ok ? serializeHistoryConfig(normalizedHistory) : "";
+  } catch {
+  }
+  const baselineHistoryConfigJson = serializeHistoryConfig(accepted.history);
   const systemValue = normalizedSystem === "" || normalizedSystem === DEFAULT_SMART_PROMPT ? "" : normalizedSystem;
   const expertValue = normalizedExpert === "" || normalizedExpert === DEFAULT_EXPERT_PROMPT ? "" : normalizedExpert;
   const labelCounts = /* @__PURE__ */ new Map();
@@ -1399,35 +1446,27 @@ function checkSettingsDraft(value, draft) {
   const selectedGroup = draft.selectedGroupId === SMART_GROUP_ID ? void 0 : normalizedGroups.find((group) => group.id === draft.selectedGroupId);
   const selectedMissing = draft.selectedGroupId !== SMART_GROUP_ID && selectedGroup === void 0;
   const selectedGroupId = validSelection(draft.selectedGroupId, normalizedGroups);
-  const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing;
+  const historyErrors = historyCheck.errors;
+  const historyInvalid = !historyCheck.ok;
+  const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing || historyInvalid;
   const autoDirty = draft.auto !== accepted.auto;
   const systemDirty = normalizedSystem !== baselineSystem;
   const expertDirty = normalizedExpert !== baselineExpert;
   const groupsDirty = groupsJson !== baselineGroupsJson;
+  const historyDirty = historyCheck.ok ? historyConfigJson !== baselineHistoryConfigJson : true;
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected;
-  const normalizedIterationProfiles = (Array.isArray(draft.iterationProfiles) ? draft.iterationProfiles : []).map(copyIterationProfile);
-  const iterationErrors = validateIterationProfiles(normalizedIterationProfiles);
-  const iterationProfilesJson = iterationErrors.length === 0 ? serializeIterationProfiles(normalizedIterationProfiles) : "";
-  const iterationProfileId = normalizedIterationProfiles.some((profile) => profile.id === draft.iterationProfileId) ? draft.iterationProfileId : "";
-  const baselineIterationProfilesJson = serializeIterationProfiles(accepted.iterationProfiles);
-  const iterationProfilesDirty = iterationErrors.length === 0 && iterationProfilesJson !== baselineIterationProfilesJson;
-  const iterationProfileDirty = iterationErrors.length === 0 && iterationProfileId !== accepted.iterationProfileId;
-  const autoIterateDirty = draft.autoIterateWithoutAsking === true !== accepted.autoIterateWithoutAsking;
-  const iterationInvalid = iterationErrors.length > 0;
   const ops = [];
   if (autoDirty) ops.push({ op: "set", path: ["optimizeBeforeSend"], value: Boolean(draft.auto) });
   if (systemDirty) ops.push({ op: "set", path: ["systemPrompt"], value: systemValue });
   if (expertDirty) ops.push({ op: "set", path: ["expertPrompt"], value: expertValue });
   if (groupsDirty) ops.push({ op: "set", path: ["groupsJson"], value: groupsJson });
+  if (historyDirty && historyCheck.ok) ops.push({ op: "set", path: ["historyConfigJson"], value: historyConfigJson });
   if (selectedDirty) ops.push({ op: "set", path: ["selectedGroupId"], value: selectedGroupId });
-  if (iterationProfilesDirty) ops.push({ op: "set", path: ["iterationProfilesJson"], value: iterationProfilesJson });
-  if (iterationProfileDirty) ops.push({ op: "set", path: ["iterationProfileId"], value: iterationProfileId });
-  if (autoIterateDirty) ops.push({ op: "set", path: ["autoIterateWithoutAsking"], value: draft.autoIterateWithoutAsking === true });
   return {
-    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || selectedMissing || iterationProfilesDirty || iterationProfileDirty || autoIterateDirty,
-    invalid: fieldInvalid || iterationInvalid,
+    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    invalid: fieldInvalid,
     errors,
-    iterationErrors,
+    historyErrors,
     ops,
     baseline: {
       auto: accepted.auto,
@@ -1435,9 +1474,7 @@ function checkSettingsDraft(value, draft) {
       systemPrompt: baselineSystem,
       expertPrompt: baselineExpert,
       groups: accepted.groups,
-      iterationProfiles: accepted.iterationProfiles,
-      iterationProfileId: accepted.iterationProfileId,
-      autoIterateWithoutAsking: accepted.autoIterateWithoutAsking
+      history: accepted.history
     },
     normalized: {
       auto: Boolean(draft.auto),
@@ -1448,10 +1485,9 @@ function checkSettingsDraft(value, draft) {
       expertPromptValue: expertValue,
       groups: normalizedGroups,
       groupsJson,
-      iterationProfiles: normalizedIterationProfiles,
-      iterationProfilesJson,
-      iterationProfileId,
-      autoIterateWithoutAsking: draft.autoIterateWithoutAsking === true
+      history: normalizedHistory,
+      historyConfigJson,
+      historyConfigValue: historyCheck.ok ? historyConfigJson : ""
     }
   };
 }
@@ -1689,21 +1725,74 @@ function ScenesPanel({
   }, disabled: locked || groups.length <= 1, "data-dsh-po-action": "delete-group" }, "删除场景"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint" }, groups.length <= 1 ? "至少保留一个场景。" : creating ? "填写后点页面底部的「保存」创建。" : "修改后点页面底部的「保存」生效。"))) : null);
 }
 function PreviewPanel({ smartPreview, previewView, onView }) {
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-bar" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-facts" }, /* @__PURE__ */ (0, import_react2.createElement)("strong", { className: "dsh-po-preview-total", "data-dsh-po-preview-total": "" }, "共 ", smartPreview.total, " 字符"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint", "data-dsh-po-preview-breakdown": "" }, "通用改写规则 ", smartPreview.base, " 字符 + 场景部分 ", smartPreview.scenes, " 字符（", smartPreview.sceneCount, " 个场景）")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-segmented", role: "group", "aria-label": "提示词展示形式" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "readable", onClick: () => {
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-bar" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-facts" }, /* @__PURE__ */ (0, import_react2.createElement)("strong", { className: "dsh-po-preview-total", "data-dsh-po-preview-total": "" }, "共 ", smartPreview.total, " 字符"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint", "data-dsh-po-preview-breakdown": "" }, "改写规则 ", smartPreview.base, " 字符 + 场景部分 ", smartPreview.scenes, " 字符（", smartPreview.sceneCount, " 个场景）")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-segmented", role: "group", "aria-label": "提示词展示形式" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "readable", onClick: () => {
     onView("readable");
   }, "data-dsh-po-preview-view": "readable" }, "可读文本"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "raw", onClick: () => {
     onView("raw");
   }, "data-dsh-po-preview-view": "raw" }, "原始文本"))), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "仅展示「智能场景」按已保存设置合并后的提示词；保存新的修改后，这里会同步更新。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-body", role: "region", "aria-label": "智能场景最终生效提示词", tabIndex: 0, "data-dsh-po-preview-mode": previewView }, previewView === "readable" ? /* @__PURE__ */ (0, import_react2.createElement)(ReadablePrompt, { text: smartPreview.text }) : /* @__PURE__ */ (0, import_react2.createElement)("pre", { className: "dsh-po-preview-raw", "data-dsh-po-preview-raw": "" }, smartPreview.text)));
 }
+var HISTORY_FIELDS = Object.freeze([
+  { key: "maxRounds", label: "最近轮数", hint: "最多带入最近多少个已完成轮次。", min: HISTORY_CONFIG_LIMITS.maxRounds.min, max: HISTORY_CONFIG_LIMITS.maxRounds.max, unit: "轮" },
+  { key: "agentTailChars", label: "员工回复默认保留字数", hint: "每条员工(Agent)消息默认只从末尾保留这么多字。", min: HISTORY_CONFIG_LIMITS.agentTailChars.min, max: HISTORY_CONFIG_LIMITS.agentTailChars.max, unit: "字" },
+  { key: "relaxThresholdChars", label: "自动放宽阈值", hint: "按默认字数装填后，历史合计低于此值时才自动放宽最新一条员工回复。", min: HISTORY_CONFIG_LIMITS.relaxThresholdChars.min, max: HISTORY_CONFIG_LIMITS.relaxThresholdChars.max, unit: "字" },
+  { key: "relaxedAgentTailChars", label: "放宽后最新员工回复字数", hint: "仅最新一条员工消息可保留到这么多字；更早的仍用默认字数。", min: HISTORY_CONFIG_LIMITS.relaxedAgentTailChars.min, max: HISTORY_CONFIG_LIMITS.relaxedAgentTailChars.max, unit: "字" },
+  { key: "maxTotalChars", label: "历史总字数上限", hint: "所有历史消息渲染后的合计上限，含消息标识、换行和省略标记。", min: HISTORY_CONFIG_LIMITS.maxTotalChars.min, max: HISTORY_CONFIG_LIMITS.maxTotalChars.max, unit: "字" },
+  { key: "userLabel", label: "老板消息标识", hint: "标在每条历史用户消息前，用于区分老板与员工。", type: "text" },
+  { key: "agentLabel", label: "员工消息标识", hint: "标在每条历史 agent 最终回复前，用于区分消息来源。", type: "text" },
+  { key: "omissionMark", label: "超长省略标记", hint: "员工回复被截断时加在保留的末尾内容前；留空表示不显示标记。", type: "text" }
+]);
+function HistorySettingsPanel({ history, errors, locked, onPatch }) {
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-history-panel", "data-dsh-po-history-settings": true }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "控制内联优化带入的最近会话。默认值就是当前生效的规则；修改保存后只影响后续优化。历史中只含已完成的旧对话，当前待优化草稿仍由 ", /* @__PURE__ */ (0, import_react2.createElement)("code", null, "{{input}}"), " 单独注入。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-form-grid" }, HISTORY_FIELDS.map((field) => {
+    const id = `dsh-po-history-${field.key}`;
+    const message = errors?.[field.key];
+    return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", key: field.key }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: id }, field.label), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, "默认 ", field.type === "text" ? DEFAULT_HISTORY_CONFIG[field.key] || "（空）" : `${DEFAULT_HISTORY_CONFIG[field.key]}${field.unit}`)), /* @__PURE__ */ (0, import_react2.createElement)(
+      "input",
+      {
+        id,
+        className: "dsh-po-input",
+        type: field.type === "text" ? "text" : "number",
+        ...field.type === "text" ? {} : { min: field.min, max: field.max, step: 1 },
+        ...field.type === "text" ? { maxLength: HISTORY_CONFIG_LIMITS[field.key].maxChars, spellCheck: false } : {},
+        value: history?.[field.key] ?? "",
+        onChange: (event) => {
+          onPatch(field.key, event.target.value);
+        },
+        disabled: locked,
+        "aria-invalid": message ? "true" : "false",
+        "aria-describedby": message ? `${id}-error` : `${id}-hint`,
+        "data-dsh-po-field": `history-${field.key}`
+      }
+    ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: `${id}-hint`, className: "dsh-po-hint" }, field.hint), message ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: `${id}-error`, role: "alert", className: "dsh-po-error" }, message) : null);
+  })));
+}
+var GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeBeforeSend"]), value: false }),
+  Object.freeze({ op: "set", path: Object.freeze(["selectedGroupId"]), value: DEFAULT_SELECTED_GROUP_ID }),
+  Object.freeze({ op: "set", path: Object.freeze(["systemPrompt"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["groupsJson"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["historyConfigJson"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["expertPrompt"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["iterationProfilesJson"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["iterationProfileId"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["autoIterateWithoutAsking"]), value: false })
+]);
+var DEFAULT_FIELD_NAMES = Object.freeze({
+  optimizeBeforeSend: "自动优化",
+  selectedGroupId: "默认场景",
+  systemPrompt: "改写规则",
+  groupsJson: "优化场景",
+  historyConfigJson: "历史消息",
+  expertPrompt: "角色与工作规则"
+});
 function PromptOptimizerSettings({ controller, form }) {
   const config = useFormSnapshot2(form);
   const ready = config.status === "ready" && config.value !== void 0;
   const accepted = ready ? config.value : void 0;
   const writable = ready && config.writable === true;
-  const acceptedKey = ready ? [config.revision ?? "", accepted.optimizeBeforeSend, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.iterationProfilesJson, accepted.iterationProfileId, accepted.autoIterateWithoutAsking].join("") : "";
+  const acceptedKey = ready ? [config.revision ?? "", accepted.optimizeBeforeSend, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
   const [draft, setDraft] = (0, import_react2.useState)(() => createSettingsDraft(accepted));
   const [saveState, setSaveState] = (0, import_react2.useState)("idle");
-  const [panels, setPanels] = (0, import_react2.useState)({ standard: false, scenes: false, expert: false, preview: false });
+  const [panels, setPanels] = (0, import_react2.useState)({ standard: false, history: false, scenes: false, expert: false, preview: false });
   const [previewView, setPreviewView] = (0, import_react2.useState)("readable");
   const [editingSceneId, setEditingSceneId] = (0, import_react2.useState)(null);
   const [newSceneId, setNewSceneId] = (0, import_react2.useState)(null);
@@ -1726,7 +1815,8 @@ function PromptOptimizerSettings({ controller, form }) {
   const saving = saveState === "saving";
   const locked = !writable || saving || resetting;
   const dirty = ready && evaluation.dirty;
-  const iterationErrors = evaluation.iterationErrors ?? [];
+  const historyErrors = evaluation.historyErrors ?? {};
+  const historyIsDefault = normalized.historyConfigValue === "";
   const canSave = writable && dirty && !evaluation.invalid && !saving && !resetting;
   const canRestoreDefaults = writable && !saving && !resetting;
   const enabledSceneCount = draft.groups.filter(isGroupEnabled).length;
@@ -1748,42 +1838,9 @@ function PromptOptimizerSettings({ controller, form }) {
     setDraft((previous) => ({ ...previous, auto: !previous.auto }));
     markEdited();
   }, [locked, markEdited]);
-  const handleIterationChoice = (0, import_react2.useCallback)((event) => {
+  const patchHistory = (0, import_react2.useCallback)((field, value) => {
     if (locked) return;
-    setDraft((previous) => ({ ...previous, iterationProfileId: event.target.value }));
-    markEdited();
-  }, [locked, markEdited]);
-  const handleAutoIterate = (0, import_react2.useCallback)(() => {
-    if (locked) return;
-    setDraft((previous) => ({ ...previous, autoIterateWithoutAsking: !previous.autoIterateWithoutAsking }));
-    markEdited();
-  }, [locked, markEdited]);
-  const patchIterationProfile = (0, import_react2.useCallback)((id, field, value) => {
-    if (locked) return;
-    setDraft((previous) => ({ ...previous, iterationProfiles: previous.iterationProfiles.map((profile) => profile.id === id ? { ...profile, [field]: field === "name" ? value : Number(value) } : profile) }));
-    markEdited();
-  }, [locked, markEdited]);
-  const handleAddIterationProfile = (0, import_react2.useCallback)(() => {
-    if (locked) return;
-    setDraft((previous) => {
-      const profile = createCustomIterationProfile(previous.iterationProfiles);
-      return { ...previous, iterationProfiles: [...previous.iterationProfiles, profile], iterationProfileId: profile.id };
-    });
-    markEdited();
-  }, [locked, markEdited]);
-  const handleDeleteIterationProfile = (0, import_react2.useCallback)((id) => {
-    if (locked) return;
-    setDraft((previous) => {
-      const target = previous.iterationProfiles.find((profile) => profile.id === id);
-      if (!target || target.builtin) return previous;
-      const iterationProfiles = previous.iterationProfiles.filter((profile) => profile.id !== id);
-      return { ...previous, iterationProfiles, iterationProfileId: previous.iterationProfileId === id ? "" : previous.iterationProfileId };
-    });
-    markEdited();
-  }, [locked, markEdited]);
-  const handleResetIterationProfiles = (0, import_react2.useCallback)(() => {
-    if (locked) return;
-    setDraft((previous) => ({ ...previous, iterationProfiles: getDefaultIterationProfiles(), iterationProfileId: previous.iterationProfileId.startsWith("custom-") ? "" : previous.iterationProfileId }));
+    setDraft((previous) => ({ ...previous, history: { ...previous.history, [field]: value } }));
     markEdited();
   }, [locked, markEdited]);
   const handleSceneChoice = (0, import_react2.useCallback)((event) => {
@@ -1929,57 +1986,45 @@ function PromptOptimizerSettings({ controller, form }) {
     if (!canRestoreDefaults || !resetConfirmOpen) return;
     setResetting(true);
     setResetFeedback(null);
-    let promptOk = false;
-    let groupsOk = false;
-    let expertOk = false;
-    let iterationOk = false;
+    const ops = GLOBAL_DEFAULT_OPERATIONS.map((op) => ({ op: op.op, path: [...op.path], value: op.value }));
+    const atomic = typeof form.mutate === "function";
+    let accepted2 = false;
     let errorDetail = "";
+    let failedField = "";
     try {
-      promptOk = Boolean(await form.set("systemPrompt", ""));
+      if (atomic) {
+        accepted2 = Boolean(await form.mutate(ops, config.revision));
+      } else {
+        accepted2 = true;
+        for (const op of ops) {
+          if (!await form.set(op.path[0], op.value)) {
+            accepted2 = false;
+            failedField = DEFAULT_FIELD_NAMES[op.path[0]] ?? op.path[0];
+            break;
+          }
+        }
+      }
     } catch (error) {
       errorDetail = typeof error?.message === "string" ? error.message : "";
+      accepted2 = false;
     }
-    try {
-      groupsOk = Boolean(await form.set("groupsJson", ""));
-    } catch (error) {
-      errorDetail = typeof error?.message === "string" ? error.message : "";
-    }
-    try {
-      expertOk = Boolean(await form.set("expertPrompt", ""));
-    } catch (error) {
-      errorDetail = typeof error?.message === "string" ? error.message : "";
-    }
-    try {
-      const profilesOk = await form.set("iterationProfilesJson", "");
-      const selectionOk2 = profilesOk && await form.set("iterationProfileId", "");
-      const quietOk = selectionOk2 && await form.set("autoIterateWithoutAsking", false);
-      iterationOk = Boolean(quietOk);
-    } catch (error) {
-      errorDetail = typeof error?.message === "string" ? error.message : errorDetail;
-    }
-    let selectionOk = true;
-    try {
-      await controller.setGroup(DEFAULT_SELECTED_GROUP_ID);
-    } catch {
-      selectionOk = false;
-    }
-    if (promptOk && groupsOk && expertOk && iterationOk && selectionOk) {
+    if (accepted2) {
       setResetConfirmOpen(false);
       setSaveState("idle");
       setNewSceneId(null);
       setEditingSceneId(null);
       setTouched({});
-      setPanels((previous) => ({ ...previous, standard: false, scenes: false, expert: false }));
-      setResetFeedback({ tone: "success", text: "已恢复默认设置：提示词、场景、迭代档位与免打扰均已还原；输入框自动优化开关保持不变。" });
-    } else if (promptOk && groupsOk && expertOk && iterationOk) {
-      setResetConfirmOpen(false);
-      setResetFeedback({ tone: "error", text: "已有内容恢复默认，但默认场景未能切回「智能场景」，请在页面上方重新选择并保存。" });
+      setPanels((previous) => ({ ...previous, standard: false, history: false, scenes: false, expert: false, preview: false }));
+      setResetFeedback({ tone: "success", text: "已恢复默认设置：插件的全部全局配置已还原为默认值，包括关闭自动优化、默认使用智能场景，并还原改写规则、历史消息、角色与工作规则和优化场景。" });
     } else {
-      const missing = [!promptOk ? "通用改写规则" : "", !expertOk ? "提示词专家角色" : "", !groupsOk ? "内置场景" : "", !iterationOk ? "迭代档位与免打扰" : ""].filter(Boolean).join("、");
-      setResetFeedback({ tone: "error", text: `恢复默认未完成：${missing}未能恢复${errorDetail ? `（${errorDetail}）` : ""}，请检查与 DSH Host 的连接后重试。` });
+      const consequence = atomic ? "全局配置未确认恢复" : `「${failedField || "配置"}」未能恢复，部分设置可能已改动`;
+      setResetFeedback({
+        tone: "error",
+        text: `恢复默认设置失败：${consequence}${errorDetail ? `（${errorDetail}）` : ""}，请检查与 DSH Host 的连接后重试。`
+      });
     }
     setResetting(false);
-  }, [canRestoreDefaults, controller, form, resetConfirmOpen]);
+  }, [canRestoreDefaults, config.revision, form, resetConfirmOpen]);
   if (config.status === "loading") {
     return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-state", role: "status" }, "正在读取提示词优化设置…"));
   }
@@ -2003,7 +2048,7 @@ function PromptOptimizerSettings({ controller, form }) {
     saveTone = "is-error";
   }
   const groupErrors = evaluation.errors;
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "essentials", "aria-labelledby": "dsh-po-essentials-title" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-essentials-title" }, "日常使用"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-fields" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field dsh-po-switch-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label", id: "dsh-po-auto-label" }, "自动优化"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-auto-hint" }, "开启后，发送消息前会先改写，再自动发送；关闭后直接发送原文。点输入框旁的 ✦ 始终可以手动优化。")), /* @__PURE__ */ (0, import_react2.createElement)(
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "作用于输入框旁的 ✦ 单次改写和发送前自动优化。常用开关放前面，规则与预览可按需展开。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-fields" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field dsh-po-switch-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label", id: "dsh-po-auto-label" }, "发送前自动优化"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-auto-hint" }, "开启后，发送消息前会先改写，再自动发送；关闭后发送原文，仍可随时点输入框旁的 ✦ 手动优化。")), /* @__PURE__ */ (0, import_react2.createElement)(
     "button",
     {
       id: "dsh-po-auto",
@@ -2031,26 +2076,12 @@ function PromptOptimizerSettings({ controller, form }) {
     },
     /* @__PURE__ */ (0, import_react2.createElement)("option", { value: SMART_GROUP_ID }, SMART_GROUP_LABEL, "（推荐）"),
     draft.groups.filter(isGroupEnabled).map((group) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: group.id, value: group.id }, group.label.trim() || "新场景（未填写名称）"))
-  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-default-scene-hint" }, "「智能场景」会按每次要优化的内容自动选择合适的场景；也可以固定使用某一个已启用的场景。")))), /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "iteration", "aria-labelledby": "dsh-po-iteration-title" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-iteration-title" }, "提示词专家迭代"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "只控制「提示词专家」会话的提示词优化与评测迭代，不影响输入框的 ✦ 单次改写。档位只设预算上限，具体测试用例仍需你确认。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-fields" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-iteration-profile" }, "全局迭代档位"), /* @__PURE__ */ (0, import_react2.createElement)("select", { id: "dsh-po-iteration-profile", className: "dsh-po-select", value: draft.iterationProfileId, onChange: handleIterationChoice, disabled: locked, "data-dsh-po-field": "iterationProfileId" }, /* @__PURE__ */ (0, import_react2.createElement)("option", { value: "" }, "未指定（首次优化时推荐并询问）"), normalized.iterationProfiles.map((profile) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: profile.id, value: profile.id }, profile.name, profile.id === RECOMMENDED_ITERATION_PROFILE_ID ? "（推荐）" : "", " · 最多 ", Number.isFinite(maxIterationCalls(profile)) ? maxIterationCalls(profile) : "—", " 次"))), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "每次新的优化先读取此全局设置；未指定时先请你选择并记录。运行中修改只影响下一次优化。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field dsh-po-switch-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label", id: "dsh-po-iteration-quiet-label" }, "免打扰直接运行"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-iteration-quiet-hint" }, "默认关闭。开启后按全局档位自动改稿与评测，不再逐次询问档位和测试许可；仍须先确认目的与目标，最终成稿仍交你确认，不自动提交、发布或替换线上提示词。达到预算或停止条件即停。")), /* @__PURE__ */ (0, import_react2.createElement)("button", { id: "dsh-po-iteration-quiet", type: "button", role: "switch", "aria-checked": draft.autoIterateWithoutAsking === true, "aria-labelledby": "dsh-po-iteration-quiet-label", "aria-describedby": "dsh-po-iteration-quiet-hint", className: "dsh-po-switch", onClick: handleAutoIterate, disabled: locked, "data-dsh-po-action": "settings-auto-iterate" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-switch-thumb", "aria-hidden": "true" }))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading dsh-po-iteration-profiles-head" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label" }, "档位参数（三个内置档位可编辑，也可新建自定义档位）"), /* @__PURE__ */ (0, import_react2.createElement)("div", null, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: handleAddIterationProfile, disabled: locked, "data-dsh-po-action": "new-iteration-profile" }, /* @__PURE__ */ (0, import_react2.createElement)(PlusIcon, null), "新建档位"), " ", /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: handleResetIterationProfiles, disabled: locked, "data-dsh-po-action": "reset-iteration-profiles" }, "恢复内置档位"))), iterationErrors.length > 0 ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-error", role: "alert" }, iterationErrors.join(" ")) : null, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-iteration-profiles", "data-dsh-po-iteration-profiles": true }, normalized.iterationProfiles.map((profile) => {
-    const calls = maxIterationCalls(profile);
-    const active = draft.iterationProfileId === profile.id;
-    return /* @__PURE__ */ (0, import_react2.createElement)("div", { key: profile.id, className: `dsh-po-iteration-profile${active ? " is-active" : ""}`, "data-dsh-po-profile": profile.id }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-iteration-identity" }, profile.builtin ? /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label" }, profile.name, profile.id === RECOMMENDED_ITERATION_PROFILE_ID ? "（推荐）" : "", " · 内置", active ? " · 当前档位" : "") : /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-iteration-name-field" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint" }, "自定义档位", active ? " · 当前档位" : ""), /* @__PURE__ */ (0, import_react2.createElement)("input", { className: "dsh-po-select dsh-po-iteration-name-input", "aria-label": "自定义档位名称", value: profile.name, disabled: locked, onChange: (event) => {
-      patchIterationProfile(profile.id, "name", event.target.value);
-    }, "data-dsh-po-field": "iterationProfileName" }))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-iteration-fields", role: "group", "aria-label": `${profile.name || "自定义档位"}的三个参数` }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-iteration-param" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-iteration-param-label" }, "代表用例数上限"), /* @__PURE__ */ (0, import_react2.createElement)("input", { className: "dsh-po-select dsh-po-iteration-input", type: "number", min: "1", step: "1", value: Number.isFinite(profile.casesMax) ? profile.casesMax : "", disabled: locked, onChange: (event) => {
-      patchIterationProfile(profile.id, "casesMax", event.target.value);
-    }, "data-dsh-po-field": "casesMax" })), /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-iteration-param" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-iteration-param-label" }, "每例测试轮数"), /* @__PURE__ */ (0, import_react2.createElement)("input", { className: "dsh-po-select dsh-po-iteration-input", type: "number", min: "1", step: "1", value: Number.isFinite(profile.runsPerCase) ? profile.runsPerCase : "", disabled: locked, onChange: (event) => {
-      patchIterationProfile(profile.id, "runsPerCase", event.target.value);
-    }, "data-dsh-po-field": "runsPerCase" })), /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-iteration-param" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-iteration-param-label" }, "最大迭代次数"), /* @__PURE__ */ (0, import_react2.createElement)("input", { className: "dsh-po-select dsh-po-iteration-input", type: "number", min: "1", step: "1", value: Number.isFinite(profile.maxIterations) ? profile.maxIterations : "", disabled: locked, onChange: (event) => {
-      patchIterationProfile(profile.id, "maxIterations", event.target.value);
-    }, "data-dsh-po-field": "maxIterations" }))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-iteration-total", "data-dsh-po-max-calls": profile.id, "aria-label": Number.isFinite(calls) ? `最坏调用数：${profile.casesMax} × ${profile.runsPerCase} × ${profile.maxIterations} = ${calls} 次` : "最坏调用数：参数无效" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-iteration-total-label" }, "最坏调用数"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-iteration-formula" }, profile.casesMax, " × ", profile.runsPerCase, " × ", profile.maxIterations, " ="), /* @__PURE__ */ (0, import_react2.createElement)("strong", { className: "dsh-po-iteration-total-value" }, Number.isFinite(calls) ? calls : "参数无效"), Number.isFinite(calls) ? /* @__PURE__ */ (0, import_react2.createElement)("span", null, "次") : null), profile.builtin ? null : /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small dsh-po-iteration-delete", onClick: () => {
-      handleDeleteIterationProfile(profile.id);
-    }, disabled: locked, "data-dsh-po-action": "delete-iteration-profile" }, "删除档位"));
-  })), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "测试调用数 = 代表用例数 × 每例测试轮数 × 迭代次数。轻量档只能发现明显问题，不代表稳定。一次迭代是“优化提示词 → 测试新稿 → 给结论”；超时、失败与重试都计入实际调用。开启免打扰前请确认当前档位最大调用量。当前会话的“仅本次授权”不保存在这里，会话结束即失效。")))), /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "customize", "aria-labelledby": "dsh-po-customize-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-customize-title" }, "按需定制"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "默认配置已经可用。想调整改写效果时，再展开对应项目。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
+  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-default-scene-hint" }, "「智能场景」会按每次要优化的内容自动选择最合适的场景，也可以固定为某个已启用的场景。"))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
       section: "standard",
-      title: "通用改写规则",
-      hint: "所有优化共用的基础要求，默认由插件提供。",
+      title: "改写规则",
+      hint: "所有内联优化共用的基础要求，默认由插件提供。",
       tag: systemIsDefault ? "内置默认" : "已自定义",
       tagTone: systemIsDefault ? "neutral" : "info",
       open: panels.standard,
@@ -2079,9 +2110,24 @@ function PromptOptimizerSettings({ controller, form }) {
   ), /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
+      section: "history",
+      title: "历史消息",
+      hint: "控制内联优化带入多少最近会话、保留多少字数，以及聊天记录里的消息标识。",
+      tag: historyIsDefault ? "内置默认" : "已自定义",
+      tagTone: historyIsDefault ? "neutral" : "info",
+      open: panels.history,
+      onToggle: () => {
+        togglePanel("history");
+      },
+      action: "toggle-history"
+    },
+    /* @__PURE__ */ (0, import_react2.createElement)(HistorySettingsPanel, { history: draft.history, errors: historyErrors, locked, onPatch: patchHistory })
+  ), /* @__PURE__ */ (0, import_react2.createElement)(
+    Disclosure,
+    {
       section: "prompt-groups",
       title: "优化场景",
-      hint: "为不同任务准备不同的改写要求；可逐个启用或停用，智能场景只挑选已启用的场景。",
+      hint: "为不同任务准备不同的改写要求；可启用、停用、新建或编辑场景。",
       tag: enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个场景` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个场景`,
       tagTone: enabledSceneCount === draft.groups.length ? "neutral" : "info",
       open: panels.scenes,
@@ -2114,9 +2160,24 @@ function PromptOptimizerSettings({ controller, form }) {
   ), /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
+      section: "smart-preview",
+      title: "提示词预览",
+      hint: "只读查看「智能场景」下合并后的完整提示词、历史与原文变量、字符统计；固定其他场景时，实际发送的提示词只包含所选场景。",
+      tag: "只读",
+      tagTone: "quiet",
+      open: panels.preview,
+      onToggle: () => {
+        togglePanel("preview");
+      },
+      action: "toggle-preview"
+    },
+    /* @__PURE__ */ (0, import_react2.createElement)(PreviewPanel, { smartPreview, previewView, onView: setPreviewView })
+  ))), /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "expert", "data-dsh-po-group": "expert", "aria-labelledby": "dsh-po-expert-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-expert-title" }, "提示词专家"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化。这里集中管理它的角色与工作规则。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
+    Disclosure,
+    {
       section: "expert-prompt",
-      title: "提示词专家角色",
-      hint: "只用于「提示词专家」会话的角色与工作规则，不影响输入框的 ✦ 优化。",
+      title: "角色与工作规则",
+      hint: "定义提示词专家的身份、工作方式和输出习惯，只影响该模式的后续请求。",
       tag: expertIsDefault ? "内置默认" : "已自定义",
       tagTone: expertIsDefault ? "neutral" : "info",
       open: panels.expert,
@@ -2142,21 +2203,6 @@ function PromptOptimizerSettings({ controller, form }) {
         }
       }
     )
-  ), /* @__PURE__ */ (0, import_react2.createElement)(
-    Disclosure,
-    {
-      section: "smart-preview",
-      title: "智能场景提示词预览",
-      hint: "只读查看「智能场景」合并后的完整提示词与字符数；固定其他场景时，实际发送的提示词只包含所选场景。",
-      tag: "只读",
-      tagTone: "quiet",
-      open: panels.preview,
-      onToggle: () => {
-        togglePanel("preview");
-      },
-      action: "toggle-preview"
-    },
-    /* @__PURE__ */ (0, import_react2.createElement)(PreviewPanel, { smartPreview, previewView, onView: setPreviewView })
   ))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-footer" }, /* @__PURE__ */ (0, import_react2.createElement)(
     "button",
     {
@@ -2197,10 +2243,10 @@ function PromptOptimizerSettings({ controller, form }) {
         if (event.key === "Escape") cancelRestoreDefaults();
       }
     },
-    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将还原内置的通用改写规则、提示词专家角色和场景，移除自定义场景并把默认场景切回「智能场景」。同时把“提示词专家迭代”的三个档位参数恢复内置默认、移除自定义档位、档位选择回到“未指定”，并关闭“免打扰直接运行”。尚未保存的修改也会丢失，此操作无法撤销；输入框自动优化开关不受影响。")),
+    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复插件的全部默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将把插件的全局配置一次恢复为内置默认：关闭「发送前自动优化」并把默认场景切回「智能场景」；还原改写规则、历史消息参数、优化场景和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。")),
     /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-actions" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline", onClick: cancelRestoreDefaults, disabled: resetting, autoFocus: true, "data-dsh-po-action": "cancel-restore-defaults" }, "取消"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-danger", onClick: () => {
       void confirmRestoreDefaults();
-    }, disabled: !writable || resetting, "aria-busy": resetting ? "true" : "false", "data-dsh-po-action": "confirm-restore-defaults" }, resetting ? "恢复中…" : "确认恢复默认"))
+    }, disabled: !writable || resetting, "aria-busy": resetting ? "true" : "false", "data-dsh-po-action": "confirm-restore-defaults" }, resetting ? "恢复中…" : "确认恢复全部默认"))
   ) : null, resetFeedback === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { role: resetFeedback.tone === "error" ? "alert" : "status", className: `dsh-po-feedback is-${resetFeedback.tone}`, "data-dsh-po-reset-feedback": resetFeedback.tone }, resetFeedback.text));
 }
 
@@ -2214,8 +2260,8 @@ var SETTINGS_CSS = `
 .dsh-po-state.is-error{color:var(--dsw-alias-state-error-primary)}
 .dsh-po-readonly{margin:0 0 12px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
 .dsh-po-section{display:flex;flex-direction:column;min-width:0}
-.dsh-po-section+.dsh-po-section{margin-top:24px}
-.dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:1.5}
+.dsh-po-section+.dsh-po-section{margin-top:20px;padding-top:20px;border-top:0.5px solid var(--dsw-alias-border-l2)}
+.dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:1.5}
 .dsh-po-section-heading{display:flex;flex-direction:column;gap:4px}
 .dsh-po-fields{display:flex;flex-direction:column;margin-top:4px}
 .dsh-po-field{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -2283,24 +2329,6 @@ var SETTINGS_CSS = `
 .dsh-po-btn.is-danger{border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent);background:transparent;color:var(--dsw-alias-state-error-primary)}
 .dsh-po-btn.is-save{height:auto;padding:5px 14px;border:1px solid transparent;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);font-size:13px;font-weight:400;line-height:1.5}
 .dsh-po-btn.is-save:disabled{cursor:default;opacity:.4}
-
-/* Settings: iteration profiles keep one profile's standards and total on one compact row. */
-.dsh-po-iteration-profiles-head{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
-.dsh-po-iteration-profiles{display:flex;flex-direction:column;gap:6px;min-width:0}
-.dsh-po-iteration-profile{display:grid;grid-template-columns:minmax(120px,.9fr) minmax(250px,1.8fr) minmax(180px,1.15fr) auto;align-items:center;gap:8px 12px;min-width:0;padding:8px 10px;border:0.5px solid transparent;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);transition:background .15s ease,border-color .15s ease}
-.dsh-po-iteration-profile.is-active{border-color:var(--dsw-alias-state-business-primary)}
-.dsh-po-iteration-identity{display:flex;flex-direction:column;gap:2px;min-width:0}
-.dsh-po-iteration-identity .dsh-po-label{overflow-wrap:anywhere}
-.dsh-po-iteration-name-field{display:flex;flex-direction:column;gap:2px;min-width:0}
-.dsh-po-iteration-name-input{height:28px;padding:0 8px}
-.dsh-po-iteration-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
-.dsh-po-iteration-param{display:flex;flex-direction:column;gap:2px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
-.dsh-po-iteration-param-label{white-space:nowrap}
-.dsh-po-iteration-input{height:30px;padding:0 8px;font-variant-numeric:tabular-nums}
-.dsh-po-iteration-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 5px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums}
-.dsh-po-iteration-total-label,.dsh-po-iteration-formula{white-space:nowrap}
-.dsh-po-iteration-total-value{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.35}
-.dsh-po-iteration-delete{align-self:center}
 
 /* Settings: scene directory and its editor; panels use the host's nested-surface token. */
 .dsh-po-scenes{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -2398,15 +2426,8 @@ var SETTINGS_CSS = `
 .dsh-po-preview-bar{align-items:flex-start;flex-direction:column}
 .dsh-po-reset-actions{justify-content:flex-start}
 }
-@media (max-width:760px){
-.dsh-po-iteration-profile{grid-template-columns:minmax(0,1fr) auto;align-items:start}
-.dsh-po-iteration-identity{grid-column:1;grid-row:1}
-.dsh-po-iteration-delete{grid-column:2;grid-row:1}
-.dsh-po-iteration-fields{grid-column:1/-1;grid-row:2}
-.dsh-po-iteration-total{grid-column:1/-1;grid-row:3}
-}
 @media (prefers-reduced-motion:reduce){
-.dsh-po-switch,.dsh-po-switch-thumb,.dsh-po-chevron,.dsh-po-disclosure-head,.dsh-po-btn,.dsh-po-iteration-profile,.dsh-po-scene-entry,.dsh-po-scene-row,.dsh-po-segmented button,.dsh-po-select,.dsh-po-input,.dsh-po-textarea,.dsh-po-reset-trigger{transition:none}
+.dsh-po-switch,.dsh-po-switch-thumb,.dsh-po-chevron,.dsh-po-disclosure-head,.dsh-po-btn,.dsh-po-scene-entry,.dsh-po-scene-row,.dsh-po-segmented button,.dsh-po-select,.dsh-po-input,.dsh-po-textarea,.dsh-po-reset-trigger{transition:none}
 }
 `;
 

@@ -36,6 +36,6 @@ test('developer guide is not a root README, so the host does not render long mai
   assert.equal(pkg.files.includes('README.md'), false)
   await assert.rejects(access(new URL('../README.md', import.meta.url)), 'no root README for the host fallback to pick up')
   const guide = await readFile(new URL('../docs/GUIDE.md', import.meta.url), 'utf8')
-  assert.ok(guide.includes('## 可调整的设置') && guide.includes('智能场景提示词预览'))
+  assert.ok(guide.includes('## 可调整的设置') && guide.includes('**提示词预览**'))
   assert.ok(guide.includes('(../prompt/README.md)') && guide.includes('(../presets/prompt-expert/README.md)'), 'moved guide links stay valid from docs/')
 })

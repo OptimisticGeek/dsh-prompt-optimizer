@@ -888,7 +888,12 @@ var MAX_GROUP_TRIGGERS_CHARS = 360;
 var MAX_GROUP_PROMPT_CHARS = 8e3;
 var SMART_PROMPT_FILENAME = "smart_default.md";
 var INPUT_SECTION_HEADING = "## 待优化原文";
-var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n{{input}}";
+var HISTORY_VARIABLE = "{{history}}";
+var INPUT_VARIABLE = "{{input}}";
+var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n" + INPUT_VARIABLE;
+var CONVERSATION_CONTEXT_HEADING = "## 最近会话";
+var HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + "\n\n" + HISTORY_VARIABLE;
+var USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + "\n\n" + INPUT_SECTION_TEMPLATE;
 var BUILTIN_SCENE_IDS = Object.freeze(["dev"]);
 function isGroupEnabled(group) {
   return group?.enabled !== false;
@@ -1035,7 +1040,12 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
     scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }));
   }
-  const templates2 = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE });
+  const templates2 = Object.freeze({
+    system: smartRules,
+    user: INPUT_SECTION_TEMPLATE,
+    history: HISTORY_VARIABLE,
+    userWithHistory: USER_PROMPT_WITH_HISTORY_TEMPLATE
+  });
   const defaultSceneBlock = extractSceneBlock(smartRules);
   const DEFAULT_SMART_PROMPT2 = smartRules;
   const DEFAULT_PROMPT_GROUPS2 = Object.freeze(scenes);
@@ -1171,8 +1181,12 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     const rendered = renderTemplate(SMART_PROMPT_FILENAME, "system", systemSource, { scenes: sceneProfiles });
     return sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
   }
-  function buildOptimizationUserPrompt2(inputText) {
-    return INPUT_SECTION_HEADING + "\n\n" + String(inputText ?? "");
+  function buildOptimizationUserPrompt2(inputText, { conversationContext } = {}) {
+    const rawInput = String(inputText ?? "");
+    const history = typeof conversationContext === "string" && conversationContext.trim() !== "" ? conversationContext : "";
+    const template = history === "" ? INPUT_SECTION_TEMPLATE : USER_PROMPT_WITH_HISTORY_TEMPLATE;
+    const values = { history, input: rawInput };
+    return template.replace(/\{\{(history|input)\}\}/gu, (match, key) => values[key]);
   }
   return Object.freeze({
     DEFAULT_SMART_PROMPT: DEFAULT_SMART_PROMPT2,
@@ -1437,7 +1451,7 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
 function compressBlankLines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim() !== "").join("\n");
 }
-async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens, reasoningEffort }) {
+async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort }) {
   const info = reasoningEffort === void 0 || maxTokens === void 0 ? await resolveOptimizationModelInfo({ llm, route, signal }) : void 0;
   const effort = reasoningEffort === void 0 ? pickReasoningEffort(info) : reasoningEffort;
   const tokenBudget = maxTokens === void 0 ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens;
@@ -1448,7 +1462,7 @@ async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, si
     signal,
     maxTokens: tokenBudget,
     reasoningEffort: effort,
-    messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }]
+    messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt, conversationContext }) }] }]
   });
   const optimizedText = compressBlankLines(String(raw ?? "").trim());
   if (optimizedText === "") throw publicError("EMPTY_OPTIMIZED");
@@ -1525,78 +1539,224 @@ function appendOptimizationLog(record) {
   return file;
 }
 
-// src/shared/iteration-policy.js
-var ITERATION_PROFILES_FIELD = "iterationProfilesJson";
-var ITERATION_PROFILE_ID_FIELD = "iterationProfileId";
-var AUTO_ITERATE_FIELD = "autoIterateWithoutAsking";
-var PROMPT_EXPERT_POLICY_SERVICE = "promptExpertIterationPolicy";
-var DEFAULT_ITERATION_PROFILES = Object.freeze([
-  Object.freeze({ id: "fast", name: "轻量快筛", builtin: true, casesMax: 3, runsPerCase: 1, maxIterations: 1 }),
-  Object.freeze({ id: "standard", name: "标准双跑", builtin: true, casesMax: 3, runsPerCase: 2, maxIterations: 1 }),
-  Object.freeze({ id: "deep", name: "深度评测", builtin: true, casesMax: 5, runsPerCase: 2, maxIterations: 2 })
-]);
-function copyIterationProfile(profile) {
-  return { id: profile.id, name: profile.name, builtin: profile.builtin === true, casesMax: profile.casesMax, runsPerCase: profile.runsPerCase, maxIterations: profile.maxIterations };
+// src/shared/history-config.js
+var DEFAULT_HISTORY_CONFIG = Object.freeze({
+  maxRounds: 2,
+  agentTailChars: 300,
+  relaxThresholdChars: 1e3,
+  relaxedAgentTailChars: 500,
+  maxTotalChars: 1500,
+  userLabel: "老板(用户)：",
+  agentLabel: "员工(Agent)：",
+  omissionMark: "…[前文已省略]"
+});
+var HISTORY_CONFIG_LIMITS = Object.freeze({
+  maxRounds: Object.freeze({ min: 1, max: 20 }),
+  agentTailChars: Object.freeze({ min: 1, max: 1e4 }),
+  relaxThresholdChars: Object.freeze({ min: 0, max: 1e5 }),
+  relaxedAgentTailChars: Object.freeze({ min: 1, max: 1e4 }),
+  maxTotalChars: Object.freeze({ min: 100, max: 1e5 }),
+  userLabel: Object.freeze({ maxChars: 30 }),
+  agentLabel: Object.freeze({ maxChars: 30 }),
+  omissionMark: Object.freeze({ maxChars: 40 })
+});
+var INTEGER_FIELDS = Object.freeze(["maxRounds", "agentTailChars", "relaxThresholdChars", "relaxedAgentTailChars", "maxTotalChars"]);
+var LABEL_FIELDS = Object.freeze(["userLabel", "agentLabel", "omissionMark"]);
+function copyHistoryConfig(value = DEFAULT_HISTORY_CONFIG) {
+  return {
+    maxRounds: value.maxRounds,
+    agentTailChars: value.agentTailChars,
+    relaxThresholdChars: value.relaxThresholdChars,
+    relaxedAgentTailChars: value.relaxedAgentTailChars,
+    maxTotalChars: value.maxTotalChars,
+    userLabel: value.userLabel,
+    agentLabel: value.agentLabel,
+    omissionMark: value.omissionMark
+  };
 }
-function getDefaultIterationProfiles() {
-  return DEFAULT_ITERATION_PROFILES.map(copyIterationProfile);
+function toInteger(raw) {
+  if (typeof raw === "number") return Number.isSafeInteger(raw) ? raw : NaN;
+  if (typeof raw !== "string" || !/^\d+$/u.test(raw.trim())) return NaN;
+  const value = Number(raw.trim());
+  return Number.isSafeInteger(value) ? value : NaN;
 }
-function positiveInteger(value) {
-  return Number.isSafeInteger(value) && value > 0;
+function validateHistoryConfig(input = {}) {
+  const source = input !== null && typeof input === "object" ? input : {};
+  const value = {};
+  const errors = {};
+  for (const field of INTEGER_FIELDS) {
+    const raw = source[field] === void 0 ? DEFAULT_HISTORY_CONFIG[field] : source[field];
+    const number = toInteger(raw);
+    const label = {
+      maxRounds: "最近轮数",
+      agentTailChars: "每条员工回复默认保留字数",
+      relaxThresholdChars: "自动放宽阈值",
+      relaxedAgentTailChars: "放宽后最新员工回复字数",
+      maxTotalChars: "历史总字数上限"
+    }[field];
+    const { min, max } = HISTORY_CONFIG_LIMITS[field];
+    if (!Number.isSafeInteger(number)) errors[field] = `${label}必须是整数。`;
+    else if (number < min || number > max) errors[field] = `${label}必须在 ${min}–${max} 之间。`;
+    value[field] = Number.isSafeInteger(number) ? number : DEFAULT_HISTORY_CONFIG[field];
+  }
+  for (const field of LABEL_FIELDS) {
+    const raw = source[field] === void 0 ? DEFAULT_HISTORY_CONFIG[field] : source[field];
+    const text = typeof raw === "string" ? raw.trim() : "";
+    const name2 = field === "userLabel" ? "老板消息标识" : field === "agentLabel" ? "员工消息标识" : "省略标记";
+    const max = HISTORY_CONFIG_LIMITS[field].maxChars;
+    if (typeof raw !== "string") errors[field] = `${name2}必须是文本。`;
+    else if (field !== "omissionMark" && text === "") errors[field] = `${name2}不能为空。`;
+    else if (Array.from(text).length > max) errors[field] = `${name2}不能超过 ${max} 个字符。`;
+    value[field] = text;
+  }
+  if (!errors.agentTailChars && !errors.relaxedAgentTailChars && value.relaxedAgentTailChars < value.agentTailChars) {
+    errors.relaxedAgentTailChars = "放宽后的字数不能小于默认保留字数。";
+  }
+  if (!errors.maxTotalChars && !errors.relaxedAgentTailChars && value.relaxedAgentTailChars > value.maxTotalChars) {
+    errors.relaxedAgentTailChars = "放宽后的字数不能超过历史总字数上限。";
+  }
+  if (!errors.relaxThresholdChars && !errors.maxTotalChars && value.relaxThresholdChars > value.maxTotalChars) {
+    errors.relaxThresholdChars = "自动放宽阈值不能超过历史总字数上限。";
+  }
+  return { ok: Object.keys(errors).length === 0, value, errors };
 }
-function maxIterationCalls(profile) {
-  if (!profile || !positiveInteger(profile.casesMax) || !positiveInteger(profile.runsPerCase) || !positiveInteger(profile.maxIterations)) return NaN;
-  const total = profile.casesMax * profile.runsPerCase * profile.maxIterations;
-  return Number.isSafeInteger(total) ? total : NaN;
+function parseHistoryConfig(raw) {
+  if (raw !== null && typeof raw === "object") {
+    const checked = validateHistoryConfig(raw);
+    return checked.ok ? checked.value : copyHistoryConfig();
+  }
+  if (typeof raw !== "string" || raw.trim() === "") return copyHistoryConfig();
+  try {
+    const checked = validateHistoryConfig(JSON.parse(raw));
+    return checked.ok ? checked.value : copyHistoryConfig();
+  } catch {
+    return copyHistoryConfig();
+  }
 }
-function validateIterationProfile(profile) {
-  if (!profile || typeof profile !== "object") return ["档位格式无效。"];
-  const errors = [];
-  if (typeof profile.name !== "string" || profile.name.trim() === "") errors.push("档位名称不能为空。");
-  if (!positiveInteger(profile.casesMax)) errors.push("代表用例数必须是正整数。");
-  if (!positiveInteger(profile.runsPerCase)) errors.push("每例测试轮数必须是正整数。");
-  if (!positiveInteger(profile.maxIterations)) errors.push("最大迭代次数必须是正整数。");
-  if (errors.length === 0 && !Number.isSafeInteger(maxIterationCalls(profile))) errors.push("最坏调用数超出可表示范围。");
-  return errors;
+
+// src/host/conversation-context.js
+var MAX_CONTEXT_ROUNDS = DEFAULT_HISTORY_CONFIG.maxRounds;
+var MAX_AGENT_MESSAGE_CHARS = DEFAULT_HISTORY_CONFIG.agentTailChars;
+var RELAXED_AGENT_THRESHOLD_CHARS = DEFAULT_HISTORY_CONFIG.relaxThresholdChars;
+var MAX_RELAXED_AGENT_MESSAGE_CHARS = DEFAULT_HISTORY_CONFIG.relaxedAgentTailChars;
+var MAX_CONTEXT_CHARS = DEFAULT_HISTORY_CONFIG.maxTotalChars;
+var CONTEXT_USER_LABEL = DEFAULT_HISTORY_CONFIG.userLabel;
+var CONTEXT_AGENT_LABEL = DEFAULT_HISTORY_CONFIG.agentLabel;
+var CONTEXT_TRUNCATION_MARK = DEFAULT_HISTORY_CONFIG.omissionMark;
+function characterCount(value) {
+  return Array.from(value).length;
 }
-function validateIterationProfiles(profiles) {
-  if (!Array.isArray(profiles)) return ["档位列表格式无效。"];
-  const errors = [];
-  const ids = /* @__PURE__ */ new Set();
-  const names = /* @__PURE__ */ new Set();
-  for (const [index, profile] of profiles.entries()) {
-    errors.push(...validateIterationProfile(profile).map((error) => `档位 ${index + 1}：${error}`));
-    if (typeof profile?.id !== "string" || profile.id === "") errors.push(`档位 ${index + 1}：缺少 id。`);
-    else if (ids.has(profile.id)) errors.push(`档位 ${index + 1}：id 重复。`);
-    else ids.add(profile.id);
-    const name2 = typeof profile?.name === "string" ? profile.name.trim() : "";
-    if (name2 !== "") {
-      if (names.has(name2)) errors.push(`档位 ${index + 1}：名称重复“${name2}”。`);
-      else names.add(name2);
+function visibleMessageText(messageOrContent) {
+  const content = Array.isArray(messageOrContent) ? messageOrContent : messageOrContent?.content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
+}
+function extractConversationRounds(events) {
+  if (!Array.isArray(events)) return [];
+  const rounds = [];
+  let active;
+  for (const event of events) {
+    if (event === null || typeof event !== "object") continue;
+    const data = event.data;
+    if (event.type === "turn/start") {
+      active = { turn: data?.turn, userText: "", agentText: "" };
+      continue;
+    }
+    if (active === void 0) continue;
+    if (event.type === "turn/end") {
+      if (data?.turn !== active.turn) continue;
+      if (data?.reason?.kind === "completed" && active.userText.trim() !== "" && active.agentText.trim() !== "") {
+        rounds.push({ userText: active.userText, agentText: active.agentText });
+      }
+      active = void 0;
+      continue;
+    }
+    if (event.surfaceOp !== void 0 && event.surfaceOp !== "append") continue;
+    if (event.type === "user/message") {
+      if (data?.source?.kind !== "user") continue;
+      const text = visibleMessageText(data);
+      if (text.trim() !== "") active.userText = text;
+      continue;
+    }
+    if (event.type === "assistant/message" && data?.turn === active.turn) {
+      active.agentText = visibleMessageText(data?.message);
     }
   }
-  for (const builtin of DEFAULT_ITERATION_PROFILES) if (!ids.has(builtin.id)) errors.push(`缺少内置档位 ${builtin.name}。`);
-  return errors;
+  return rounds;
 }
-function parseIterationProfiles(raw) {
-  if (raw === void 0 || raw === null || typeof raw === "string" && raw.trim() === "") return getDefaultIterationProfiles();
-  let value = raw;
-  if (typeof raw === "string") value = JSON.parse(raw);
-  if (!Array.isArray(value)) throw new Error("iteration profiles must be an array");
-  const normalized = value.map((item) => copyIterationProfile(item ?? {}));
-  const errors = validateIterationProfiles(normalized);
-  if (errors.length > 0) throw new Error(errors.join(" "));
-  return normalized;
+function truncateAgentMessage(text, maxChars = MAX_AGENT_MESSAGE_CHARS, omissionMark = CONTEXT_TRUNCATION_MARK) {
+  const chars = Array.from(String(text ?? ""));
+  if (chars.length <= maxChars) return chars.join("");
+  const mark = String(omissionMark ?? "");
+  return (mark === "" ? "" : mark + "\n") + chars.slice(-maxChars).join("");
 }
-function findIterationProfile(profiles, id) {
-  return profiles.find((profile) => profile.id === id);
+function renderRound(round, config, agentChars = config.agentTailChars) {
+  return config.userLabel + round.userText + "\n" + config.agentLabel + truncateAgentMessage(round.agentText, agentChars, config.omissionMark);
 }
-function budgetSummary(profile, usage = {}) {
-  const perIteration = profile.casesMax * profile.runsPerCase;
-  const maxCalls = perIteration * profile.maxIterations;
-  const attempted = Math.max(0, Number(usage.attempted ?? 0));
-  const remaining = Math.max(0, maxCalls - attempted);
-  return `${profile.casesMax} 个代表用例 × 每例 ${profile.runsPerCase} 轮 × 最多 ${profile.maxIterations} 次迭代 = 最多 ${maxCalls} 次调用；已用 ${attempted} 次，剩余 ${remaining} 次`;
+function resolveConfig(options) {
+  if (options === void 0) return DEFAULT_HISTORY_CONFIG;
+  const checked = validateHistoryConfig(options);
+  return checked.ok ? checked.value : DEFAULT_HISTORY_CONFIG;
+}
+function buildConversationContext(rounds, options) {
+  if (!Array.isArray(rounds)) return "";
+  const config = resolveConfig(options);
+  const eligible = rounds.filter((round) => round !== null && typeof round === "object" && typeof round.userText === "string" && round.userText.trim() !== "" && typeof round.agentText === "string" && round.agentText.trim() !== "");
+  const selected = [];
+  let used = 0;
+  for (let index = eligible.length - 1; index >= 0 && selected.length < config.maxRounds; index -= 1) {
+    const round = eligible[index];
+    const text = renderRound(round, config);
+    const separator = selected.length === 0 ? 0 : 1;
+    const length = characterCount(text);
+    if (used + separator + length > config.maxTotalChars) break;
+    selected.unshift({ round, text });
+    used += separator + length;
+  }
+  if (selected.length > 0 && used < config.relaxThresholdChars) {
+    const newest = selected[selected.length - 1];
+    const expanded = renderRound(newest.round, config, config.relaxedAgentTailChars);
+    const extra2 = characterCount(expanded) - characterCount(newest.text);
+    if (expanded !== newest.text && used + extra2 <= config.maxTotalChars) {
+      newest.text = expanded;
+      used += extra2;
+    }
+  }
+  return selected.map((item) => item.text).join("\n");
+}
+function optionalService(ctx, name2) {
+  try {
+    return ctx?.get?.(name2) ?? ctx?.[name2];
+  } catch {
+    return void 0;
+  }
+}
+function readSessionEvents(ctx, sessionId) {
+  if (typeof sessionId !== "string" || sessionId === "") return [];
+  let session;
+  try {
+    const agent = optionalService(ctx, "agents")?.get?.(sessionId);
+    session = agent?.session ?? agent?.agent?.session;
+  } catch {
+  }
+  if (session === void 0) {
+    try {
+      session = optionalService(ctx, "sessions")?.get?.(sessionId);
+    } catch {
+    }
+  }
+  try {
+    return typeof session?.snapshotEvents === "function" ? session.snapshotEvents() : [];
+  } catch {
+    return [];
+  }
+}
+function readConversationContext(ctx, sessionId, options) {
+  try {
+    return buildConversationContext(extractConversationRounds(readSessionEvents(ctx, sessionId)), options);
+  } catch {
+    return "";
+  }
 }
 
 // src/host/index.js
@@ -1613,78 +1773,15 @@ var Config = Schema.object({
   selectedGroupId: Schema.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
   groupsJson: Schema.string().default("").volatile(),
-  /** Prompt Expert iteration profiles; empty follows the editable built-in defaults. */
+  /** Editable history-injection parameters as JSON; empty follows the built-in defaults. */
+  historyConfigJson: Schema.string().default("").volatile(),
+  /** Retired workflow setting kept only so older saved configs still parse; never read or shown. */
   iterationProfilesJson: Schema.string().default("").volatile(),
-  /** Selected global Prompt Expert profile; empty means ask before the first optimization. */
+  /** Retired workflow setting kept only so older saved configs still parse; never read or shown. */
   iterationProfileId: Schema.string().default("").volatile(),
-  /** When true, Prompt Expert may iterate without asking for each test; goal and final confirmation still apply. */
+  /** Retired workflow setting kept only so older saved configs still parse; never read or shown. */
   autoIterateWithoutAsking: Schema.boolean().default(false).volatile()
 });
-function currentIterationPolicy(config) {
-  try {
-    const profiles = parseIterationProfiles(readConfigValue(config?.[ITERATION_PROFILES_FIELD], ""));
-    const selectedId = readConfigValue(config?.[ITERATION_PROFILE_ID_FIELD], "");
-    const rawAuto = readConfigValue(config?.[AUTO_ITERATE_FIELD], false);
-    const autoIterateWithoutAsking = rawAuto === true;
-    if (selectedId === "") return { configured: false, profiles, autoIterateWithoutAsking };
-    const profile = findIterationProfile(profiles, selectedId);
-    if (profile === void 0) return { configured: false, error: "选择的迭代档位不存在，请在设置中重新选择。", profiles, autoIterateWithoutAsking };
-    return { configured: true, profiles, profile, maxCalls: profile.casesMax * profile.runsPerCase * profile.maxIterations, budgetSummary: budgetSummary(profile), autoIterateWithoutAsking };
-  } catch (error) {
-    return { configured: false, error: error instanceof Error ? error.message : String(error), profiles: [], autoIterateWithoutAsking: false };
-  }
-}
-async function persistVolatileField(ctx, field, value) {
-  const editor = (() => {
-    try {
-      return ctx?.get?.("configEditor") ?? ctx?.configEditor;
-    } catch {
-      return ctx?.configEditor;
-    }
-  })();
-  const entry = ctx?.fiber?.entry;
-  if (entry === void 0 || typeof editor?.edit !== "function") {
-    return { ok: false, error: "当前运行环境无法保存插件配置，请在设置页手动调整。" };
-  }
-  try {
-    await editor.edit(entry, (current) => ({ ...current, [field]: value }));
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
-  }
-}
-function createIterationPolicyService(ctx, config) {
-  return {
-    current: () => currentIterationPolicy(config),
-    /** Persist only an explicit user-selected profile from the workflow's ask_user_question answer. */
-    async selectProfile(profileId) {
-      const before = currentIterationPolicy(config);
-      if (before.error) return { ok: false, error: before.error };
-      if (before.configured) return { ok: true, alreadyConfigured: before.profile.id === profileId };
-      const profile = findIterationProfile(before.profiles, profileId);
-      if (profile === void 0) return { ok: false, error: "选择的迭代档位不存在，请重新选择。" };
-      const saved = await persistVolatileField(ctx, ITERATION_PROFILE_ID_FIELD, profileId);
-      if (!saved.ok) return saved;
-      const after = currentIterationPolicy(config);
-      if (after.error || !after.configured || after.profile?.id !== profileId) {
-        return { ok: false, error: "档位选择未在运行中的设置里生效，请检查保存结果。" };
-      }
-      return { ok: true, alreadyConfigured: false, profile: after.profile };
-    },
-    /** The only global write available to the workflow: an explicit long-term DND answer. */
-    async enableAutoIterate() {
-      const before = currentIterationPolicy(config);
-      if (before.error) return { ok: false, error: before.error };
-      const saved = await persistVolatileField(ctx, AUTO_ITERATE_FIELD, true);
-      if (!saved.ok) return saved;
-      const after = currentIterationPolicy(config);
-      if (after.error || after.autoIterateWithoutAsking !== true) {
-        return { ok: false, error: "免打扰设置未在运行中的配置里生效，请检查保存结果。" };
-      }
-      return { ok: true };
-    }
-  };
-}
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { "cache-control": "no-store" } });
 }
@@ -1759,13 +1856,16 @@ async function handleOptimizeRequest(ctx, config, request) {
     if (route === void 0) throw publicError("NO_MODEL");
     const llm = ctx?.llm ?? ctx?.get?.("llm");
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
+    const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ""));
+    const conversationContext = readConversationContext(ctx, sessionId, historyConfig);
     const { optimizedText } = await runOptimization({
       llm,
       route,
       text,
       signal: controller.signal,
       smartPrompt,
-      systemPrompt
+      systemPrompt,
+      conversationContext
     });
     writeOptimizationLog(ctx, {
       timestamp: new Date(startedAt).toISOString(),
@@ -1775,6 +1875,7 @@ async function handleOptimizeRequest(ctx, config, request) {
       success: true,
       sessionId,
       groupId: group.id,
+      contextChars: Array.from(conversationContext).length,
       before: text,
       after: optimizedText
     });
@@ -1816,7 +1917,6 @@ async function handleOptimizeRequest(ctx, config, request) {
 function apply(ctx, config) {
   if (typeof ctx.provide === "function") {
     ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) });
-    ctx.provide(PROMPT_EXPERT_POLICY_SERVICE, createIterationPolicyService(ctx, config));
   }
   ctx.inject(["settings"], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
@@ -1834,7 +1934,6 @@ export {
   Config,
   apply,
   currentExpertPrompt,
-  currentIterationPolicy,
   currentOptimizationProfile,
   currentSystemPrompt,
   handleOptimizeRequest,

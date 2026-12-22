@@ -14,7 +14,6 @@
     "./icon": "./icon.svg",
     "./presets/prompt-expert": "./presets/prompt-expert/index.js",
     "./presets/prompt-expert/persona": "./presets/prompt-expert/persona.js",
-    "./presets/prompt-expert/workflow": "./presets/prompt-expert/workflow.js",
     "./presets/prompt-expert/locale/*.json": "./presets/prompt-expert/locale/*.json",
     "./presets/prompt-expert/icon": "./presets/prompt-expert/icon.svg",
     "./src/*": "./src/*"
@@ -34,9 +33,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs && node --test \"test/*.test.mjs\"",
-    "eval:test-plan": "node scripts/prompt-test-runner.mjs",
-    "eval:intent": "node scripts/prompt-test-runner.mjs"
+    "test": "node scripts/build.mjs && node --test \"test/*.test.mjs\""
   },
   "dsh": {
     "bundle": {

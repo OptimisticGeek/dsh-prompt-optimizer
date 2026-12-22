@@ -11,9 +11,10 @@ import {
   MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_SYSTEM_PROMPT_CHARS,
   SMART_GROUP_ID, isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups,
   resolveGroupSelection, serializePromptGroups,
-  DEFAULT_ITERATION_PROFILES, copyIterationProfile, parseIterationProfiles, serializeIterationProfiles,
-  validateIterationProfiles, maxIterationCalls,
 } from './prompt-assets.js'
+import {
+  copyHistoryConfig, parseHistoryConfig, serializeHistoryConfig, validateHistoryConfig,
+} from '../shared/history-config.js'
 
 /** One trigger per line; surrounding and repeated whitespace is ignored. */
 export function conditionLines(text) {
@@ -30,12 +31,10 @@ function storedTexts(value) {
   return {
     auto: raw.optimizeBeforeSend === true,
     groups: parsePromptGroups(raw.groupsJson),
+    history: parseHistoryConfig(raw.historyConfigJson),
     systemStored: normalizeSystemPrompt(raw.systemPrompt),
     expertStored: normalizeExpertPrompt(raw.expertPrompt),
     rawSelection: typeof raw.selectedGroupId === 'string' && raw.selectedGroupId !== '' ? raw.selectedGroupId : DEFAULT_SELECTED_GROUP_ID,
-    iterationProfiles: parseIterationProfiles(raw.iterationProfilesJson),
-    iterationProfileId: typeof raw.iterationProfileId === 'string' ? raw.iterationProfileId : '',
-    autoIterateWithoutAsking: raw.autoIterateWithoutAsking === true,
   }
 }
 
@@ -62,10 +61,8 @@ export function createSettingsDraft(value) {
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === '' ? DEFAULT_SMART_PROMPT : accepted.systemStored,
     expertPrompt: accepted.expertStored === '' ? DEFAULT_EXPERT_PROMPT : accepted.expertStored,
+    history: copyHistoryConfig(accepted.history),
     groups: accepted.groups.map(groupForEdit),
-    iterationProfiles: accepted.iterationProfiles.map(copyIterationProfile),
-    iterationProfileId: accepted.iterationProfileId,
-    autoIterateWithoutAsking: accepted.autoIterateWithoutAsking,
   }
 }
 
@@ -102,6 +99,11 @@ export function checkSettingsDraft(value, draft) {
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt)
   const normalizedGroups = draft.groups.map(normalizeGroupDraft)
   const groupsJson = serializePromptGroups(normalizedGroups)
+  const historyCheck = validateHistoryConfig(draft.history)
+  const normalizedHistory = historyCheck.value
+  let historyConfigJson = ''
+  try { historyConfigJson = historyCheck.ok ? serializeHistoryConfig(normalizedHistory) : '' } catch { /* invalid fields carry their own errors */ }
+  const baselineHistoryConfigJson = serializeHistoryConfig(accepted.history)
   const systemValue = normalizedSystem === '' || normalizedSystem === DEFAULT_SMART_PROMPT ? '' : normalizedSystem
   const expertValue = normalizedExpert === '' || normalizedExpert === DEFAULT_EXPERT_PROMPT ? '' : normalizedExpert
 
@@ -129,24 +131,20 @@ export function checkSettingsDraft(value, draft) {
   // Disabling the currently fixed scene moves the selection to smart (or the
   // first enabled scene when the old id was unknown), never to a disabled one.
   const selectedGroupId = validSelection(draft.selectedGroupId, normalizedGroups)
+  const historyErrors = historyCheck.errors
+  const historyInvalid = !historyCheck.ok
   const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS
     || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS
     || Object.keys(errors).length > 0
     || selectedMissing
+    || historyInvalid
   const autoDirty = draft.auto !== accepted.auto
   const systemDirty = normalizedSystem !== baselineSystem
   const expertDirty = normalizedExpert !== baselineExpert
   const groupsDirty = groupsJson !== baselineGroupsJson
+  // An invalid edited history draft still unlocks the footer so its inline errors can explain why saving is blocked.
+  const historyDirty = historyCheck.ok ? historyConfigJson !== baselineHistoryConfigJson : true
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected
-  const normalizedIterationProfiles = (Array.isArray(draft.iterationProfiles) ? draft.iterationProfiles : []).map(copyIterationProfile)
-  const iterationErrors = validateIterationProfiles(normalizedIterationProfiles)
-  const iterationProfilesJson = iterationErrors.length === 0 ? serializeIterationProfiles(normalizedIterationProfiles) : ''
-  const iterationProfileId = normalizedIterationProfiles.some(profile => profile.id === draft.iterationProfileId) ? draft.iterationProfileId : ''
-  const baselineIterationProfilesJson = serializeIterationProfiles(accepted.iterationProfiles)
-  const iterationProfilesDirty = iterationErrors.length === 0 && iterationProfilesJson !== baselineIterationProfilesJson
-  const iterationProfileDirty = iterationErrors.length === 0 && iterationProfileId !== accepted.iterationProfileId
-  const autoIterateDirty = (draft.autoIterateWithoutAsking === true) !== accepted.autoIterateWithoutAsking
-  const iterationInvalid = iterationErrors.length > 0
   const ops = []
 
   if (autoDirty) ops.push({ op: 'set', path: ['optimizeBeforeSend'], value: Boolean(draft.auto) })
@@ -154,16 +152,14 @@ export function checkSettingsDraft(value, draft) {
   if (expertDirty) ops.push({ op: 'set', path: ['expertPrompt'], value: expertValue })
   // Save the catalogue before a selection that may point at a newly created scene.
   if (groupsDirty) ops.push({ op: 'set', path: ['groupsJson'], value: groupsJson })
+  if (historyDirty && historyCheck.ok) ops.push({ op: 'set', path: ['historyConfigJson'], value: historyConfigJson })
   if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
-  if (iterationProfilesDirty) ops.push({ op: 'set', path: ['iterationProfilesJson'], value: iterationProfilesJson })
-  if (iterationProfileDirty) ops.push({ op: 'set', path: ['iterationProfileId'], value: iterationProfileId })
-  if (autoIterateDirty) ops.push({ op: 'set', path: ['autoIterateWithoutAsking'], value: draft.autoIterateWithoutAsking === true })
 
   return {
-    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || selectedDirty || selectedMissing || iterationProfilesDirty || iterationProfileDirty || autoIterateDirty,
-    invalid: fieldInvalid || iterationInvalid,
+    dirty: autoDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    invalid: fieldInvalid,
     errors,
-    iterationErrors,
+    historyErrors,
     ops,
     baseline: {
       auto: accepted.auto,
@@ -171,9 +167,7 @@ export function checkSettingsDraft(value, draft) {
       systemPrompt: baselineSystem,
       expertPrompt: baselineExpert,
       groups: accepted.groups,
-      iterationProfiles: accepted.iterationProfiles,
-      iterationProfileId: accepted.iterationProfileId,
-      autoIterateWithoutAsking: accepted.autoIterateWithoutAsking,
+      history: accepted.history,
     },
     normalized: {
       auto: Boolean(draft.auto),
@@ -184,10 +178,9 @@ export function checkSettingsDraft(value, draft) {
       expertPromptValue: expertValue,
       groups: normalizedGroups,
       groupsJson,
-      iterationProfiles: normalizedIterationProfiles,
-      iterationProfilesJson,
-      iterationProfileId,
-      autoIterateWithoutAsking: draft.autoIterateWithoutAsking === true,
+      history: normalizedHistory,
+      historyConfigJson,
+      historyConfigValue: historyCheck.ok ? historyConfigJson : '',
     },
   }
 }

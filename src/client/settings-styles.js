@@ -12,8 +12,8 @@ export const SETTINGS_CSS = `
 .dsh-po-state.is-error{color:var(--dsw-alias-state-error-primary)}
 .dsh-po-readonly{margin:0 0 12px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
 .dsh-po-section{display:flex;flex-direction:column;min-width:0}
-.dsh-po-section+.dsh-po-section{margin-top:24px}
-.dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:1.5}
+.dsh-po-section+.dsh-po-section{margin-top:20px;padding-top:20px;border-top:0.5px solid var(--dsw-alias-border-l2)}
+.dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:1.5}
 .dsh-po-section-heading{display:flex;flex-direction:column;gap:4px}
 .dsh-po-fields{display:flex;flex-direction:column;margin-top:4px}
 .dsh-po-field{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -81,24 +81,6 @@ export const SETTINGS_CSS = `
 .dsh-po-btn.is-danger{border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,transparent);background:transparent;color:var(--dsw-alias-state-error-primary)}
 .dsh-po-btn.is-save{height:auto;padding:5px 14px;border:1px solid transparent;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);font-size:13px;font-weight:400;line-height:1.5}
 .dsh-po-btn.is-save:disabled{cursor:default;opacity:.4}
-
-/* Settings: iteration profiles keep one profile's standards and total on one compact row. */
-.dsh-po-iteration-profiles-head{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
-.dsh-po-iteration-profiles{display:flex;flex-direction:column;gap:6px;min-width:0}
-.dsh-po-iteration-profile{display:grid;grid-template-columns:minmax(120px,.9fr) minmax(250px,1.8fr) minmax(180px,1.15fr) auto;align-items:center;gap:8px 12px;min-width:0;padding:8px 10px;border:0.5px solid transparent;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);transition:background .15s ease,border-color .15s ease}
-.dsh-po-iteration-profile.is-active{border-color:var(--dsw-alias-state-business-primary)}
-.dsh-po-iteration-identity{display:flex;flex-direction:column;gap:2px;min-width:0}
-.dsh-po-iteration-identity .dsh-po-label{overflow-wrap:anywhere}
-.dsh-po-iteration-name-field{display:flex;flex-direction:column;gap:2px;min-width:0}
-.dsh-po-iteration-name-input{height:28px;padding:0 8px}
-.dsh-po-iteration-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
-.dsh-po-iteration-param{display:flex;flex-direction:column;gap:2px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5}
-.dsh-po-iteration-param-label{white-space:nowrap}
-.dsh-po-iteration-input{height:30px;padding:0 8px;font-variant-numeric:tabular-nums}
-.dsh-po-iteration-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 5px;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums}
-.dsh-po-iteration-total-label,.dsh-po-iteration-formula{white-space:nowrap}
-.dsh-po-iteration-total-value{color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:1.35}
-.dsh-po-iteration-delete{align-self:center}
 
 /* Settings: scene directory and its editor; panels use the host's nested-surface token. */
 .dsh-po-scenes{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -196,14 +178,7 @@ export const SETTINGS_CSS = `
 .dsh-po-preview-bar{align-items:flex-start;flex-direction:column}
 .dsh-po-reset-actions{justify-content:flex-start}
 }
-@media (max-width:760px){
-.dsh-po-iteration-profile{grid-template-columns:minmax(0,1fr) auto;align-items:start}
-.dsh-po-iteration-identity{grid-column:1;grid-row:1}
-.dsh-po-iteration-delete{grid-column:2;grid-row:1}
-.dsh-po-iteration-fields{grid-column:1/-1;grid-row:2}
-.dsh-po-iteration-total{grid-column:1/-1;grid-row:3}
-}
 @media (prefers-reduced-motion:reduce){
-.dsh-po-switch,.dsh-po-switch-thumb,.dsh-po-chevron,.dsh-po-disclosure-head,.dsh-po-btn,.dsh-po-iteration-profile,.dsh-po-scene-entry,.dsh-po-scene-row,.dsh-po-segmented button,.dsh-po-select,.dsh-po-input,.dsh-po-textarea,.dsh-po-reset-trigger{transition:none}
+.dsh-po-switch,.dsh-po-switch-thumb,.dsh-po-chevron,.dsh-po-disclosure-head,.dsh-po-btn,.dsh-po-scene-entry,.dsh-po-scene-row,.dsh-po-segmented button,.dsh-po-select,.dsh-po-input,.dsh-po-textarea,.dsh-po-reset-trigger{transition:none}
 }
 `

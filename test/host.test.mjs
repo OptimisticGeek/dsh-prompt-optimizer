@@ -25,7 +25,7 @@ function bodyRequest(body) {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
 }
-function harness(chunks, { sessionId = 's1', resolveReasoning = false } = {}) {
+function harness(chunks, { sessionId = 's1', resolveReasoning = false, sessionEvents } = {}) {
   const seen = []
   const llm = {
     ...(resolveReasoning ? { async resolveModelInfo(provider, model) { return { provider, id: model, name: model, reasoning: { defaultEffort: 'high', efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' }] } } } } : {}),
@@ -35,7 +35,7 @@ function harness(chunks, { sessionId = 's1', resolveReasoning = false } = {}) {
     llm, logger: { warn() {} },
     get(name) {
       if (name === 'llm') return llm
-      if (name === 'agents') return { get(id) { return id === sessionId ? { model: { current: () => ({ provider: 'session-provider', model: 'session-model' }) } } : undefined } }
+      if (name === 'agents') return { get(id) { return id === sessionId ? { model: { current: () => ({ provider: 'session-provider', model: 'session-model' }) }, ...(sessionEvents === undefined ? {} : { session: { snapshotEvents: () => sessionEvents } }) } : undefined } }
       if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) }
       return undefined
     },
@@ -45,7 +45,7 @@ function harness(chunks, { sessionId = 's1', resolveReasoning = false } = {}) {
 function plainConfig(overrides = {}) {
   const values = {
     systemPrompt: '', expertPrompt: '', optimizeBeforeSend: false,
-    selectedGroupId: 'dev', groupsJson: '', ...overrides,
+    selectedGroupId: 'dev', groupsJson: '', historyConfigJson: '', ...overrides,
   }
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { get: () => value }]))
 }
@@ -57,12 +57,13 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.optimizeBeforeSend.get(), false)
   assert.equal(resolved.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(resolved.groupsJson.get(), '', 'empty means the built-in catalogue')
-  assert.equal(resolved.iterationProfilesJson.get(), '', 'empty means editable built-in iteration profiles')
-  assert.equal(resolved.iterationProfileId.get(), '', 'empty means ask before first optimization')
-  assert.equal(resolved.autoIterateWithoutAsking.get(), false, 'uninterrupted iteration is off by default')
+  assert.equal(resolved.iterationProfilesJson.get(), '', 'retired workflow field stays parseable with its old default')
+  assert.equal(resolved.iterationProfileId.get(), '', 'retired workflow field stays parseable with its old default')
+  assert.equal(resolved.autoIterateWithoutAsking.get(), false, 'retired workflow field stays parseable with its old default')
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'iterationProfileId', 'iterationProfilesJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'historyConfigJson', 'iterationProfileId', 'iterationProfilesJson', 'optimizeBeforeSend', 'selectedGroupId', 'systemPrompt'])
+  assert.equal(resolved.historyConfigJson.get(), '', 'empty history settings follow the built-in defaults')
   assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), getBuiltinPromptGroups().map(group => group.label))
 })
 
@@ -305,6 +306,84 @@ test('handleOptimizeRequest with the saved smart scene sends one request with al
   assert.equal(seen[0].messages[0].content[0].text, '## 待优化原文\n\n帮我写客户管理导出需求')
 })
 
+test('handleOptimizeRequest injects the two latest completed session rounds verbatim before the final draft, with every agent reply capped at 300 characters', async () => {
+  const events = [
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '更早的用户消息' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '更早的回复' }] } } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '请先检查代码' }], source: { kind: 'runtime-context' } } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '倒数第二轮 用户原文' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, step: 1, message: { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'read', arguments: '{}' }] } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, step: 2, message: { role: 'assistant', content: [{ type: 'text', text: '旧文' + '甲'.repeat(300) }] } } },
+    { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 3 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '最近一轮 用户原文\n保留换行' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 3, step: 1, message: { role: 'assistant', content: [{ type: 'reasoning', text: '不应注入' }, { type: 'text', text: '最近一轮回复' }] } } },
+    { type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 4 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '尚未完成的用户消息' }], source: { kind: 'user' } } },
+  ]
+  const draft = '再具体一点，把异常流程也补上'
+  const { ctx, seen } = harness(textTurn('请把倒数第二轮和最近一轮的用户要求再具体一点，补充异常流程。'), { sessionEvents: events })
+  const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: draft }))
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).optimizedText, '请把倒数第二轮和最近一轮的用户要求再具体一点，补充异常流程。')
+  assert.equal(seen.length, 1)
+  const sent = seen[0].messages[0].content[0].text
+  assert.equal(sent, [
+    '## 最近会话',
+    '',
+    '老板(用户)：倒数第二轮 用户原文',
+    '员工(Agent)：…[前文已省略]',
+    '甲'.repeat(300),
+    '老板(用户)：最近一轮 用户原文',
+    '保留换行',
+    '员工(Agent)：最近一轮回复',
+    '',
+    '## 待优化原文',
+    '',
+    draft,
+  ].join('\n'))
+  assert.equal(sent.includes('更早的用户消息'), false)
+  assert.equal(sent.includes('runtime-context'), false)
+  assert.equal(sent.includes('不应注入'), false)
+  assert.equal(sent.includes('尚未完成'), false)
+  assert.equal(sent.split(draft).length - 1, 1, 'the current draft is injected only as {{input}}, never added to history')
+  assert.ok(sent.endsWith('## 待优化原文\n\n' + draft))
+  assert.ok(seen[0].system.includes('「最近会话」是老板已确认的背景'))
+  assert.ok(seen[0].system.includes('将“刚才那版／它”等指代换成前文写明的对象、数字、范围和限制'))
+})
+
+test('handleOptimizeRequest applies user-customized history rounds, labels, caps and marker from config without adding the draft to history', async () => {
+  const events = [
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '旧问题' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '旧员工很长很长的回复' }] } } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: { role: 'user', content: [{ type: 'text', text: '新问题' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '一二三四五六七八九十' }] } } },
+    { type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const custom = {
+    maxRounds: 1, agentTailChars: 5, relaxThresholdChars: 0, relaxedAgentTailChars: 8, maxTotalChars: 100,
+    userLabel: '老板：', agentLabel: '助手：', omissionMark: '[略]',
+  }
+  const draft = '按刚才那版继续'
+  const { ctx, seen } = harness(textTurn('请按刚才那版继续。'), { sessionEvents: events })
+  const response = await handleOptimizeRequest(ctx, plainConfig({ historyConfigJson: JSON.stringify(custom) }), bodyRequest({ sessionId: 's1', text: draft }))
+  assert.equal(response.status, 200)
+  assert.equal(seen.length, 1)
+  const sent = seen[0].messages[0].content[0].text
+  assert.equal(sent, `## 最近会话\n\n老板：新问题\n助手：[略]\n六七八九十\n\n## 待优化原文\n\n${draft}`)
+  assert.equal(sent.includes('旧问题'), false, 'configured maxRounds=1 keeps only the newest completed round')
+  assert.equal(sent.includes(draft), true)
+  assert.equal(sent.split('## 待优化原文')[1].includes(draft), true)
+  assert.equal(sent.split('## 待优化原文')[0].includes(draft), false, 'the draft is never added to the history variable')
+})
+
 test('smart overrides a saved concrete scene and still uses one call', async () => {
   const { ctx, seen } = harness(textTurn('优化结果'), { resolveReasoning: true })
   const response = await handleOptimizeRequest(ctx, plainConfig({ selectedGroupId: 'dev' }), bodyRequest({ sessionId: 's1', text: '帮我分析销量', groupId: 'smart' }))
@@ -402,8 +481,7 @@ test('apply registers only POST optimize on the shared /api channel and provides
   assert.equal(provided.get(EXPERT_PROMPT_SERVICE).current(), DEFAULT_EXPERT_PROMPT)
   expertValue = '新的自定义专家规则'
   assert.equal(provided.get(EXPERT_PROMPT_SERVICE).current(), '新的自定义专家规则', 'same service object resolves the latest accepted volatile setting')
-  assert.deepEqual(provided.get('promptExpertIterationPolicy').current().profiles.map(profile => profile.id), ['fast', 'standard', 'deep'])
-  assert.equal(provided.get('promptExpertIterationPolicy').current().configured, false)
+  assert.deepEqual([...provided.keys()], [EXPERT_PROMPT_SERVICE], 'the withdrawn workflow exposes no policy service to any session')
   assert.deepEqual(routes.map(route => [route.path, route.methods]), [['/api/dsh-prompt-optimizer/optimize', ['POST']]])
   assert.equal(routes[0].requestBody, 'buffered')
 })
@@ -490,7 +568,7 @@ test('optimization logs every run with timestamp, duration, mode, before and aft
     assert.ok(record.durationMs >= 0)
     assert.ok(['auto', 'manual'].includes(record.mode))
   }
-  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after }, { level: 'info', mode: 'auto', success: true, before: '自动优化原文', after: '自动优化后的结果' })
-  assert.deepEqual({ level: records[1].level, mode: records[1].mode, success: records[1].success, before: records[1].before, after: records[1].after }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果' })
+  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after, contextChars: records[0].contextChars }, { level: 'info', mode: 'auto', success: true, before: '自动优化原文', after: '自动优化后的结果', contextChars: 0 })
+  assert.deepEqual({ level: records[1].level, mode: records[1].mode, success: records[1].success, before: records[1].before, after: records[1].after, contextChars: records[1].contextChars }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果', contextChars: 0 })
   assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, errorCode: records[2].errorCode }, { level: 'error', mode: 'manual', success: false, before: '失败原文', after: null, errorCode: 'OPTIMIZE_FAILED' })
 })

@@ -27,6 +27,10 @@ test('a fresh draft mirrors the accepted defaults and produces no write', () => 
   assert.equal(draft.groups.length, 1)
   assert.equal(draft.groups[0].id, 'dev')
   assert.equal(draft.groups[0].triggersText, DEFAULT_PROMPT_GROUPS[0].triggers.join('\n'))
+  assert.deepEqual(draft.history, {
+    maxRounds: 2, agentTailChars: 300, relaxThresholdChars: 1000, relaxedAgentTailChars: 500, maxTotalChars: 1500,
+    userLabel: '老板(用户)：', agentLabel: '员工(Agent)：', omissionMark: '…[前文已省略]',
+  })
   const checked = checkSettingsDraft(value, draft)
   assert.equal(checked.dirty, false)
   assert.equal(checked.invalid, false)
@@ -160,6 +164,43 @@ test('a new valid scene saves the catalogue before selecting it, and selection a
   const onlySelection = createSettingsDraft(value)
   onlySelection.selectedGroupId = 'dev'
   assert.deepEqual(checkSettingsDraft(value, onlySelection).ops, [{ op: 'set', path: ['selectedGroupId'], value: 'dev' }])
+})
+
+test('history settings are validated per field, serialized as one setting, and restore to blank at built-in defaults', () => {
+  const value = freshValue()
+  const draft = createSettingsDraft(value)
+  draft.history.maxRounds = '3'
+  draft.history.agentTailChars = '200'
+  draft.history.relaxThresholdChars = '800'
+  draft.history.relaxedAgentTailChars = '400'
+  draft.history.maxTotalChars = '1200'
+  draft.history.userLabel = '  老板： '
+  draft.history.agentLabel = '助手：'
+  draft.history.omissionMark = ''
+  const checked = checkSettingsDraft(value, draft)
+  assert.equal(checked.invalid, false)
+  assert.equal(checked.dirty, true)
+  assert.deepEqual(checked.ops.map(op => op.path[0]), ['historyConfigJson'])
+  assert.deepEqual(JSON.parse(checked.ops[0].value), {
+    maxRounds: 3, agentTailChars: 200, relaxThresholdChars: 800, relaxedAgentTailChars: 400, maxTotalChars: 1200,
+    userLabel: '老板：', agentLabel: '助手：', omissionMark: '',
+  })
+
+  const invalid = createSettingsDraft(value)
+  invalid.history.relaxedAgentTailChars = '100'
+  const blocked = checkSettingsDraft(value, invalid)
+  assert.equal(blocked.dirty, true, 'an invalid edit unlocks inline feedback')
+  assert.equal(blocked.invalid, true)
+  assert.match(blocked.historyErrors.relaxedAgentTailChars, /不能小于/)
+  assert.deepEqual(blocked.ops, [], 'invalid history values never produce a save operation')
+
+  const customAccepted = { ...value, historyConfigJson: JSON.stringify({ maxRounds: 4 }) }
+  const resetDraft = createSettingsDraft(customAccepted)
+  assert.equal(resetDraft.history.maxRounds, 4)
+  resetDraft.history.maxRounds = '2'
+  const reset = checkSettingsDraft(customAccepted, resetDraft)
+  assert.equal(reset.invalid, false)
+  assert.deepEqual(reset.ops, [{ op: 'set', path: ['historyConfigJson'], value: '' }], 'returning every field to defaults stores blank')
 })
 
 test('trigger whitespace helpers agree with the stored scene format', () => {

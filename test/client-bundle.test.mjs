@@ -127,7 +127,7 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
 test('built bundle exposes the built-in dev scene plus smart, the scene selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const uiSource = await loadUiSource()
-  for (const text of ['优化提示词', '自动优化', '新建场景', '恢复默认设置', '确认恢复默认', '通用改写规则', '提示词专家角色', '优化场景', '智能场景提示词预览']) {
+  for (const text of ['优化提示词', '发送前自动优化', '新建场景', '恢复默认设置', '确认恢复全部默认', '改写规则', '角色与工作规则', '优化场景', '提示词预览']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
   assert.equal(uiSource.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
@@ -190,7 +190,7 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
   // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
-  for (const text of ['智能场景', DEFAULT_PROMPT_GROUPS[0].label, '已恢复默认设置', '自动优化开关保持不变', '切回「智能场景」', '点击即可编辑']) {
+  for (const text of ['智能场景', DEFAULT_PROMPT_GROUPS[0].label, '已恢复默认设置', '关闭自动优化', '切回「智能场景」', '点击即可编辑']) {
     assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
@@ -217,8 +217,8 @@ test('redesigned settings ship the plain-language labels, native form structure 
   ])
   const uiSource = await loadUiSource()
   for (const text of [
-    '日常使用', '自动优化', '默认场景', '按需定制', '通用改写规则', '优化场景', '提示词专家角色',
-    '智能场景提示词预览', '固定其他场景时，实际发送的提示词只包含所选场景', '已保存', '保存失败，修改仍保留', '恢复默认设置？', '自动优化开关不受影响', '内置默认', '已自定义',
+    '输入框优化', '发送前自动优化', '默认场景', '改写规则', '历史消息', '最近轮数', '员工回复默认保留字数', '自动放宽阈值', '老板消息标识', '员工消息标识', '优化场景', '提示词预览',
+    '提示词专家', '角色与工作规则', '只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化', '恢复插件的全部默认设置？', '恢复默认设置失败', '内置默认', '已自定义',
   ]) assert.ok(bundle.includes(text), `missing redesigned settings text: ${text}`)
   assert.ok(settings.includes('{SMART_GROUP_LABEL}（推荐）'), 'smart scene is marked as the recommended default')
   for (const jargon of ['提示词专家提示词', '「智能场景」融合提示词', '总占用', '原文注入段由程序自动追加', 'dsh-po-settings-hero', 'dsh-po-settings-card', 'dsh-po-section-icon']) {
@@ -231,6 +231,17 @@ test('redesigned settings ship the plain-language labels, native form structure 
   assert.equal(uiSource.includes('dsh-po-settings-hero'), false)
   assert.equal(bundle.includes('dsh-po-preview-total'), true)
   assert.ok(bundle.includes('按已保存设置合并后的提示词'))
+  for (const retired of ['迭代评测设置', '默认迭代档位', '免打扰自动运行', '最坏调用数', '轻量快筛', 'dsh-po-iteration-', 'settings-auto-iterate', 'promptExpertIterationPolicy']) {
+    assert.equal(bundle.includes(retired), false, `withdrawn workflow copy or hook ships in the client: ${retired}`)
+    assert.equal(uiSource.includes(retired), false, `withdrawn workflow copy or hook remains in client source: ${retired}`)
+  }
+  for (const retired of ['迭代评测设置', '默认迭代档位', '免打扰自动运行', '最坏调用数', '轻量快筛', 'draft.iterationProfileId', 'casesMax', 'handleIterationChoice', 'handleAutoIterate', 'data-dsh-po-profile']) {
+    assert.equal(settings.includes(retired), false, `withdrawn workflow UI remains in settings source: ${retired}`)
+  }
+  for (const resetOnly of ['iterationProfilesJson', 'iterationProfileId', 'autoIterateWithoutAsking']) {
+    assert.equal(bundle.includes(resetOnly), true, `retired config key stays parseable and is only cleared by the full restore: ${resetOnly}`)
+    assert.equal(settings.split(resetOnly).length - 1, 1, `${resetOnly} appears only in the global default operations, never in an editable control`)
+  }
   assert.ok(settings.includes("from './settings.jsx'") === false)
   assert.ok((await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8')).includes("from './settings.jsx'"))
   for (const field of ['groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt', 'selectedGroupId']) {
@@ -240,9 +251,13 @@ test('redesigned settings ship the plain-language labels, native form structure 
   for (const action of ['settings-auto', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
     assert.ok(bundle.includes(`"data-dsh-po-action": "${action}"`), `missing interaction hook: ${action}`)
   }
-  for (const action of ['toggle-standard', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {
+  for (const action of ['toggle-standard', 'toggle-history', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {
     assert.ok(settings.includes(`action="${action}"`) && bundle.includes(`"${action}"`), `missing disclosure interaction hook: ${action}`)
   }
+  for (const action of ['toggle-iteration', 'settings-auto-iterate', 'new-iteration-profile', 'delete-iteration-profile']) {
+    assert.equal(settings.includes(`action="${action}"`) || settings.includes(`'${action}'`) || bundle.includes(`"${action}"`), false, `withdrawn workflow hook remains: ${action}`)
+  }
+  assert.ok(bundle.includes('dsh-po-history-settings') && bundle.includes('historyConfigJson'), 'configurable history panel and storage key ship in the browser bundle')
   assert.ok(settings.includes("'cancel-new-group' : 'close-group'") && bundle.includes('"cancel-new-group"') && bundle.includes('"close-group"'), 'scene editor open/close actions stay addressable')
 })
 
@@ -256,10 +271,7 @@ test('settings CSS is scoped, token-only and mirrors built-in plugin form stylin
   assert.match(css, /\.dsh-po-disclosure-head\{[^}]*background:transparent/s)
   assert.match(css, /@media \(hover:hover\)/)
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)/)
-  assert.match(css, /\.dsh-po-iteration-profile\{display:grid;grid-template-columns:minmax\(120px,.9fr\) minmax\(250px,1\.8fr\) minmax\(180px,1\.15fr\) auto/, 'iteration standards and total share one desktop row')
-  assert.match(css, /\.dsh-po-iteration-fields\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/, 'the three numeric standards are columns within that row')
-  assert.match(css, /\.dsh-po-iteration-profile\{grid-template-columns:minmax\(0,1fr\) auto;align-items:start\}/, 'narrow screens collapse the row without reverting to one standards-per-line cards')
-  assert.match(css, /\.dsh-po-iteration-input\{height:30px/, 'compact numeric inputs use a shorter height than the default 34px controls')
+  assert.equal(css.includes('dsh-po-iteration'), false, 'styles for the withdrawn iteration editor are removed')
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(/u.test(css), false, 'settings CSS uses DSH theme tokens instead of literal colors')
   for (const forbidden of ['.dsh-po-settings-card{', '.dsh-po-settings-hero{', '.dsh-po-section-icon{', 'background:linear-gradient', 'box-shadow:0 0 0 3px']) {
     assert.equal(css.includes(forbidden), false, `old decorative style remains: ${forbidden}`)

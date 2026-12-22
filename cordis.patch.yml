@@ -19,13 +19,11 @@
       config:
         id: prompt-expert
         name: 提示词专家
-        description: 通过专业引导与分批提问创作、评测和迭代提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；提示词任务有三节点人工确认，开发任务直接实施与验证。
+        description: 通过专业引导与一次只问一个问题的确认方式创作、优化和评审提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；开发任务直接实施与验证。
         order: 40
         plugins:
           - id: persona
             name: 'dsh-prompt-optimizer/presets/prompt-expert/persona'
-          - id: prompt-expert-workflow
-            name: 'dsh-prompt-optimizer/presets/prompt-expert/workflow'
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:

@@ -25,19 +25,23 @@ async function mount(overrides = {}, options = {}) {
 const saveButton = tree => oneByAction(tree, 'save-settings')
 const saveFeedback = tree => findAll(tree, node => node.props?.['data-dsh-po-save-feedback'] !== undefined)[0]
 
-test('default page follows the native plugin layout: everyday controls first, four collapsed disclosures, one save and one reset', async () => {
+test('default page groups settings into two clear feature sections with five collapsed editors, one save and one global reset', async () => {
   const { ui, tree } = await mount()
   assert.equal(findAll(tree, node => node.props?.['data-dsh-prompt-optimizer'] === 'settings').length, 1)
-  assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['日常使用', '提示词专家迭代', '按需定制'], 'iteration setting is separate from inline optimization and no duplicated hero title')
+  assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['输入框优化', '提示词专家'], 'top-level groups follow the two user-facing features, not internal storage or one giant daily section')
   assert.equal(findAll(tree, node => node.props?.className === 'dsh-po-settings-hero').length, 0)
 
   const copy = textOf(tree)
   for (const required of [
-    '日常使用', '自动优化', '默认场景', '智能场景（推荐）', '提示词专家迭代', '全局迭代档位', '免打扰直接运行', '轻量快筛（推荐）', '标准双跑', '深度评测', '最坏调用数', '不影响输入框', '按需定制', '通用改写规则', '优化场景', '提示词专家角色', '智能场景提示词预览',
-    '关闭后直接发送原文', '自动选择合适的场景', '只用于「提示词专家」会话', '不影响输入框的 ✦ 优化',
+    '输入框优化', '发送前自动优化', '默认场景', '智能场景（推荐）', '改写规则', '历史消息', '优化场景', '提示词预览',
+    '提示词专家', '角色与工作规则', '只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化',
+    '关闭后发送原文', '自动选择最合适的场景', '内置默认', '只读',
   ]) assert.ok(copy.includes(required), `missing plain-language text: ${required}`)
-  for (const jargon of ['总占用', '智能提示词和所有场景合并后的最终内容', '提示词专家提示词', '触发条件（每行一条']) {
-    assert.equal(copy.includes(jargon), false, `obsolete engineering copy remains: ${jargon}`)
+  for (const jargon of ['总占用', '智能提示词和所有场景合并后的最终内容', '提示词专家提示词', '触发条件（每行一条', '日常使用', '按需定制']) {
+    assert.equal(copy.includes(jargon), false, `obsolete or ambiguous group copy remains: ${jargon}`)
+  }
+  for (const retired of ['迭代评测设置', '默认迭代档位', '档位参数', '免打扰自动运行', '最坏调用数', '轻量快筛']) {
+    assert.equal(copy.includes(retired), false, `withdrawn workflow copy remains in settings: ${retired}`)
   }
 
   const auto = oneByAction(tree, 'settings-auto')
@@ -50,76 +54,42 @@ test('default page follows the native plugin layout: everyday controls first, fo
   assert.equal(scene.props.value, 'smart')
   assert.ok(scene.props['aria-describedby'])
 
-  const essentials = bySection(tree, 'essentials')
-  const customize = bySection(tree, 'customize')
-  const ids = ['standard', 'prompt-groups', 'expert-prompt', 'smart-preview']
-  const sections = ids.map(id => bySection(tree, id))
-  assert.ok(sections.every(Boolean), 'all four advanced editors remain available')
-  const order = [essentials, customize, ...sections, saveButton(tree)].map(node => JSON.stringify(node).indexOf('data-dsh-po-section'))
-  assert.ok(order.slice(0, 6).every(index => index >= 0), 'sections and their controls are discoverable in document order')
+  const inline = bySection(tree, 'inline')
+  const expert = bySection(tree, 'expert')
+  assert.ok(inline && expert)
+  const inlineIds = ['standard', 'history', 'prompt-groups', 'smart-preview']
+  const expertIds = ['expert-prompt']
+  for (const id of [...inlineIds, ...expertIds]) assert.ok(findAll(inline, node => node.props?.['data-dsh-po-section'] === id).length > 0 || findAll(expert, node => node.props?.['data-dsh-po-section'] === id).length > 0, `${id} belongs to one visible feature group`)
+  assert.deepEqual(findAll(inline, node => node.type === 'h3').map(textOf), ['输入框优化'])
+  assert.deepEqual(findAll(expert, node => node.type === 'h3').map(textOf), ['提示词专家'])
+  assert.equal(findAll(inline, node => node.props?.['data-dsh-po-section'] === 'expert-prompt').length, 0, 'prompt-expert settings do not leak into inline optimization')
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-section'] === 'iteration').length, 0, 'withdrawn iteration editor is not rendered')
+  assert.equal(findAll(expert, node => ['standard', 'history', 'prompt-groups', 'smart-preview'].includes(node.props?.['data-dsh-po-section'])).length, 0, 'inline settings do not leak into the prompt-expert group')
+  const serialized = JSON.stringify(tree)
+  assert.ok(serialized.indexOf('"data-dsh-po-section":"inline"') < serialized.indexOf('"data-dsh-po-section":"expert"'))
 
-  for (const [id, title] of [['standard', '通用改写规则'], ['prompt-groups', '优化场景'], ['expert-prompt', '提示词专家角色'], ['smart-preview', '智能场景提示词预览']]) {
-    const section = bySection(tree, id)
+  for (const [id, title] of [['standard', '改写规则'], ['history', '历史消息'], ['prompt-groups', '优化场景'], ['expert-prompt', '角色与工作规则'], ['smart-preview', '提示词预览']]) {
+    const section = findAll(tree, node => node.props?.['data-dsh-po-section'] === id)[0]
     const toggle = findAll(section, node => node.type === 'button' && node.props['aria-expanded'] !== undefined)[0]
     assert.ok(toggle, `${id} has a disclosure control`)
     assert.equal(toggle.props['aria-expanded'], false, `${id} starts collapsed`)
     assert.ok(textOf(toggle).includes(title))
   }
-  for (const field of ['systemPrompt', 'expertPrompt', 'groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt']) {
+  for (const field of ['systemPrompt', 'expertPrompt', 'history-maxRounds', 'history-userLabel', 'groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt']) {
     assert.equal(byField(tree, field), undefined, `${field} stays out of the initial DOM`)
+  }
+  for (const field of ['iterationProfileId', 'iterationProfileName', 'casesMax', 'runsPerCase', 'maxIterations']) {
+    assert.equal(findAll(tree, node => node.props?.['data-dsh-po-field'] === field).length, 0, `${field} belongs to the withdrawn workflow and is never rendered`)
   }
 
   assert.equal(saveButton(tree).props.disabled, true)
   assert.equal(textOf(saveButton(tree)), '保存')
   assert.equal(findAll(tree, node => node.type === 'button' && node.props['data-dsh-po-action'] === 'restore-defaults').length, 1)
+  for (const removed of ['toggle-iteration', 'reset-iteration-profiles', 'settings-auto-iterate', 'new-iteration-profile', 'delete-iteration-profile']) {
+    assert.equal(byAction(tree, removed).length, 0, `${removed} is withdrawn with the workflow`)
+  }
   assert.equal(oneByAction(tree, 'restore-defaults').props.disabled, false)
   assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], false)
-  ui.dispose()
-})
-
-test('each iteration profile keeps its three standards, worst-call total and actions on one compact row', async () => {
-  const { ui, tree } = await mount({ iterationProfileId: 'fast' })
-  const rows = findAll(tree, node => node.props?.['data-dsh-po-profile'] !== undefined)
-  assert.deepEqual(rows.map(row => row.props['data-dsh-po-profile']), ['fast', 'standard', 'deep'])
-  for (const row of rows) {
-    assert.match(row.props.className, /dsh-po-iteration-profile/)
-    const groups = findAll(row, node => node.props?.className === 'dsh-po-iteration-fields')
-    assert.equal(groups.length, 1, 'one standards grid per profile row')
-    assert.equal(groups[0].props.role, 'group')
-    const fields = findAll(groups[0], node => ['casesMax', 'runsPerCase', 'maxIterations'].includes(node.props?.['data-dsh-po-field']))
-    assert.deepEqual(fields.map(field => field.props['data-dsh-po-field']), ['casesMax', 'runsPerCase', 'maxIterations'], 'the three numeric standards share one row instead of stacking')
-    assert.ok(fields.every(field => field.props.className.includes('dsh-po-iteration-input')))
-    const total = findAll(row, node => node.props?.['data-dsh-po-max-calls'] !== undefined)
-    assert.equal(total.length, 1)
-    assert.ok(textOf(row).includes('最坏调用数'))
-    assert.equal(findAll(row, node => node.props?.['data-dsh-po-action'] === 'delete-iteration-profile').length, 0, 'built-in rows have no delete action')
-  }
-  const fastTotal = () => findAll(ui.render(), node => node.props?.['data-dsh-po-max-calls'] === 'fast')[0]
-  assert.equal(fastTotal().props['aria-label'], '最坏调用数：3 × 1 × 1 = 3 次')
-
-  const fastCases = findAll(rows[0], node => node.props?.['data-dsh-po-field'] === 'casesMax')[0]
-  fastCases.props.onChange({ target: { value: '4' } })
-  let next = ui.render()
-  assert.equal(fastTotal().props['aria-label'], '最坏调用数：4 × 1 × 1 = 4 次', 'the inline total updates without leaving the row')
-  assert.ok(textOf(fastTotal()).includes('4 × 1 × 1 ='))
-  assert.equal(saveButton(next).props.disabled, false)
-
-  oneByAction(next, 'new-iteration-profile').props.onClick()
-  next = ui.render()
-  const customRow = findAll(next, node => typeof node.props?.['data-dsh-po-profile'] === 'string' && node.props['data-dsh-po-profile'].startsWith('custom-'))[0]
-  assert.ok(customRow, 'a custom profile uses the same compact row')
-  assert.match(customRow.props.className, /dsh-po-iteration-profile/)
-  assert.equal(findAll(customRow, node => node.props?.['data-dsh-po-field'] === 'iterationProfileName').length, 1)
-  assert.ok(byAction(customRow, 'delete-iteration-profile')[0].props.className.includes('dsh-po-iteration-delete'))
-  assert.equal(findAll(customRow, node => node.props?.className === 'dsh-po-iteration-fields').length, 1)
-
-  saveButton(next).props.onClick()
-  await flush()
-  assert.equal(ui.mutateCalls.length, 1, 'editing the compact row still saves through the single atomic mutation')
-  const ops = ui.mutateCalls[0].ops
-  const profiles = JSON.parse(ops.find(op => op.path[0] === 'iterationProfilesJson').value)
-  assert.equal(profiles.find(profile => profile.id === 'fast').casesMax, 4)
-  assert.equal(profiles.length, 4)
   ui.dispose()
 })
 
@@ -149,6 +119,48 @@ test('auto-optimization is staged, enables the single save, and writes atomicall
   assert.equal(saveButton(staged).props.disabled, false, 'a new edit after saving is staged again')
   assert.equal(saveFeedback(staged).props['data-dsh-po-save-feedback'], 'idle')
   assert.equal(textOf(saveFeedback(staged)), '')
+  ui.dispose()
+})
+
+test('history parameters are editable in one staged disclosure, validate inline, and save as a single historyConfigJson operation', async () => {
+  const { ui, tree } = await mount()
+  oneByAction(tree, 'toggle-history').props.onClick()
+  let next = ui.render()
+  const defaults = {
+    'history-maxRounds': '2', 'history-agentTailChars': '300', 'history-relaxThresholdChars': '1000',
+    'history-relaxedAgentTailChars': '500', 'history-maxTotalChars': '1500',
+    'history-userLabel': '老板(用户)：', 'history-agentLabel': '员工(Agent)：', 'history-omissionMark': '…[前文已省略]',
+  }
+  for (const [field, value] of Object.entries(defaults)) assert.equal(String(byField(next, field).props.value), value)
+  assert.ok(textOf(next).includes('内置默认'))
+  assert.equal(textOf(next).includes('{{input}}'), true, 'panel explains the separate input variable')
+
+  const edits = {
+    'history-maxRounds': '4', 'history-agentTailChars': '220', 'history-relaxThresholdChars': '900',
+    'history-relaxedAgentTailChars': '480', 'history-maxTotalChars': '1300',
+    'history-userLabel': '老板：', 'history-agentLabel': '助手：', 'history-omissionMark': '',
+  }
+  for (const [field, value] of Object.entries(edits)) byField(next, field).props.onChange({ target: { value } })
+  next = ui.render()
+  assert.equal(saveButton(next).props.disabled, false)
+  assert.ok(textOf(oneByAction(next, 'toggle-history')).includes('已自定义'))
+  assert.equal(ui.mutateCalls.length, 0)
+  saveButton(next).props.onClick()
+  await flush()
+  next = ui.render()
+  assert.equal(ui.mutateCalls.length, 1)
+  assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['historyConfigJson'])
+  assert.deepEqual(JSON.parse(ui.snapshot.value.historyConfigJson), {
+    maxRounds: 4, agentTailChars: 220, relaxThresholdChars: 900, relaxedAgentTailChars: 480, maxTotalChars: 1300,
+    userLabel: '老板：', agentLabel: '助手：', omissionMark: '',
+  })
+  assert.equal(saveButton(next).props.disabled, true)
+
+  byField(next, 'history-relaxedAgentTailChars').props.onChange({ target: { value: '100' } })
+  next = ui.render()
+  assert.equal(byField(next, 'history-relaxedAgentTailChars').props['aria-invalid'], 'true')
+  assert.match(textOf(next), /放宽后的字数不能小于默认保留字数/)
+  assert.equal(saveButton(next).props.disabled, true, 'invalid history parameters cannot be saved')
   ui.dispose()
 })
 
@@ -495,7 +507,7 @@ test('preview is read-only, shows saved totals and rules, and switches between r
   const total = findAll(next, node => node.props?.['data-dsh-po-preview-total'] !== undefined)[0]
   const breakdown = findAll(next, node => node.props?.['data-dsh-po-preview-breakdown'] !== undefined)[0]
   assert.match(textOf(total), /^共 \d+ 字符$/)
-  assert.match(textOf(breakdown), /通用改写规则 \d+ 字符 \+ 场景部分 \d+ 字符（1 个场景）/)
+  assert.match(textOf(breakdown), /改写规则 \d+ 字符 \+ 场景部分 \d+ 字符（1 个场景）/)
   assert.ok(textOf(next).includes('仅展示「智能场景」按已保存设置合并后的提示词'))
   assert.ok(textOf(next).includes('固定其他场景时，实际发送的提示词只包含所选场景'), 'preview scope is explicit when another default scene is selected')
   assert.equal(findAll(next, node => node.props?.['data-dsh-po-preview-raw'] !== undefined).length, 0)

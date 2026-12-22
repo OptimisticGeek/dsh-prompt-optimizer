@@ -22,8 +22,15 @@ export const MAX_GROUP_PROMPT_CHARS = 8000
 
 export const SMART_PROMPT_FILENAME = 'smart_default.md'
 export const INPUT_SECTION_HEADING = '## 待优化原文'
+export const HISTORY_VARIABLE = '{{history}}'
+export const INPUT_VARIABLE = '{{input}}'
 /** Always appended by code; the editable smart prompt file must not contain this section or its placeholder. */
-export const INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + '\n\n{{input}}'
+export const INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + '\n\n' + INPUT_VARIABLE
+export const CONVERSATION_CONTEXT_HEADING = '## 最近会话'
+/** Code-owned injection block. Only the history transcript replaces {{history}}. */
+export const HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + '\n\n' + HISTORY_VARIABLE
+/** Full user-message template when history exists; {{input}} stays a separate final section. */
+export const USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + '\n\n' + INPUT_SECTION_TEMPLATE
 
 /** Built-in scene order/codes. All display metadata and prompt text come from each ${id}_default.md file. */
 export const BUILTIN_SCENE_IDS = Object.freeze(['dev'])
@@ -206,7 +213,12 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }))
   }
   // system is the editable rules/scenes only; user is the immutable code-owned input suffix.
-  const templates = Object.freeze({ system: smartRules, user: INPUT_SECTION_TEMPLATE })
+  const templates = Object.freeze({
+    system: smartRules,
+    user: INPUT_SECTION_TEMPLATE,
+    history: HISTORY_VARIABLE,
+    userWithHistory: USER_PROMPT_WITH_HISTORY_TEMPLATE,
+  })
   const defaultSceneBlock = extractSceneBlock(smartRules)
 
   const DEFAULT_SMART_PROMPT = smartRules
@@ -371,9 +383,20 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return sceneProfiles === '' ? rendered.replace(/\n{3,}/gu, '\n\n').trim() : rendered
   }
 
-  /** The input suffix is code-owned and unconditional: saved/built-in rules can never change or remove it. */
-  function buildOptimizationUserPrompt(inputText) {
-    return INPUT_SECTION_HEADING + '\n\n' + String(inputText ?? '')
+  /**
+   * Substitute the code-owned {{history}} and {{input}} variables in a single
+   * pass. History values contain only completed prior rounds; the current draft
+   * is injected solely as {{input}} under 待优化原文 and never added to history.
+   * Literal brace text inside either value is never re-interpolated.
+   */
+  function buildOptimizationUserPrompt(inputText, { conversationContext } = {}) {
+    const rawInput = String(inputText ?? '')
+    const history = typeof conversationContext === 'string' && conversationContext.trim() !== ''
+      ? conversationContext
+      : ''
+    const template = history === '' ? INPUT_SECTION_TEMPLATE : USER_PROMPT_WITH_HISTORY_TEMPLATE
+    const values = { history, input: rawInput }
+    return template.replace(/\{\{(history|input)\}\}/gu, (match, key) => values[key])
   }
 
   return Object.freeze({

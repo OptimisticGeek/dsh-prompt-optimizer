@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
 const readJson = async (relative) => JSON.parse(await readFile(new URL(relative, root), 'utf8'))
@@ -38,12 +38,11 @@ test('intent suite guards routing by discourse function rather than jargon or to
   assert.ok(clear.every(c => c.mustDo.some(line => /保留|最小|保持/.test(line))))
 })
 
-test('semantic case data is retained as a manual reference, not an automatic model gate', async () => {
+test('semantic case data is retained only as a manual reference; the withdrawn workflow runner is not shipped', async () => {
   const pkg = await readJson('package.json')
-  assert.equal(pkg.scripts['eval:test-plan'], 'node scripts/prompt-test-runner.mjs')
-  assert.equal(pkg.scripts['eval:intent'], 'node scripts/prompt-test-runner.mjs')
-  const runner = await readFile(new URL('scripts/prompt-intent-eval.mjs', root), 'utf8')
-  assert.match(runner, /retired/)
-  assert.match(runner, /prompt-test-runner\.mjs/)
-  assert.equal(/DEEPSEEK_API_KEY\s*[:=]\s*['"][^'"]+/.test(runner), false, 'runner must not embed credentials')
+  assert.equal(pkg.scripts['eval:test-plan'], undefined, 'removed explicit-plan eval script is not exposed')
+  assert.equal(pkg.scripts['eval:intent'], undefined, 'removed intent eval script is not exposed')
+  for (const retired of ['scripts/prompt-test-runner.mjs', 'scripts/prompt-intent-eval.mjs', 'scripts/prompt-route-eval.mjs', 'scripts/prompt-eval.mjs', 'scripts/prompt-grade.mjs']) {
+    await assert.rejects(access(new URL(retired, root)), retired + ' must not remain after withdrawing the workflow')
+  }
 })

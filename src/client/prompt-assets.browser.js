@@ -16,7 +16,6 @@ export const promptKit = createPromptKit({
 })
 export const DEFAULT_EXPERT_PROMPT = normalizeExpertPrompt(expertDefault)
 export * from '../shared/expert-prompt.js'
-export * from '../shared/iteration-policy.js'
 
 export const {
   DEFAULT_SMART_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_PROMPT_GROUPS_JSON,

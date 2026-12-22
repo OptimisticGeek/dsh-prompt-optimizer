@@ -4,31 +4,55 @@ import {
   byAction, bySection, findAll, flush, loadClientDefinition, mountSettings, oneByAction, textOf,
 } from './helpers/settings-harness.mjs'
 
+// Saved legacy values from the withdrawn workflow remain parseable and are cleared by a full restore.
+const customIterationProfiles = JSON.stringify([{ id: 'custom-one', name: '自定义档位', casesMax: 2, runsPerCase: 1, maxIterations: 1 }])
+
 const customValue = () => ({
-  optimizeBeforeSend: true,
+  optimizeBeforeSend: false,
   systemPrompt: '自定义通用规则',
   expertPrompt: '自定义专家角色',
-  groupsJson: JSON.stringify([{ id: 'mine', label: '我的场景', description: '', triggers: ['需要'], prompt: '自定义场景要求' }]),
+  groupsJson: JSON.stringify([{ id: 'mine', label: '我的场景', description: '', triggers: ['需要'], prompt: '自定义场景要求', enabled: true }]),
+  historyConfigJson: JSON.stringify({ maxRounds: 4, agentTailChars: 180 }),
+  iterationProfilesJson: customIterationProfiles,
+  iterationProfileId: 'custom-one',
+  autoIterateWithoutAsking: true,
   selectedGroupId: 'mine',
 })
 
 const feedback = tree => findAll(tree, node => node.props?.['data-dsh-po-reset-feedback'] !== undefined)[0]
 
-test('settings exposes one quiet restore-defaults command beside the single save, not a separate reset card or per-editor resets', async () => {
+const EXPECTED_DEFAULT_OPS = [
+  { op: 'set', path: ['optimizeBeforeSend'], value: false },
+  { op: 'set', path: ['selectedGroupId'], value: 'smart' },
+  { op: 'set', path: ['systemPrompt'], value: '' },
+  { op: 'set', path: ['groupsJson'], value: '' },
+  { op: 'set', path: ['historyConfigJson'], value: '' },
+  { op: 'set', path: ['expertPrompt'], value: '' },
+  { op: 'set', path: ['iterationProfilesJson'], value: '' },
+  { op: 'set', path: ['iterationProfileId'], value: '' },
+  { op: 'set', path: ['autoIterateWithoutAsking'], value: false },
+]
+
+test('settings exposes one footer restore-defaults command and no per-feature restore buttons', async () => {
   const definition = await loadClientDefinition()
   const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() })
-  const tree = ui.render()
+  let tree = ui.render()
   const buttons = byAction(tree, 'restore-defaults')
   assert.equal(buttons.length, 1)
   assert.equal(textOf(buttons[0]), '恢复默认设置…')
   assert.equal(buttons[0].props['aria-expanded'], false)
   assert.equal(buttons[0].props.disabled, false)
-  assert.equal(bySection(tree, 'restore-defaults'), undefined)
-  assert.equal(findAll(tree, node => node.type === 'button' && node.props.className?.includes('is-warning')).length, 0, 'the old filled warning button is gone')
-  for (const removed of ['reset-prompt', 'restore-groups', 'save-prompt', 'save-expert-prompt', 'save-group']) {
-    assert.equal(byAction(tree, removed).length, 0, `${removed} is not a separate save/reset path`)
+  for (const removed of ['reset-prompt', 'restore-groups', 'reset-iteration-profiles', 'restore-history', 'save-prompt', 'save-expert-prompt', 'save-group']) {
+    assert.equal(byAction(tree, removed).length, 0, `${removed} is not a separate feature reset/save path`)
   }
-  assert.equal(byAction(tree, 'save-settings').length, 1)
+  for (const toggle of ['toggle-standard', 'toggle-history', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {
+    oneByAction(tree, toggle).props.onClick()
+  }
+  tree = ui.render()
+  assert.equal(byAction(tree, 'restore-defaults').length, 1, 'opening every editor still exposes only the single global reset')
+  assert.equal(textOf(tree).includes('恢复内置档位'), false, 'no per-feature iteration reset button exists')
+  assert.equal(textOf(tree).includes('迭代评测设置'), false, 'the withdrawn iteration editor is not reopened')
+  assert.equal(byAction(tree, 'save-settings').length, 1, 'all sections still share one save')
   ui.dispose()
 })
 
@@ -44,9 +68,11 @@ test('restore defaults first opens an explanatory confirmation; cancel and Escap
   assert.equal(dialog.props.role, 'alertdialog')
   assert.equal(dialog.props['aria-modal'], 'false')
   const copy = textOf(dialog)
-  for (const phrase of ['恢复默认设置？', '通用改写规则', '提示词专家角色', '场景', '自定义场景', '「智能场景」', '尚未保存的修改也会丢失', '无法撤销', '自动优化开关不受影响', '取消', '确认恢复默认']) {
-    assert.ok(copy.includes(phrase), 'dialog explains: ' + phrase)
-  }
+  for (const phrase of [
+    '恢复插件的全部默认设置？', '全局配置', '关闭「发送前自动优化」', '默认场景', '「智能场景」', '改写规则', '历史消息参数', '优化场景',
+    '角色与工作规则', '尚未保存的修改也会丢失', '无法撤销', '取消', '确认恢复全部默认',
+  ]) assert.ok(copy.includes(phrase), 'dialog explains: ' + phrase)
+  for (const retired of ['迭代评测设置', '档位', '免打扰']) assert.equal(copy.includes(retired), false, 'dialog no longer offers withdrawn workflow settings: ' + retired)
   assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], true)
   assert.equal(byAction(tree, 'confirm-restore-defaults')[0].props.disabled, false)
 
@@ -65,12 +91,14 @@ test('restore defaults first opens an explanatory confirmation; cancel and Escap
   ui.dispose()
 })
 
-test('confirming restores both prompts, the built-in scene catalogue and smart selection together while keeping auto-optimize and discarding drafts', async () => {
+test('confirming atomically restores active fields plus retired workflow fields to defaults and discards unsaved drafts', async () => {
   const definition = await loadClientDefinition()
-  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() })
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 7, value: customValue() })
   let tree = ui.render()
-  // Leave unsaved staged edits in two controls to prove the confirmed reset drops them.
+  // Stage an unsaved edit (turn auto on) under an accepted config where auto is off.
   oneByAction(tree, 'settings-auto').props.onClick()
+  tree = ui.render()
+  assert.equal(oneByAction(tree, 'settings-auto').props['aria-checked'], true)
   oneByAction(tree, 'toggle-standard').props.onClick()
   tree = ui.render()
   byAction(tree, 'restore-defaults')[0].props.onClick()
@@ -79,38 +107,38 @@ test('confirming restores both prompts, the built-in scene catalogue and smart s
   await flush()
   tree = ui.render()
 
-  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', ''], ['iterationProfilesJson', ''], ['iterationProfileId', ''], ['autoIterateWithoutAsking', false]], 'one confirmed command clears prompt/scene overrides and restores iteration defaults with DND off')
-  assert.deepEqual(ui.groupCalls, ['smart'])
-  assert.equal(ui.snapshot.value.systemPrompt, '')
-  assert.equal(ui.snapshot.value.expertPrompt, '')
-  assert.equal(ui.snapshot.value.groupsJson, '')
-  assert.equal(ui.snapshot.value.selectedGroupId, 'smart')
-  assert.equal(ui.snapshot.value.optimizeBeforeSend, true, 'restore defaults never changes the auto-optimize switch')
-  assert.equal(oneByAction(tree, 'settings-auto').props['aria-checked'], true, 'the unsaved staged switch was discarded with the reset')
-  assert.equal(bySection(tree, 'standard').props.className.includes('is-open'), false)
-  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.deepEqual(ui.mutateCalls, [{ ops: EXPECTED_DEFAULT_OPS, revision: 7 }], 'one atomic mutation resets active fields and clears dormant legacy workflow values at the current revision')
+  assert.deepEqual(ui.setCalls, [], 'reset does not use scattered per-field set calls')
+  assert.deepEqual(ui.groupCalls, [], 'selectedGroupId is reset in the same atomic mutation')
+  assert.equal(ui.snapshot.revision, 8, 'revision advances exactly once for the atomic reset')
+  assert.deepEqual(ui.snapshot.value, {
+    optimizeBeforeSend: false,
+    systemPrompt: '',
+    expertPrompt: '',
+    groupsJson: '',
+    historyConfigJson: '',
+    iterationProfilesJson: '',
+    iterationProfileId: '',
+    autoIterateWithoutAsking: false,
+    selectedGroupId: 'smart',
+  })
+  assert.equal(byAction(tree, 'confirm-restore-defaults').length, 0)
   assert.equal(oneByAction(tree, 'restore-defaults').props['aria-expanded'], false)
+  assert.equal(bySection(tree, 'standard').props.className.includes('is-open'), false, 'open editor resets with the restored draft')
   const status = feedback(tree)
   assert.equal(status.props['data-dsh-po-reset-feedback'], 'success')
-  assert.match(textOf(status), /已恢复默认设置.*自动优化开关保持不变/)
+  const restoredCopy = textOf(status)
+  assert.match(restoredCopy, /已恢复默认设置.*全部全局配置已还原为默认值.*关闭自动优化.*默认使用智能场景.*改写规则.*历史消息.*角色与工作规则.*优化场景/)
+  assert.equal(/迭代评测设置|免打扰|档位/.test(restoredCopy), false, 'restore feedback no longer advertises withdrawn workflow settings')
   assert.equal(byAction(tree, 'save-settings')[0].props.disabled, true)
   assert.equal(oneByAction(tree, 'restore-defaults').props.disabled, false)
   ui.dispose()
 })
 
-test('partial or rejected restore stays open, names what failed and never claims success', async () => {
+test('a rejected atomic restore keeps dialog open, makes no partial changes and never claims success', async () => {
   const definition = await loadClientDefinition()
-  const ui = mountSettings(definition, {
-    status: 'ready', writable: true, revision: 1, value: customValue(),
-  }, {
-    behavior: {
-      setImpl: async (field, value, snapshot) => {
-        if (field === 'systemPrompt') return false
-        snapshot.value[field] = value
-        snapshot.revision += 1
-        return true
-      },
-    },
+  const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() }, {
+    behavior: { mutateImpl: async () => false },
   })
   let tree = ui.render()
   byAction(tree, 'restore-defaults')[0].props.onClick()
@@ -118,22 +146,23 @@ test('partial or rejected restore stays open, names what failed and never claims
   byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
   await flush()
   tree = ui.render()
-  assert.deepEqual(ui.setCalls, [['systemPrompt', ''], ['groupsJson', ''], ['expertPrompt', ''], ['iterationProfilesJson', ''], ['iterationProfileId', ''], ['autoIterateWithoutAsking', false]], 'all parts are attempted as one operation')
-  assert.equal(ui.groupCalls.includes('smart'), true)
+  assert.equal(ui.mutateCalls.length, 1)
+  assert.deepEqual(ui.mutateCalls[0].ops, EXPECTED_DEFAULT_OPS)
+  assert.deepEqual(ui.setCalls, [])
+  assert.deepEqual(ui.snapshot.value, customValue(), 'rejected atomic write changes nothing')
   assert.ok(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0], 'confirmation stays open for retry')
   const status = feedback(tree)
   assert.equal(status.props['data-dsh-po-reset-feedback'], 'error')
-  assert.match(textOf(status), /未能恢复/)
-  assert.ok(textOf(status).includes('通用改写规则'))
+  assert.match(textOf(status), /恢复默认设置失败.*全局配置未确认恢复/)
   assert.equal(textOf(tree).includes('已恢复默认设置'), false)
   assert.equal(byAction(tree, 'confirm-restore-defaults')[0].props.disabled, false)
   ui.dispose()
 })
 
-test('restored content with a failed selection change is reported instead of being shown as fully reset', async () => {
+test('a thrown atomic restore reports the failure without claiming defaults were restored', async () => {
   const definition = await loadClientDefinition()
   const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 1, value: customValue() }, {
-    controller: { async setGroup() { throw new Error('denied') } },
+    behavior: { mutateImpl: async () => { throw new Error('connection lost') } },
   })
   let tree = ui.render()
   byAction(tree, 'restore-defaults')[0].props.onClick()
@@ -141,13 +170,12 @@ test('restored content with a failed selection change is reported instead of bei
   byAction(tree, 'confirm-restore-defaults')[0].props.onClick()
   await flush()
   tree = ui.render()
-  assert.equal(ui.snapshot.value.systemPrompt, '')
-  assert.equal(ui.snapshot.value.groupsJson, '')
-  assert.equal(ui.snapshot.value.expertPrompt, '')
-  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults').length, 0)
+  assert.deepEqual(ui.snapshot.value, customValue())
   const status = feedback(tree)
   assert.equal(status.props['data-dsh-po-reset-feedback'], 'error')
-  assert.match(textOf(status), /默认场景未能切回「智能场景」/)
+  assert.match(textOf(status), /恢复默认设置失败.*全局配置未确认恢复.*connection lost/)
+  assert.ok(findAll(tree, node => node.props?.['data-dsh-po-confirm'] === 'restore-defaults')[0])
+  assert.equal(textOf(tree).includes('已恢复默认设置'), false)
   ui.dispose()
 })
 

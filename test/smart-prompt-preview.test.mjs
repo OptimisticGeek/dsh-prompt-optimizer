@@ -8,13 +8,13 @@ import { buildSmartPromptPreview, parseReadablePrompt } from '../src/client/smar
 test('smart preview equals the Host builder output plus the code-forced input suffix and renders every enabled scene block', () => {
   const groups = getBuiltinPromptGroups()
   const preview = buildSmartPromptPreview({ systemPrompt: '', groupsJson: '' })
-  const expected = buildOptimizationSystemPrompt({ smartPrompt: '', groups, groupId: undefined }) + '\n\n' + buildOptimizationUserPrompt('{{input}}')
+  const expected = buildOptimizationSystemPrompt({ smartPrompt: '', groups, groupId: undefined }) + '\n\n' + buildOptimizationUserPrompt('{{input}}', { conversationContext: '{{history}}' })
   assert.equal(preview.text, expected)
   assert.equal(preview.base, DEFAULT_SMART_PROMPT.replace('{{scenes}}', '').length)
   assert.equal(preview.total, preview.text.length)
   assert.equal(preview.scenes, preview.total - preview.base)
   assert.equal(preview.sceneCount, groups.filter(group => group.enabled !== false).length)
-  assert.equal(preview.text.endsWith('\n\n## 待优化原文\n\n{{input}}'), true, 'preview exposes the code-forced input suffix')
+  assert.equal(preview.text.endsWith('\n\n## 最近会话\n\n{{history}}\n\n## 待优化原文\n\n{{input}}'), true, 'preview exposes the separate code-forced {{history}} and {{input}} variables')
   assert.equal(preview.text.includes('{{scenes}}'), false, 'scene placeholder is resolved in the preview')
   for (const group of groups) {
     const [heading, ...rest] = group.prompt.split('\n')
@@ -32,7 +32,7 @@ test('smart preview accepts a completely different saved strategy and scene text
   const groupsJson = JSON.stringify(groups)
   const strategy = '自定义基础规则：只写一段，不使用标题或列表。\n\n{{scenes}}'
   const preview = buildSmartPromptPreview({ systemPrompt: strategy, groupsJson })
-  const expected = buildOptimizationSystemPrompt({ smartPrompt: strategy, groups: parsePromptGroups(groupsJson), groupId: undefined }) + '\n\n## 待优化原文\n\n{{input}}'
+  const expected = buildOptimizationSystemPrompt({ smartPrompt: strategy, groups: parsePromptGroups(groupsJson), groupId: undefined }) + '\n\n## 最近会话\n\n{{history}}\n\n## 待优化原文\n\n{{input}}'
   assert.equal(preview.text, expected)
   assert.equal(preview.sceneCount, 1)
   assert.equal(preview.base, strategy.replace('{{scenes}}', '').length)
@@ -49,7 +49,7 @@ test('readable prompt view keeps the rendered wording and exposes the code-owned
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
   assert.ok(topHeadings.length >= 2)
-  assert.deepEqual(topHeadings.slice(-2), ['场景', '待优化原文'], 'code-owned scene injection and input suffix stay visible as headings')
+  assert.deepEqual(topHeadings.slice(-3), ['场景', '最近会话', '待优化原文'], 'code-owned scene, history and input blocks stay visible as headings')
   for (const group of groups) {
     assert.ok(blocks.some(block => block.type === 'heading' && block.level === 3 && block.text === group.label), 'scene name is rendered under 场景: ' + group.label)
     for (const trigger of group.triggers) assert.ok(JSON.stringify(blocks).includes(trigger), 'readable view keeps parsed trigger wording: ' + trigger)

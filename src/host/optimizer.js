@@ -238,7 +238,7 @@ export function compressBlankLines(value) {
  * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
  * The only output check rejects a model meta-complaint that it received no input.
  */
-export async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens, reasoningEffort }) {
+export async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort }) {
   // Resolve model metadata once for both the effort and the output allowance.
   const info = reasoningEffort === undefined || maxTokens === undefined
     ? await resolveOptimizationModelInfo({ llm, route, signal })
@@ -247,7 +247,7 @@ export async function runOptimization({ llm, route, systemPrompt, smartPrompt, t
   const tokenBudget = maxTokens === undefined ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens
   const raw = await streamModelText({
     llm, route, systemPrompt, signal, maxTokens: tokenBudget, reasoningEffort: effort,
-    messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }],
+    messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt, conversationContext }) }] }],
   })
   const optimizedText = compressBlankLines(String(raw ?? '').trim())
   if (optimizedText === '') throw publicError('EMPTY_OPTIMIZED')

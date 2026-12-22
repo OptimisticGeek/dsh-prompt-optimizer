@@ -16,10 +16,9 @@ test('the main bundle patch registers the inline optimizer and the optional prom
   for (const expected of [
     '        id: prompt-expert',
     '        name: 提示词专家',
-    '        description: 通过专业引导与分批提问创作、评测和迭代提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；提示词任务有三节点人工确认，开发任务直接实施与验证。',
+    '        description: 通过专业引导与一次只问一个问题的确认方式创作、优化和评审提示词，也能直接处理代码文件、修改现有代码并编写运行脚本；开发任务直接实施与验证。',
     '        order: 40',
     "          - id: persona\n            name: 'dsh-prompt-optimizer/presets/prompt-expert/persona'",
-    "          - id: prompt-expert-workflow\n            name: 'dsh-prompt-optimizer/presets/prompt-expert/workflow'",
     "          - id: tool-fs\n            name: '@deepseek-ai/dsh-tool-fs'",
     "          - id: tool-fs-search\n            name: '@deepseek-ai/dsh-tool-fs-search'",
     "          - id: tool-pwsh\n            name: '@deepseek-ai/dsh-tool-pwsh'",
@@ -30,6 +29,7 @@ test('the main bundle patch registers the inline optimizer and the optional prom
     assert.ok(patch.includes(expected), expected)
   }
   assert.equal(patch.includes("name: '@deepseek-ai/dsh-persona'"), false, 'persona no longer uses the static inline prefix')
+  assert.equal(/prompt-expert-workflow|presets\/prompt-expert\/workflow|prompt_expert_workflow/.test(patch), false, 'the withdrawn workflow tool is not injected into the preset')
 })
 
 test('the package ships the integrated preset docs and no standalone preset manifest remains', async () => {
@@ -40,15 +40,15 @@ test('the package ships the integrated preset docs and no standalone preset mani
   assert.ok(pkg.files.includes('presets'), 'package files include the integrated preset documentation')
   assert.equal(pkg.exports['./presets/prompt-expert'], './presets/prompt-expert/index.js')
   assert.equal(pkg.exports['./presets/prompt-expert/persona'], './presets/prompt-expert/persona.js')
-  assert.equal(pkg.exports['./presets/prompt-expert/workflow'], './presets/prompt-expert/workflow.js')
+  assert.equal(pkg.exports['./presets/prompt-expert/workflow'], undefined, 'the withdrawn workflow is not exported')
   assert.equal(pkg.exports['./presets/prompt-expert/locale/*.json'], './presets/prompt-expert/locale/*.json')
   assert.equal(pkg.exports['./presets/prompt-expert/icon'], './presets/prompt-expert/icon.svg')
   const readme = await read('presets/prompt-expert/README.md')
   assert.ok(readme.includes('主插件 **dsh-prompt-optimizer** 自带的可选 DSH 会话模式'))
   assert.ok(readme.includes('../../cordis.patch.yml'))
   assert.equal(readme.includes('](./package.json)') || readme.includes('](./cordis.patch.yml)'), false, 'docs no longer point at vanished standalone-bundle files')
-  for (const removed of ['prompt-expert-preset/package.json', 'prompt-expert-preset/cordis.patch.yml', 'prompt-expert-preset/locale/zh.json', 'prompt-expert-preset/icon.svg']) {
-    await assert.rejects(access(new URL(removed, root)), removed + ' must be migrated or removed')
+  for (const removed of ['prompt-expert-preset/package.json', 'prompt-expert-preset/cordis.patch.yml', 'prompt-expert-preset/locale/zh.json', 'prompt-expert-preset/icon.svg', 'presets/prompt-expert/workflow.js', 'src/shared/prompt-expert-workflow.js', 'src/shared/iteration-policy.js', 'src/shared/test-plan.js']) {
+    await assert.rejects(access(new URL(removed, root)), removed + ' must be removed with the withdrawn workflow')
   }
 })
 
@@ -78,11 +78,13 @@ test('the integrated subpath plugin provides localized display name, brief intro
   const zh = JSON.parse(await read('presets/prompt-expert/locale/zh.json'))
   const en = JSON.parse(await read('presets/prompt-expert/locale/en.json'))
   assert.equal(zh.meta.title, '提示词专家')
-  assert.ok(zh.meta.description.includes('专业引导与分批提问') && zh.meta.description.includes('三节点人工确认'))
+  assert.ok(zh.meta.description.includes('一次只问一个问题') && zh.meta.description.includes('专业引导'))
+  assert.equal(/三节点|人工确认|工作流|免打扰/.test(zh.meta.description), false, 'retired workflow promises are not advertised')
   assert.ok(zh.meta.description.includes('代码文件') && zh.meta.description.includes('编写运行脚本'))
   assert.equal(en.meta.title, 'Prompt Expert')
   assert.ok(en.meta.description.length > 40 && en.meta.description.length < 260)
-  assert.ok(en.meta.description.includes('code files') && en.meta.description.includes('scripts'))
+  assert.ok(en.meta.description.includes('one focused question at a time') && en.meta.description.includes('code files') && en.meta.description.includes('scripts'))
+  assert.equal(/batched questions|confirmation gates|workflow/.test(en.meta.description), false)
   const icon = await read('presets/prompt-expert/icon.svg')
   assert.match(icon, /<svg[^>]*width="36"[^>]*height="36"[^>]*viewBox="0 0 36 36"/)
   assert.equal(/<script\b|<style\b|<image\b|<foreignObject\b|<text\b/i.test(icon), false)
