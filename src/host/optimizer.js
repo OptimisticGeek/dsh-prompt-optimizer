@@ -1,4 +1,4 @@
-import { MAX_OUTPUT_TOKENS, buildOptimizationUserPrompt } from './prompt-files.js'
+import { MAX_OUTPUT_TOKENS, OPTIMIZER_TIMEOUT_MS, buildOptimizationUserPrompt } from './prompt-files.js'
 
 /** Error whose code and message are safe to return to the browser. */
 export class OptimizerError extends Error {
@@ -90,18 +90,54 @@ const EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为�
 
 export const OPTIMIZATION_REASONING_EFFORT = 'low'
 
+/** Hard ceiling for one rewrite's output allowance, independent of the input. */
+export const OPTIMIZER_OUTPUT_TOKEN_CEILING = 16384
+/** Output tokens reserved per input character: a long draft may legitimately expand while being clarified. */
+export const OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR = 2
+/** Extra wall-clock allowance per output token above the baseline, sized for roughly 60 tokens/s. */
+export const OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN = 16
+
+/** Output allowance derived from draft length alone, before applying any model-specific limit. */
+export function desiredOutputTokens(text) {
+  const chars = typeof text === 'string' ? text.length : 0
+  const scaled = Math.ceil(chars * OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR)
+  return Math.min(OPTIMIZER_OUTPUT_TOKEN_CEILING, Math.max(MAX_OUTPUT_TOKENS, scaled))
+}
+
 /**
- * Select an adapter-supported effort through the public model-info API.
- * Prompt optimization explicitly uses low reasoning when available to keep the
- * single rewrite call fast. Models without reasoning metadata omit the option entirely.
+ * Per-call output allowance. Long drafts need more room than short ones, so the
+ * baseline grows with input length. The adapter-configured per-request cap
+ * (defaultMaxTokens from resolveModelInfo) is always respected. Without model
+ * metadata the baseline is kept rather than guessing a limit above the adapter default.
  */
-export async function selectReasoningEffort({ llm, route, signal } = {}) {
+export function outputTokenBudgetFor(text, modelDefaultMaxTokens) {
+  const desired = desiredOutputTokens(text)
+  if (Number.isSafeInteger(modelDefaultMaxTokens) && modelDefaultMaxTokens > 0) return Math.min(desired, modelDefaultMaxTokens)
+  return Math.min(desired, MAX_OUTPUT_TOKENS)
+}
+
+/** Total wall-clock budget for one request; larger output allowances need proportionally more generation time. */
+export function optimizationTimeoutMsFor(text) {
+  const extraTokens = Math.max(0, desiredOutputTokens(text) - MAX_OUTPUT_TOKENS)
+  return OPTIMIZER_TIMEOUT_MS + extraTokens * OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN
+}
+
+/** Resolve model metadata once; metadata failure degrades to the conservative defaults, cancellation is TIMEOUT. */
+async function resolveOptimizationModelInfo({ llm, route, signal } = {}) {
   if (!llm || typeof llm.resolveModelInfo !== 'function' || !route || typeof route.provider !== 'string' || typeof route.model !== 'string') return undefined
   let info
-  try { info = await llm.resolveModelInfo(route.provider, route.model, signal) } catch (error) {
+  try {
+    info = await llm.resolveModelInfo(route.provider, route.model, signal)
+  } catch (error) {
     if (signal?.aborted) throw publicError('TIMEOUT', error)
     return undefined
   }
+  if (signal?.aborted) throw publicError('TIMEOUT')
+  return info
+}
+
+/** Pick a reasoning effort from already-resolved model metadata. */
+export function pickReasoningEffort(info) {
   const reasoning = info?.reasoning
   const efforts = Array.isArray(reasoning?.efforts)
     ? reasoning.efforts.map(effort => effort?.id).filter(id => typeof id === 'string' && id !== '')
@@ -112,6 +148,15 @@ export async function selectReasoningEffort({ llm, route, signal } = {}) {
   }
   const nonOff = efforts.filter(effort => effort !== 'off')
   return nonOff.length > 0 ? nonOff[nonOff.length - 1] : efforts[efforts.length - 1]
+}
+
+/**
+ * Select an adapter-supported effort through the public model-info API.
+ * Prompt optimization explicitly uses low reasoning when available to keep the
+ * single rewrite call fast. Models without reasoning metadata omit the option entirely.
+ */
+export async function selectReasoningEffort({ llm, route, signal } = {}) {
+  return pickReasoningEffort(await resolveOptimizationModelInfo({ llm, route, signal }))
 }
 
 /** Streaming collector for one call. It reads only visible text. */
@@ -193,10 +238,15 @@ export function compressBlankLines(value) {
  * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
  * The only output check rejects a model meta-complaint that it received no input.
  */
-export async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort }) {
-  const effort = reasoningEffort === undefined ? await selectReasoningEffort({ llm, route, signal }) : reasoningEffort
+export async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens, reasoningEffort }) {
+  // Resolve model metadata once for both the effort and the output allowance.
+  const info = reasoningEffort === undefined || maxTokens === undefined
+    ? await resolveOptimizationModelInfo({ llm, route, signal })
+    : undefined
+  const effort = reasoningEffort === undefined ? pickReasoningEffort(info) : reasoningEffort
+  const tokenBudget = maxTokens === undefined ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens
   const raw = await streamModelText({
-    llm, route, systemPrompt, signal, maxTokens, reasoningEffort: effort,
+    llm, route, systemPrompt, signal, maxTokens: tokenBudget, reasoningEffort: effort,
     messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }],
   })
   const optimizedText = compressBlankLines(String(raw ?? '').trim())

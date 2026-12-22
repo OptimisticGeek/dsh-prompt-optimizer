@@ -182,6 +182,26 @@ test('cancel aborts loading and keeps the draft; late settlement is ignored', as
   assert.equal(c.getSessionState('s1').status, 'idle')
 })
 
+test('a transport AbortError raised outside cancel releases loading so the draft can be optimized again', async (t) => {
+  const c = makeHarness(t)
+  const shell = c.shellForTest('s1')
+  shell.setDraft('保持原文')
+  const pending = c.optimize('s1', { mode: 'manual', text: '保持原文' })
+  const transportAbort = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+  c.src.api.calls[0].fail(transportAbort)
+  await pending
+  assert.equal(c.src.api.calls[0].aborted, false, 'the controller itself did not cancel the request')
+  assert.equal(c.getSessionState('s1').status, 'idle', 'loading must not stick after an external abort')
+  assert.equal(shell.state.getSnapshot().draft, '保持原文')
+  const again = c.optimize('s1', { mode: 'manual', text: '保持原文' })
+  assert.equal(c.getSessionState('s1').status, 'loading', 'a fresh attempt is accepted instead of being ignored as still in flight')
+  assert.equal(c.src.api.calls.length, 2)
+  c.src.api.calls[1].succeed('重新优化后的结果')
+  await again
+  assert.equal(c.getSessionState('s1').status, 'success')
+  assert.equal(shell.state.getSnapshot().draft, '重新优化后的结果')
+})
+
 test('automatic mode optimizes on send, refills, and submits the optimized draft automatically once', async (t) => {
   const c = makeHarness(t, { auto: true })
   const shell = c.shellForTest('s1')

@@ -687,7 +687,11 @@ var PromptOptimizerController = class {
     } catch (error) {
       if (this.ops.get(sessionId) !== op) return;
       this.ops.delete(sessionId);
-      if (op.abort.signal.aborted || error?.name === "AbortError") return;
+      if (op.abort.signal.aborted || error?.name === "AbortError") {
+        this.autoResume.delete(sessionId);
+        this.setState(sessionId, IDLE_STATE);
+        return;
+      }
       this.setState(sessionId, { status: "error", mode, original, message: asMessage(error) });
       return;
     }

@@ -4,12 +4,16 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Config, apply, currentExpertPrompt, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest } from '../index.js'
-import { OPTIMIZATION_REASONING_EFFORT, publicError, publicMessageForCode, runOptimization, selectReasoningEffort } from '../src/host/optimizer.js'
+import {
+  OPTIMIZATION_REASONING_EFFORT, OPTIMIZER_OUTPUT_TOKEN_CEILING, OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR,
+  OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN, desiredOutputTokens, optimizationTimeoutMsFor, outputTokenBudgetFor,
+  publicError, publicMessageForCode, runOptimization, selectReasoningEffort,
+} from '../src/host/optimizer.js'
 import { LOG_DIRECTORY_ENV, logFilePathFor, resolveLogDirectory } from '../src/host/optimization-log.js'
 
 process.env[LOG_DIRECTORY_ENV] = mkdtempSync(path.join(tmpdir(), 'dsh-po-logs-'))
 import {
-  DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
+  DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS_JSON, DEFAULT_SMART_PROMPT, MAX_OUTPUT_TOKENS, OPTIMIZER_TIMEOUT_MS, SMART_GROUP_ID, buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
   getBuiltinPromptGroups, parsePromptGroups, serializePromptGroups,
 } from '../src/host/prompt-files.js'
 import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS } from '../src/shared/expert-prompt.js'
@@ -171,6 +175,121 @@ test('optimization selects low reasoning when supported and omits it for models 
   assert.equal(await selectReasoningEffort({ llm: { stream() {} }, route }), undefined)
   const failing = { async resolveModelInfo() { throw new Error('no metadata') }, stream() {} }
   assert.equal(await selectReasoningEffort({ llm: failing, route }), undefined)
+})
+
+test('the output allowance grows with draft length, stays capped, and respects the adapter-configured model limit', () => {
+  assert.equal(OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR, 2)
+  assert.equal(OPTIMIZER_OUTPUT_TOKEN_CEILING, 16384)
+  assert.equal(desiredOutputTokens(''), MAX_OUTPUT_TOKENS)
+  assert.equal(desiredOutputTokens('x'.repeat(1024)), MAX_OUTPUT_TOKENS, 'short drafts keep the original baseline')
+  assert.equal(desiredOutputTokens('x'.repeat(2048)), MAX_OUTPUT_TOKENS, 'the baseline is the floor up to its own size')
+  assert.equal(desiredOutputTokens('x'.repeat(3507)), 7014, 'a draft that previously truncated at 4096 now gets room to expand')
+  assert.equal(desiredOutputTokens('x'.repeat(5260)), 10520)
+  assert.equal(desiredOutputTokens('x'.repeat(20000)), 16384, 'very long drafts stop at the hard ceiling')
+  assert.equal(outputTokenBudgetFor('x'.repeat(5000), undefined), MAX_OUTPUT_TOKENS, 'unknown model metadata keeps the conservative baseline')
+  assert.equal(outputTokenBudgetFor('x'.repeat(5000), 16384), 10000)
+  assert.equal(outputTokenBudgetFor('x'.repeat(5000), 6000), 6000, 'the adapter-configured per-request cap wins over the scaled want')
+  assert.equal(outputTokenBudgetFor('x'.repeat(5000), 2048), 2048, 'a smaller model cap is never exceeded')
+  assert.equal(outputTokenBudgetFor('x'.repeat(5000), 0), MAX_OUTPUT_TOKENS, 'invalid metadata is ignored')
+})
+
+test('request timeouts start at the baseline and grow only with the extra output allowance', () => {
+  assert.equal(optimizationTimeoutMsFor('短输入'), OPTIMIZER_TIMEOUT_MS)
+  assert.equal(OPTIMIZER_TIMEOUT_MS, 60000)
+  assert.equal(optimizationTimeoutMsFor('x'.repeat(3507)), 60000 + (7014 - 4096) * OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN)
+  assert.equal(optimizationTimeoutMsFor('x'.repeat(5260)), 60000 + (10520 - 4096) * OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN)
+  assert.equal(optimizationTimeoutMsFor('x'.repeat(20000)), 60000 + (16384 - 4096) * OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN)
+})
+
+test('runOptimization resolves model metadata once and applies the scaled budget together with the chosen reasoning effort', async () => {
+  const seen = []
+  let metadataCalls = 0
+  const llm = {
+    async resolveModelInfo(provider, model) {
+      metadataCalls += 1
+      return {
+        provider, id: model, name: model, defaultMaxTokens: 16384,
+        reasoning: { defaultEffort: 'high', efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+      }
+    },
+    stream(options) { seen.push(options); return chunkStream(textTurn('优化后的长文本')) },
+  }
+  const route = { provider: 'p', model: 'm' }
+  const result = await runOptimization({ llm, route, systemPrompt: '规则', text: '长'.repeat(3507) })
+  assert.equal(result.optimizedText, '优化后的长文本')
+  assert.equal(metadataCalls, 1, 'one model-info lookup feeds both effort and token budget')
+  assert.equal(seen.length, 1, 'still exactly one streaming model call')
+  assert.equal(seen[0].maxTokens, 7014)
+  assert.equal(seen[0].reasoningEffort, 'low')
+  await runOptimization({ llm, route, systemPrompt: '规则', text: '原文' })
+  assert.equal(seen[1].maxTokens, MAX_OUTPUT_TOKENS, 'short drafts keep the baseline')
+  assert.equal(seen[1].reasoningEffort, 'low')
+  assert.equal(metadataCalls, 2, 'the lookup still happens once per optimization')
+})
+
+test('runOptimization respects a lower model output cap, falls back safely without metadata, and keeps explicit budgets', async () => {
+  const seen = []
+  const capped = {
+    async resolveModelInfo(provider, model) { return { provider, id: model, name: model, defaultMaxTokens: 6000 } },
+    stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) },
+  }
+  const route = { provider: 'p', model: 'm' }
+  await runOptimization({ llm: capped, route, systemPrompt: '规则', text: 'x'.repeat(5000) })
+  assert.equal(seen[0].maxTokens, 6000)
+  assert.equal('reasoningEffort' in seen[0], false, 'a model without reasoning metadata receives no effort option')
+
+  const failing = {
+    async resolveModelInfo() { throw new Error('metadata unavailable') },
+    stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) },
+  }
+  await assert.doesNotReject(() => runOptimization({ llm: failing, route, systemPrompt: '规则', text: 'x'.repeat(5000) }))
+  assert.equal(seen[1].maxTokens, MAX_OUTPUT_TOKENS, 'metadata failure degrades to the baseline instead of failing the rewrite')
+  assert.equal('reasoningEffort' in seen[1], false)
+
+  await runOptimization({ llm: capped, route, systemPrompt: '规则', text: 'x'.repeat(5000), maxTokens: 7000, reasoningEffort: 'high' })
+  assert.equal(seen[2].maxTokens, 7000, 'an explicit budget still wins for callers that need it')
+  assert.equal(seen[2].reasoningEffort, 'high')
+})
+
+test('handleOptimizeRequest gives a long draft a larger model budget and a proportionally longer timeout', async () => {
+  const seen = []
+  let metadataCalls = 0
+  const llm = {
+    async resolveModelInfo(provider, model) {
+      metadataCalls += 1
+      return {
+        provider, id: model, name: model, defaultMaxTokens: 16384,
+        reasoning: { defaultEffort: 'low', efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+      }
+    },
+    stream(options) { seen.push(options); return chunkStream(textTurn('优化后的长需求')) },
+  }
+  const ctx = {
+    llm, logger: { warn() {} },
+    get(name) {
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) }
+      return undefined
+    },
+  }
+  const draft = '请完成以下长需求：' + '内容'.repeat(2500)
+  assert.ok(draft.length > 4096)
+  const delays = []
+  const originalSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (callback, delay, ...args) => { delays.push(delay); return originalSetTimeout(callback, delay, ...args) }
+  try {
+    const response = await handleOptimizeRequest(ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: draft }))
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).optimizedText, '优化后的长需求')
+  } finally {
+    globalThis.setTimeout = originalSetTimeout
+  }
+  assert.equal(seen.length, 1)
+  assert.equal(metadataCalls, 1)
+  assert.equal(seen[0].maxTokens, desiredOutputTokens(draft))
+  assert.ok(seen[0].maxTokens > MAX_OUTPUT_TOKENS)
+  assert.equal(seen[0].reasoningEffort, 'low')
+  assert.ok(delays.includes(optimizationTimeoutMsFor(draft)), 'the request timer uses the scaled timeout')
+  assert.ok(delays.includes(optimizationTimeoutMsFor(draft)) && optimizationTimeoutMsFor(draft) > OPTIMIZER_TIMEOUT_MS)
 })
 
 test('handleOptimizeRequest with the saved smart scene sends one request with all scenes and the smart instruction', async () => {

@@ -1335,7 +1335,24 @@ function readConfigValue(ref, fallback) {
 }
 var EMPTY_INPUT_META_REPLY = /^(?:待优化(?:正文|原文)(?:内容)?(?:为空|缺失|未提供)|(?:未|没有)(?:看到|收到|提供|检测到|识别到).{0,12}待优化(?:正文|原文)|请(?:先)?(?:粘贴|提供|输入|补充|发送).{0,12}(?:待优化(?:正文|原文)|需要改写的原文))/u;
 var OPTIMIZATION_REASONING_EFFORT = "low";
-async function selectReasoningEffort({ llm, route, signal } = {}) {
+var OPTIMIZER_OUTPUT_TOKEN_CEILING = 16384;
+var OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR = 2;
+var OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN = 16;
+function desiredOutputTokens(text) {
+  const chars = typeof text === "string" ? text.length : 0;
+  const scaled = Math.ceil(chars * OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR);
+  return Math.min(OPTIMIZER_OUTPUT_TOKEN_CEILING, Math.max(MAX_OUTPUT_TOKENS, scaled));
+}
+function outputTokenBudgetFor(text, modelDefaultMaxTokens) {
+  const desired = desiredOutputTokens(text);
+  if (Number.isSafeInteger(modelDefaultMaxTokens) && modelDefaultMaxTokens > 0) return Math.min(desired, modelDefaultMaxTokens);
+  return Math.min(desired, MAX_OUTPUT_TOKENS);
+}
+function optimizationTimeoutMsFor(text) {
+  const extraTokens = Math.max(0, desiredOutputTokens(text) - MAX_OUTPUT_TOKENS);
+  return OPTIMIZER_TIMEOUT_MS + extraTokens * OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN;
+}
+async function resolveOptimizationModelInfo({ llm, route, signal } = {}) {
   if (!llm || typeof llm.resolveModelInfo !== "function" || !route || typeof route.provider !== "string" || typeof route.model !== "string") return void 0;
   let info;
   try {
@@ -1344,6 +1361,10 @@ async function selectReasoningEffort({ llm, route, signal } = {}) {
     if (signal?.aborted) throw publicError("TIMEOUT", error);
     return void 0;
   }
+  if (signal?.aborted) throw publicError("TIMEOUT");
+  return info;
+}
+function pickReasoningEffort(info) {
   const reasoning = info?.reasoning;
   const efforts = Array.isArray(reasoning?.efforts) ? reasoning.efforts.map((effort) => effort?.id).filter((id) => typeof id === "string" && id !== "") : [];
   if (efforts.length === 0) return void 0;
@@ -1416,14 +1437,16 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
 function compressBlankLines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim() !== "").join("\n");
 }
-async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens = MAX_OUTPUT_TOKENS, reasoningEffort }) {
-  const effort = reasoningEffort === void 0 ? await selectReasoningEffort({ llm, route, signal }) : reasoningEffort;
+async function runOptimization({ llm, route, systemPrompt, smartPrompt, text, signal, maxTokens, reasoningEffort }) {
+  const info = reasoningEffort === void 0 || maxTokens === void 0 ? await resolveOptimizationModelInfo({ llm, route, signal }) : void 0;
+  const effort = reasoningEffort === void 0 ? pickReasoningEffort(info) : reasoningEffort;
+  const tokenBudget = maxTokens === void 0 ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens;
   const raw = await streamModelText({
     llm,
     route,
     systemPrompt,
     signal,
-    maxTokens,
+    maxTokens: tokenBudget,
     reasoningEffort: effort,
     messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt }) }] }]
   });
@@ -1721,7 +1744,7 @@ async function handleOptimizeRequest(ctx, config, request) {
   if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), OPTIMIZER_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text));
   timeout.unref?.();
   const clientSignal = request.signal;
   const abortOnClientCancel = () => {

@@ -175,7 +175,14 @@ export class PromptOptimizerController {
     } catch (error) {
       if (this.ops.get(sessionId) !== op) return
       this.ops.delete(sessionId)
-      if (op.abort.signal.aborted || error?.name === 'AbortError') return
+      if (op.abort.signal.aborted || error?.name === 'AbortError') {
+        // An abort raised outside cancel() (for example by the transport) must
+        // still release the loading state, otherwise the toolbar and submit
+        // gate would stay locked forever.
+        this.autoResume.delete(sessionId)
+        this.setState(sessionId, IDLE_STATE)
+        return
+      }
       this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
       return
     }

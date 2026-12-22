@@ -1,13 +1,13 @@
 /** Host half: volatile plugin config and the optimize route. */
 import z from '@deepseek-ai/schemastery'
 import {
-  API_PREFIX, DEFAULT_EXPERT_PROMPT, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, OPTIMIZER_TIMEOUT_MS, PLUGIN_ID,
+  API_PREFIX, DEFAULT_EXPERT_PROMPT, DEFAULT_SELECTED_GROUP_ID, MAX_INPUT_CHARS, MAX_SYSTEM_PROMPT_CHARS, PLUGIN_ID,
   buildOptimizationSystemPrompt, enabledPromptGroups, isSmartGroupId,
   parsePromptGroups, resolveSelectedGroup, resolveSmartPrompt,
 } from './prompt-files.js'
 import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS, resolveExpertPrompt } from '../shared/expert-prompt.js'
 import {
-  OptimizerError, publicError, readConfigValue, resolveModelRoute, runOptimization,
+  OptimizerError, optimizationTimeoutMsFor, publicError, readConfigValue, resolveModelRoute, runOptimization,
 } from './optimizer.js'
 import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 import { appendOptimizationLog } from './optimization-log.js'
@@ -183,7 +183,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
   if (typeof text !== 'string' || text.trim() === '') return errorResponse(publicError('EMPTY_INPUT'))
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError('INPUT_TOO_LONG'))
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), OPTIMIZER_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text))
   timeout.unref?.()
   const clientSignal = request.signal
   const abortOnClientCancel = () => { controller.abort() }
