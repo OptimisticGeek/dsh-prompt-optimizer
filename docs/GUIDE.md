@@ -87,3 +87,11 @@ DSH 本地提示词优化插件。它把输入框里的草稿变成可直接发�
 - `prompt/{场景code}_default.md`：内置场景各自的完整配置（当前仅 `dev_default.md`）。文件用 YAML front matter 写 `id`、场景名称 `label`、界面摘要 `description` 和触发条件列表 `triggers`，空行后是 `## 场景名` 与该场景提示词正文，例如 `## 代码开发`。改一个场景只需要编辑对应文件。
 
 `smart_default.md` 本身就是可直接阅读的纯 Markdown，整份作为 system 提示词规则，`{{scenes}}` 由程序替换为场景档案；user 消息由程序固定生成，只包含 `## 待优化原文` 和原样附加的原始正文。详细规则与校验见 [prompt/README.md](../prompt/README.md)。Host 运行时直接读取这些文件；浏览器预览由构建脚本把同一批文件作为文本模块打包。修改后执行 `npm run build`、刷新或重载插件即可，可用 `node scripts/inspect-prompts.mjs` 核对加载结果。
+
+## 许可协议
+
+本项目采用 **MIT + NO CLAUDE License（MITNC-1.0）**，完整条款以根目录的 [LICENSE](../LICENSE) 为准，SPDX 标识符为 `LicenseRef-MITNC-1.0`；npm 的 `license` 字段按该协议官方接入说明写为 `SEE LICENSE IN LICENSE`，指向同一份协议。MITNC-1.0 是基于 MIT 的 **source-available** 许可，不是 OSI 认可的开源许可证或 FSF 自由软件许可证。
+
+除协议定义的 **Excluded Party（排除方）** 外，被许可人可以无偿使用、复制、修改、合并、发布、分发、再许可和销售本项目。Anthropic, PBC 及其关联方、代表其行事的人员，以及为其利益运作的相关爬虫、训练／评估管线、模型、产品和其他自动化系统不属于被许可人，协议不授予其任何权利，并保留对其的全部权利（包括文本与数据挖掘权）。再分发、再许可或衍生作品必须保留版权声明、许可声明及第 2 条排除条款，并继续受其约束；不得向排除方再许可、转让、出售或明知而提供本项目及其衍生作品。完整定义、限制和终止规则见 [LICENSE](../LICENSE)。
+
+上述许可适用于本项目自身的工作成果；`vendor/` 下随附的第三方组件继续适用各自原有的许可证与版权声明，不因本项目更换许可证而改为 MITNC-1.0。

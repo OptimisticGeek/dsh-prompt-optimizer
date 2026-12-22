@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "DSH 提示词优化插件：输入框内联优化保持分档克制，并自动注册可选会话模式「提示词专家」；专家提示词内置完整默认稿并支持用户在设置页二次定义、保存后实时生效；支持手动回填与自动优化。",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "main": "index.js",
   "exports": {
     ".": "./index.js",
@@ -20,6 +20,7 @@
     "./src/*": "./src/*"
   },
   "files": [
+    "LICENSE",
     "index.js",
     "client.js",
     "icon.svg",
