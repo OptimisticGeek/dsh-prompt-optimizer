@@ -177,7 +177,7 @@ export async function selectReasoningEffort({ llm, route, signal } = {}) {
 }
 
 /** Streaming collector for one call. It reads only visible text. */
-async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort }) {
+async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort, onDelta }) {
   if (!llm || typeof llm.stream !== 'function') throw publicError('LLM_UNAVAILABLE')
   if (!route || typeof route.provider !== 'string' || typeof route.model !== 'string') throw publicError('NO_MODEL')
   const partials = new Map()
@@ -190,6 +190,19 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
       order.push(index)
     }
     return partial
+  }
+  const visibleText = () => order
+    .filter(index => partials.get(index).type === 'text')
+    .map(index => partials.get(index).text)
+    .join('')
+  let lastNotified = ''
+  // Incremental visible-text notifications only. Reasoning/other blocks never leak into previews.
+  const notify = () => {
+    if (typeof onDelta !== 'function') return
+    const text = visibleText()
+    if (text === lastNotified) return
+    lastNotified = text
+    onDelta(text)
   }
   let finish
   const options = {
@@ -212,7 +225,10 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
     for await (const chunk of stream) {
       if (chunk?.type === 'text-delta') {
         const partial = ensure(chunk.index, 'text')
-        if (partial.type === 'text' && !partial.closed) partial.text += chunk.text
+        if (partial.type === 'text' && !partial.closed) {
+          partial.text += chunk.text
+          notify()
+        }
       } else if (chunk?.type === 'block-start') {
         ensure(chunk.index, chunk.blockType)
       } else if (chunk?.type === 'block-end') {
@@ -220,6 +236,7 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
         if (!partial.closed) {
           partial.closed = true
           if (chunk.block?.type === 'text' && typeof chunk.block.text === 'string') partial.text = chunk.block.text
+          notify()
         }
       } else if (chunk?.type === 'finish') {
         finish = chunk.reason
@@ -233,11 +250,8 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (finish.kind === 'error' || finish.kind === 'aborted') throw publicError(finish.failure?.code)
   if (finish.kind === 'max-tokens') throw publicError('OUTPUT_TRUNCATED')
   if (finish.kind !== 'stop') throw publicError('UNEXPECTED_OUTPUT')
-  const textPartials = order
-    .filter(index => partials.get(index).type === 'text')
-    .map(index => partials.get(index).text)
-  if (textPartials.length === 0) throw publicError('EMPTY_RESPONSE')
-  return textPartials.join('')
+  if (order.filter(index => partials.get(index).type === 'text').length === 0) throw publicError('EMPTY_RESPONSE')
+  return visibleText()
 }
 
 /** Remove blank lines, normalize line endings and keep non-blank lines' leading indentation. */
@@ -255,7 +269,7 @@ export function compressBlankLines(value) {
  * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
  * The only output check rejects a model meta-complaint that it received no input.
  */
-export async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference }) {
+export async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference, onDelta }) {
   // Resolve model metadata once for the preferred effort and the output allowance.
   const info = reasoningEffort === undefined || maxTokens === undefined
     ? await resolveOptimizationModelInfo({ llm, route, signal })
@@ -265,7 +279,7 @@ export async function runOptimization({ llm, route, systemPrompt, smartPrompt, c
     : reasoningEffort
   const tokenBudget = maxTokens === undefined ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens
   const raw = await streamModelText({
-    llm, route, systemPrompt, signal, maxTokens: tokenBudget, reasoningEffort: effort,
+    llm, route, systemPrompt, signal, maxTokens: tokenBudget, reasoningEffort: effort, onDelta,
     messages: [{ role: 'user', content: [{ type: 'text', text: buildOptimizationUserPrompt(text, { smartPrompt, conversationContext }) }] }],
   })
   const optimizedText = compressBlankLines(String(raw ?? '').trim())

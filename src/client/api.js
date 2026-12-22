@@ -75,7 +75,7 @@ export async function requestOptimization({ sessionId, text, groupId, mode }, si
   if (typeof fetchFn !== 'function') {
     throw new PromptOptimizerClientError('NETWORK', '无法发起请求，原文未改动。')
   }
-  const runMode = mode === 'auto' ? 'auto' : 'manual'
+  const runMode = mode === 'send' || mode === 'auto' ? 'send' : 'manual'
   let response
   try {
     response = await fetchFn(`${API_PREFIX}/optimize`, {
@@ -108,4 +108,148 @@ export async function requestOptimization({ sessionId, text, groupId, mode }, si
     optimizedText: payload.optimizedText,
     group: payload.group ?? null,
   }
+}
+
+function abortFailure(cause) {
+  const error = new Error('The operation was aborted.')
+  error.name = 'AbortError'
+  if (cause !== undefined) error.cause = cause
+  return error
+}
+
+/**
+ * Incremental SSE parser. Handles arbitrary chunk boundaries and multi-line
+ * data; JSON payloads are supplied by this plugin only. Comments are ignored.
+ */
+export function createSSEParser(onEvent) {
+  let buffer = ''
+  const consume = (block) => {
+    if (block === '') return
+    let event = 'message'
+    const data = []
+    for (const line of block.split(/\r?\n/)) {
+      if (line === '' || line.startsWith(':')) continue
+      const colon = line.indexOf(':')
+      const field = colon < 0 ? line : line.slice(0, colon)
+      let value = colon < 0 ? '' : line.slice(colon + 1)
+      if (value.startsWith(' ')) value = value.slice(1)
+      if (field === 'event') event = value
+      else if (field === 'data') data.push(value)
+    }
+    if (data.length === 0) return
+    let parsed
+    try { parsed = JSON.parse(data.join('\n')) } catch {
+      throw new PromptOptimizerClientError('INVALID_STREAM', '优化预览数据格式异常，原文已恢复。', 502)
+    }
+    onEvent(event, parsed)
+  }
+  return {
+    feed(chunk) {
+      buffer += chunk
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() ?? ''
+      for (const block of blocks) consume(block)
+    },
+    end() {
+      if (buffer.trim() !== '') consume(buffer)
+      buffer = ''
+    },
+  }
+}
+
+/**
+ * Open the Host SSE route. Preview callbacks receive cleaned accumulated text
+ * for each visible delta; a valid `done` event is required before resolving.
+ * Abort cancels the reader; the caller never receives a late success afterward.
+ */
+export async function requestOptimizationStream({ sessionId, text, groupId, mode }, { onPreview } = {}, signal, fetchImpl) {
+  const fetchFn = fetchImpl ?? globalThis.fetch
+  if (typeof fetchFn !== 'function') throw new PromptOptimizerClientError('NETWORK', '无法发起请求，原文未改动。')
+  const runMode = mode === 'send' || mode === 'auto' ? 'send' : 'manual'
+  let response
+  try {
+    response = await fetchFn(`${API_PREFIX}/optimize/stream`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-dsh-prompt-optimizer-client': '1' },
+      body: JSON.stringify({ sessionId, text, groupId, mode: runMode }),
+      signal,
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError' || signal?.aborted) throw error
+    throw new PromptOptimizerClientError('NETWORK', '无法连接流式优化服务，原文未改动。')
+  }
+  const contentType = typeof response.headers?.get === 'function' ? response.headers.get('content-type') ?? '' : ''
+  if (!response.ok || !contentType.toLowerCase().includes('text/event-stream')) {
+    let payload = null
+    try { payload = JSON.parse(await response.text()) } catch { /* non-JSON carrier response */ }
+    let code = typeof payload?.error?.code === 'string' ? payload.error.code : `HTTP_${response.status}`
+    let message = typeof payload?.error?.message === 'string' && payload.error.message.trim() !== ''
+      ? payload.error.message
+      : response.ok
+        ? '当前插件后台不支持流式预览，请完全退出并重新打开 DSH 后再试；原文未改动。'
+        : `优化失败（HTTP ${response.status}），原文未改动。`
+    if (response.status === 404 && payload?.error === undefined) {
+      code = 'STREAM_UNAVAILABLE'
+      message = '当前插件后台没有流式预览接口，请完全退出并重新打开 DSH 后再试；原文未改动。'
+    } else if (response.ok && !contentType.toLowerCase().includes('text/event-stream')) {
+      code = 'STREAM_UNAVAILABLE'
+    }
+    throw new PromptOptimizerClientError(code, message, response.status)
+  }
+  if (typeof response.body?.getReader !== 'function') {
+    throw new PromptOptimizerClientError('EMPTY_RESPONSE', '浏览器未提供流式读取能力，原文未改动。', 502)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let final = null
+  let streamError = null
+  let malformed = null
+  const parser = createSSEParser((event, payload) => {
+    if (event === 'delta') {
+      if (typeof payload?.text === 'string') onPreview?.(payload.text)
+    } else if (event === 'done') {
+      if (payload?.ok === true) final = payload
+      else streamError = payload?.error ?? { code: 'EMPTY_RESPONSE', message: '模型未返回完整结果，原文已恢复。' }
+    } else if (event === 'error') {
+      streamError = payload?.error ?? { code: 'OPTIMIZE_FAILED', message: '优化失败，原文已恢复。' }
+    }
+  })
+  const onAbort = () => { try { void reader.cancel() } catch { /* reader already closed */ } }
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    for (;;) {
+      if (signal?.aborted) throw abortFailure()
+      const { done, value } = await reader.read()
+      if (signal?.aborted) throw abortFailure()
+      if (done) break
+      const chunk = typeof value === 'string' ? value : decoder.decode(value, { stream: true })
+      try { parser.feed(chunk) } catch (error) { malformed = error; break }
+      if (signal?.aborted) throw abortFailure()
+      if (streamError !== null) break
+    }
+    if (signal?.aborted) throw abortFailure()
+    if (malformed === null && streamError === null) {
+      try { parser.feed(decoder.decode()); parser.end() } catch (error) { malformed = error }
+    }
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw abortFailure(error)
+    if (error instanceof PromptOptimizerClientError) throw error
+    throw new PromptOptimizerClientError('STREAM_INTERRUPTED', '优化预览连接中断，原文已恢复。', 502)
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+    try { reader.releaseLock?.() } catch { /* a pending read is already cancelled */ }
+  }
+  if (signal?.aborted) throw abortFailure()
+  if (malformed !== null) throw malformed
+  if (streamError !== null) {
+    const code = typeof streamError.code === 'string' ? streamError.code : 'OPTIMIZE_FAILED'
+    const message = typeof streamError.message === 'string' && streamError.message.trim() !== ''
+      ? streamError.message : '优化失败，原文已恢复。'
+    throw new PromptOptimizerClientError(code, message, 502)
+  }
+  if (final === null) throw new PromptOptimizerClientError('EMPTY_RESPONSE', '模型未返回完整结果，原文已恢复。', 502)
+  if (typeof final.optimizedText !== 'string' || final.optimizedText.trim() === '') {
+    throw new PromptOptimizerClientError('EMPTY_RESPONSE', '模型未返回结果，原文已恢复。', 502)
+  }
+  return { optimizedText: final.optimizedText, group: final.group ?? null }
 }

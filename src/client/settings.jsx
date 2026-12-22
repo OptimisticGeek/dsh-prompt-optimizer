@@ -11,36 +11,36 @@ import { buildSmartPromptPreview, parseReadablePrompt } from './smart-prompt-pre
 import {
   DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SMART_PROMPT,
   MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS,
-  MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
+  MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID,
   isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, resolveGroupSelection,
 } from './prompt-assets.js'
 import { checkSettingsDraft, createSettingsDraft } from './settings-draft.js'
 import { DEFAULT_HISTORY_CONFIG, HISTORY_CONFIG_LIMITS } from '../shared/history-config.js'
 import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
+import {
+  DEFAULT_OPTIMIZE_MOUSE_ACTIONS, DEFAULT_OPTIMIZE_SEND_DELAY_MS, MAX_OPTIMIZE_SEND_DELAY_MS, OPTIMIZE_MOUSE_ACTIONS,
+  normalizeOptimizeMouseActions, normalizeSendDelayMs,
+} from '../shared/mouse-strategy.js'
 
 const BUILTIN_IDS = new Set(DEFAULT_PROMPT_GROUPS.map(group => group.id))
 const DEFAULT_SYSTEM_TEXT = normalizeSystemPrompt(DEFAULT_SMART_PROMPT)
 const DEFAULT_EXPERT_TEXT = normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT)
-const SYSTEM_HELP = '用于所有职业的基础要求，只影响之后的优化。请保留 {{scenes}}，插件会在那里填入各职业的规则；清空或改回内置内容并保存，可恢复默认。'
-const EXPERT_HELP = '在这里定义「提示词专家」会话的身份、工作方式和输出习惯。只影响该模式的后续请求；清空或改回内置内容并保存，可恢复默认。'
+const SYSTEM_HELP = '所有改写角色共用的规则。请保留 {{scenes}}；清空并保存可恢复内置默认。'
+const EXPERT_HELP = '只影响「提示词专家」会话模式。清空并保存可恢复内置默认。'
 const EFFORT_LABELS = Object.freeze({ minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' })
 const UNAVAILABLE_EFFORTS_MESSAGE = '无法读取当前模型的思考档位，优化将沿用默认策略。'
 
-/** Presentation label only; option values always remain the adapter-owned opaque ids. */
+/**
+ * Presentation label only; option values always remain adapter-owned opaque ids.
+ * Built-in levels are displayed in Chinese alone. Third-party levels with a
+ * Chinese-only name use it; other opaque ids fall back to a Chinese label.
+ */
 function reasoningEffortLabel(effort) {
   if (effort.id === 'off') return '关闭'
   const known = EFFORT_LABELS[effort.id]
-  if (known !== undefined) return `${known}（${effort.id}）`
-  return effort.name && effort.name !== effort.id ? `${effort.name}（${effort.id}）` : effort.id
-}
-
-function modelDisplayName(model) {
-  if (model === null || model === undefined) return ''
-  const provider = typeof model.provider === 'string' ? model.provider : ''
-  const id = typeof model.id === 'string' ? model.id : ''
-  if (id === '') return provider
-  const named = typeof model.name === 'string' && model.name !== '' && model.name !== id
-  return `${provider === '' ? '' : `${provider} / `}${named ? `${model.name}（${id}）` : id}`
+  if (known !== undefined) return known
+  const name = typeof effort.name === 'string' ? effort.name.trim() : ''
+  return name !== '' && /[\u3400-\u9fff]/u.test(name) && !/[A-Za-z0-9]/u.test(name) ? name : '自定义档位'
 }
 
 function newGroupId() {
@@ -96,7 +96,7 @@ function ReadablePrompt({ text }) {
   return <div className="dsh-po-readable">{blocks.map((block, index) => <ReadablePromptBlock key={index} block={block} />)}</div>
 }
 
-/** One advanced row: plain title and hint, a neutral state tag and a rotating chevron. */
+/** One advanced row: title, optional quiet tag and a chevron. Details live in the expanded panel or tooltip. */
 function Disclosure({ section, title, hint, tag, tagTone = 'neutral', open, onToggle, action, children }) {
   const titleId = `dsh-po-${section}-title`
   const panelId = `dsh-po-${section}-panel`
@@ -108,11 +108,11 @@ function Disclosure({ section, title, hint, tag, tagTone = 'neutral', open, onTo
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={onToggle}
+        title={hint}
         data-dsh-po-action={action}
       >
         <span className="dsh-po-disclosure-copy">
           <span className="dsh-po-disclosure-title" id={titleId} role="heading" aria-level={4}>{title}</span>
-          <span className="dsh-po-disclosure-hint">{hint}</span>
         </span>
         <span className="dsh-po-disclosure-meta">
           {tag === null ? null : <span className={`dsh-po-tag is-${tagTone}`}>{tag}</span>}
@@ -172,16 +172,16 @@ function ScenesPanel({
   return (
     <div className="dsh-po-scenes">
       <div className="dsh-po-scenes-intro">
-        <p className="dsh-po-hint">每个职业是一套专门的改写视角，点击即可编辑；「智能匹配」会根据任务内容与该职业的名称、功能说明自动挑选已启用的职业。停用后不会注入「智能匹配」，也不会出现在默认职业下拉选项中，配置仍会保留，可随时重新启用。最多可保留 {MAX_PROMPT_GROUPS} 个职业。</p>
+        <p className="dsh-po-hint">点击编辑；停用后不参与优化，配置仍保留。最多 {MAX_PROMPT_GROUPS} 个。</p>
         <button type="button" className="dsh-po-btn is-outline is-small" onClick={onNew} disabled={locked || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">
-          <PlusIcon />新建职业
+          <PlusIcon />新建改写角色
         </button>
       </div>
-      <ul className="dsh-po-scene-list" aria-label="职业列表，点击可编辑">
+      <ul className="dsh-po-scene-list" aria-label="改写角色列表，点击可编辑">
         {groups.map(group => {
           const isEditing = editingId === group.id
           const enabled = isGroupEnabled(group)
-          const displayLabel = group.label.trim() || '新职业（未完成）'
+          const displayLabel = group.label.trim() || '新改写角色（未完成）'
           return (
             <li key={group.id} className={`dsh-po-scene-entry${isEditing ? ' is-editing' : ''}${enabled ? '' : ' is-disabled'}`}>
               <button
@@ -209,7 +209,7 @@ function ScenesPanel({
                   type="button"
                   role="switch"
                   aria-checked={enabled}
-                  aria-label={`启用职业：${displayLabel}`}
+                  aria-label={`启用改写角色：${displayLabel}`}
                   title={enabled ? '已启用，点击停用' : '已停用，点击启用'}
                   className="dsh-po-switch dsh-po-scene-switch"
                   onClick={() => { onToggleEnabled(group.id) }}
@@ -229,8 +229,8 @@ function ScenesPanel({
         <div id="dsh-po-scene-editor" className="dsh-po-scene-editor">
           <div className="dsh-po-scene-editor-head">
             <div className="dsh-po-scene-editor-title">
-              <h5>{creating ? '新建职业' : '编辑职业'}</h5>
-              <span className={`dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? 'is-neutral' : 'is-quiet'}`}>{BUILTIN_IDS.has(editingGroup.id) ? '内置职业' : '自定义职业'}</span>
+              <h5>{creating ? '新建改写角色' : '编辑改写角色'}</h5>
+              <span className={`dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? 'is-neutral' : 'is-quiet'}`}>{BUILTIN_IDS.has(editingGroup.id) ? '内置改写角色' : '自定义改写角色'}</span>
             </div>
             <button
               type="button"
@@ -243,7 +243,7 @@ function ScenesPanel({
           <div className="dsh-po-form-grid">
             <div className="dsh-po-field">
               <div className="dsh-po-label-row">
-                <label className="dsh-po-label" htmlFor="dsh-po-group-label">职业名称</label>
+                <label className="dsh-po-label" htmlFor="dsh-po-group-label">改写角色名称</label>
                 <span className="dsh-po-count">{editingGroup.label.length} / {MAX_GROUP_LABEL_CHARS}</span>
               </div>
               <input
@@ -284,7 +284,7 @@ function ScenesPanel({
           </div>
           <div className="dsh-po-field">
             <div className="dsh-po-label-row">
-              <label className="dsh-po-label" htmlFor="dsh-po-group-prompt">职业改写要求</label>
+              <label className="dsh-po-label" htmlFor="dsh-po-group-prompt">角色改写要求</label>
               <span className="dsh-po-count">{editingGroup.prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span>
             </div>
             <textarea
@@ -295,21 +295,21 @@ function ScenesPanel({
               onBlur={() => { onBlurField(editingGroup.id, 'prompt') }}
               disabled={locked}
               spellCheck={false}
-              placeholder="选用这个职业时，要额外关注什么、输出成什么样、哪些不要改？"
+              placeholder="选用这个改写角色时，要额外关注什么、输出成什么样、哪些不要改？"
               aria-invalid={invalidField(editingGroup, 'prompt') ? 'true' : 'false'}
               aria-describedby={shown(editingGroup, 'prompt') === null ? 'dsh-po-group-prompt-hint' : 'dsh-po-group-prompt-hint dsh-po-group-prompt-error'}
               data-dsh-po-field="groupPrompt"
             />
-            <p id="dsh-po-group-prompt-hint" className="dsh-po-hint">只在选用这个职业时生效，用来补充上面的通用改写规则。</p>
+            <p id="dsh-po-group-prompt-hint" className="dsh-po-hint">只在选用这个改写角色时生效，用来补充上面的通用规则。</p>
             {shown(editingGroup, 'prompt') === null ? null : <p id="dsh-po-group-prompt-error" role="alert" className="dsh-po-error">{shown(editingGroup, 'prompt')}</p>}
           </div>
           <div className="dsh-po-scene-editor-footer">
             {creating ? (
               <button type="button" className="dsh-po-btn is-outline is-small" onClick={onCancelNew} disabled={locked} data-dsh-po-action="cancel-new-group">取消新建</button>
             ) : (
-              <button type="button" className="dsh-po-btn is-danger is-small" onClick={() => { onDelete(editingGroup.id) }} disabled={locked || groups.length <= 1} data-dsh-po-action="delete-group">删除职业</button>
+              <button type="button" className="dsh-po-btn is-danger is-small" onClick={() => { onDelete(editingGroup.id) }} disabled={locked || groups.length <= 1} data-dsh-po-action="delete-group">删除改写角色</button>
             )}
-            <span className="dsh-po-hint">{groups.length <= 1 ? '至少保留一个职业。' : creating ? '填写后点页面底部的「保存」创建。' : '修改后点页面底部的「保存」生效。'}</span>
+            <span className="dsh-po-hint">{groups.length <= 1 ? '至少保留一个改写角色。' : creating ? '填写后点页面底部的「保存」创建。' : '修改后点页面底部的「保存」生效。'}</span>
           </div>
         </div>
       ) : null}
@@ -323,14 +323,14 @@ function PreviewPanel({ smartPreview, previewView, onView }) {
       <div className="dsh-po-preview-bar">
         <div className="dsh-po-preview-facts">
           <strong className="dsh-po-preview-total" data-dsh-po-preview-total="">共 {smartPreview.total} 字符</strong>
-          <span className="dsh-po-hint" data-dsh-po-preview-breakdown="">改写规则 {smartPreview.base} 字符 + 职业部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个职业）</span>
+          <span className="dsh-po-hint" data-dsh-po-preview-breakdown="">改写规则 {smartPreview.base} 字符 + 角色部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个改写角色）</span>
         </div>
         <div className="dsh-po-segmented" role="group" aria-label="提示词展示形式">
           <button type="button" aria-pressed={previewView === 'readable'} onClick={() => { onView('readable') }} data-dsh-po-preview-view="readable">可读文本</button>
           <button type="button" aria-pressed={previewView === 'raw'} onClick={() => { onView('raw') }} data-dsh-po-preview-view="raw">原始文本</button>
         </div>
       </div>
-      <p className="dsh-po-hint">仅展示「智能匹配」按已保存设置合并后的提示词；保存新的修改后，这里会同步更新。</p>
+      <p className="dsh-po-hint">仅预览已保存设置生效后的完整提示词。</p>
       <div className="dsh-po-preview-body" role="region" aria-label="智能匹配最终生效提示词" tabIndex={0} data-dsh-po-preview-mode={previewView}>
         {previewView === 'readable'
           ? <ReadablePrompt text={smartPreview.text} />
@@ -354,7 +354,7 @@ const HISTORY_FIELDS = Object.freeze([
 function HistorySettingsPanel({ history, errors, locked, onPatch }) {
   return (
     <div className="dsh-po-history-panel" data-dsh-po-history-settings>
-      <p className="dsh-po-hint">控制内联优化带入的最近会话。默认值就是当前生效的规则；修改保存后只影响后续优化。历史中只含已完成的旧对话，当前待优化草稿仍由 <code>{'{{input}}'}</code> 单独注入。</p>
+      <p className="dsh-po-hint">只带入已完成的最近对话；当前草稿始终由 <code>{'{{input}}'}</code> 单独注入。</p>
       <div className="dsh-po-form-grid">
         {HISTORY_FIELDS.map(field => {
           const id = `dsh-po-history-${field.key}`
@@ -390,13 +390,17 @@ function HistorySettingsPanel({ history, errors, locked, onPatch }) {
 
 /**
  * Every editable field owned by the plugin's global configuration, in one
- * atomic restore operation. The auto-optimize switch is part of the plugin
- * configuration and therefore returns to its default (off) together with all
- * prompt, scene and history settings. Retired workflow fields are cleared as
- * part of the same full restore for users upgrading from older versions.
+ * atomic restore operation. The retired automatic-send flag is cleared together
+ * with all prompt, career, reasoning and history settings. Retired workflow
+ * fields are cleared in the same full restore for users upgrading from old versions.
  */
 export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeBeforeSend']), value: false }),
+  Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseButtonsSwapped']), value: false }),
+  Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseStrategy']), value: '' }),
+  Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseLeftAction']), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left }),
+  Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseRightAction']), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
+  Object.freeze({ op: 'set', path: Object.freeze(['optimizeSendDelayMs']), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
   Object.freeze({ op: 'set', path: Object.freeze(['reasoningEffort']), value: DEFAULT_REASONING_EFFORT }),
   Object.freeze({ op: 'set', path: Object.freeze(['selectedGroupId']), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: 'set', path: Object.freeze(['systemPrompt']), value: '' }),
@@ -409,11 +413,16 @@ export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
 ])
 
 const DEFAULT_FIELD_NAMES = Object.freeze({
-  optimizeBeforeSend: '自动优化',
+  optimizeBeforeSend: '旧版自动优化偏好',
+  optimizeMouseButtonsSwapped: '旧版鼠标交换偏好',
+  optimizeMouseStrategy: '旧版鼠标预设',
+  optimizeMouseLeftAction: '左键动作',
+  optimizeMouseRightAction: '右键动作',
+  optimizeSendDelayMs: '发送前等待',
   reasoningEffort: '思考档位',
-  selectedGroupId: '默认职业',
+  selectedGroupId: '兼容的默认改写角色',
   systemPrompt: '改写规则',
-  groupsJson: '优化职业',
+  groupsJson: '改写角色',
   historyConfigJson: '历史消息',
   expertPrompt: '角色与工作规则',
 })
@@ -423,8 +432,13 @@ export function PromptOptimizerSettings({ controller, form }) {
   const ready = config.status === 'ready' && config.value !== undefined
   const accepted = ready ? config.value : undefined
   const writable = ready && config.writable === true
+  const acceptedMouseActions = ready ? normalizeOptimizeMouseActions({
+    left: accepted.optimizeMouseLeftAction, right: accepted.optimizeMouseRightAction,
+    legacyStrategy: accepted.optimizeMouseStrategy, legacySwapped: accepted.optimizeMouseButtonsSwapped === true,
+  }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS }
+  const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS
   const acceptedKey = ready
-    ? [config.revision ?? '', accepted.optimizeBeforeSend, accepted.reasoningEffort, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
+    ? [config.revision ?? '', accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
     : ''
 
   const [draft, setDraft] = useState(() => createSettingsDraft(accepted))
@@ -510,7 +524,6 @@ export function PromptOptimizerSettings({ controller, form }) {
   const availableEfforts = effortState.efforts
   const chosenEffortSupported = availableEfforts.some(effort => effort.id === chosenEffort)
   const savedEffortUnsupported = effortState.status === 'ready' && !chosenEffortSupported
-  const reasoningModelName = modelDisplayName(effortState.model)
 
   const markEdited = useCallback(() => {
     setSaveState(previous => previous === 'saving' ? previous : 'idle')
@@ -523,9 +536,16 @@ export function PromptOptimizerSettings({ controller, form }) {
     markEdited()
   }, [locked, markEdited])
 
-  const handleAuto = useCallback(() => {
+  const handleMouseActionChange = useCallback((side, event) => {
     if (locked) return
-    setDraft(previous => ({ ...previous, auto: !previous.auto }))
+    const key = side === 'left' ? 'leftMouseAction' : 'rightMouseAction'
+    setDraft(previous => ({ ...previous, [key]: event.target.value }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const handleSendDelayChange = useCallback((event) => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, sendDelayMs: event.target.value }))
     markEdited()
   }, [locked, markEdited])
 
@@ -542,14 +562,6 @@ export function PromptOptimizerSettings({ controller, form }) {
     setDraft(previous => ({ ...previous, history: { ...previous.history, [field]: value } }))
     markEdited()
   }, [locked, markEdited])
-
-  const handleSceneChoice = useCallback((event) => {
-    if (locked) return
-    const next = event.target.value
-    if (next !== SMART_GROUP_ID && !draft.groups.some(group => group.id === next && isGroupEnabled(group))) return
-    setDraft(previous => ({ ...previous, selectedGroupId: next }))
-    markEdited()
-  }, [draft.groups, locked, markEdited])
 
   const togglePanel = useCallback((key) => {
     setPanels(previous => {
@@ -728,7 +740,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       setEditingSceneId(null)
       setTouched({})
       setPanels(previous => ({ ...previous, standard: false, history: false, scenes: false, expert: false, preview: false }))
-      setResetFeedback({ tone: 'success', text: '已恢复默认设置：插件的全部全局配置已还原为默认值，包括关闭自动优化、把思考档位恢复为默认 low（开启低档思考）、默认使用智能匹配，并还原改写规则、历史消息、角色与工作规则和优化职业。' })
+      setResetFeedback({ tone: 'success', text: '已恢复默认设置。' })
     } else {
       const consequence = atomic ? '全局配置未确认恢复' : `「${failedField || '配置'}」未能恢复，部分设置可能已改动`
       setResetFeedback({
@@ -754,7 +766,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   else if (dirty && evaluation.invalid) {
     const waitingForNewScene = newSceneId !== null && draft.groups.some(group => group.id === newSceneId)
       && evaluation.errors[newSceneId] !== undefined
-    saveMessage = waitingForNewScene ? '请补全新职业的名称和改写要求，或取消新建。' : '请先修正标出的问题，再保存。'
+    saveMessage = waitingForNewScene ? '请补全新建的改写角色名称和角色要求，或取消新建。' : '请先修正标出的问题，再保存。'
     saveTone = 'is-error'
   }
 
@@ -766,93 +778,104 @@ export function PromptOptimizerSettings({ controller, form }) {
       <section className="dsh-po-section" data-dsh-po-section="inline" data-dsh-po-group="inline" aria-labelledby="dsh-po-inline-title">
         <div className="dsh-po-section-heading">
           <h3 className="dsh-po-section-title" id="dsh-po-inline-title">输入框优化</h3>
-          <p className="dsh-po-hint">作用于输入框旁的 ✦ 单次改写和发送前自动优化。常用开关放前面，规则与预览可按需展开。</p>
         </div>
-        <div className="dsh-po-fields">
-          <div className="dsh-po-field dsh-po-switch-field">
-            <div className="dsh-po-field-copy">
-              <span className="dsh-po-label" id="dsh-po-auto-label">发送前自动优化</span>
-              <p className="dsh-po-hint" id="dsh-po-auto-hint">开启后，发送消息前会先改写，再自动发送；关闭后发送原文，仍可随时点输入框旁的 ✦ 手动优化。</p>
+        <div className="dsh-po-primary-grid" data-dsh-po-primary="">
+          <div className="dsh-po-field" data-dsh-po-reasoning-settings="">
+            <label className="dsh-po-label" htmlFor="dsh-po-reasoning-effort">思考档位</label>
+            <div className="dsh-po-control">
+              <div className="dsh-po-select-row">
+                {effortState.status === 'ready' ? (
+                  <select
+                    id="dsh-po-reasoning-effort"
+                    className="dsh-po-select"
+                    value={chosenEffort}
+                    onChange={handleReasoningEffortChange}
+                    disabled={locked}
+                    aria-invalid={savedEffortUnsupported ? 'true' : 'false'}
+                    aria-describedby={savedEffortUnsupported ? 'dsh-po-reasoning-error' : undefined}
+                    data-dsh-po-field="reasoningEffort"
+                  >
+                    {savedEffortUnsupported ? <option value={chosenEffort} disabled>已保存的档位（当前模型不支持）</option> : null}
+                    {availableEfforts.map(effort => <option key={effort.id} value={effort.id}>{reasoningEffortLabel(effort)}</option>)}
+                  </select>
+                ) : null}
+                <button
+                  type="button"
+                  className="dsh-po-btn is-text is-small dsh-po-refresh"
+                  onClick={() => { setEffortReloadKey(previous => previous + 1) }}
+                  disabled={effortState.status === 'loading'}
+                  data-dsh-po-action="refresh-reasoning-efforts"
+                >{effortState.status === 'loading' ? '读取中…' : '刷新'}</button>
+              </div>
+              {effortState.status !== 'ready' ? (
+                <p
+                  id="dsh-po-reasoning-efforts-status"
+                  className={effortState.status === 'error' ? 'dsh-po-error' : 'dsh-po-hint'}
+                  role={effortState.status === 'error' ? 'alert' : 'status'}
+                  data-dsh-po-reasoning-status={effortState.status}
+                  data-dsh-po-reasoning-code={effortState.code || undefined}
+                >
+                  {effortState.status === 'loading' ? '正在读取思考档位…'
+                    : effortState.status === 'unsupported' ? '当前模型未公布思考档位，优化将沿用默认策略。'
+                      : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ''}`}
+                </p>
+              ) : null}
+              {savedEffortUnsupported ? (
+                <p id="dsh-po-reasoning-error" role="alert" className="dsh-po-error" data-dsh-po-reasoning-error="unsupported">当前模型不支持已保存的档位「{reasoningEffortLabel({ id: chosenEffort })}」，请改选；改选前后续优化会回退到默认策略。</p>
+              ) : null}
             </div>
-            <button
-              id="dsh-po-auto"
-              type="button"
-              role="switch"
-              aria-checked={draft.auto === true}
-              aria-labelledby="dsh-po-auto-label"
-              aria-describedby="dsh-po-auto-hint"
-              className="dsh-po-switch"
-              onClick={handleAuto}
-              disabled={locked}
-              data-dsh-po-action="settings-auto"
-            >
-              <span className="dsh-po-switch-thumb" aria-hidden="true" />
-            </button>
           </div>
           <div className="dsh-po-field">
-            <label className="dsh-po-label" htmlFor="dsh-po-default-scene">默认职业</label>
+            <label className="dsh-po-label" htmlFor="dsh-po-mouse-left">左键动作</label>
             <select
-              id="dsh-po-default-scene"
+              id="dsh-po-mouse-left"
               className="dsh-po-select"
-              value={draft.selectedGroupId}
-              onChange={handleSceneChoice}
+              value={draft.leftMouseAction}
+              onChange={event => { handleMouseActionChange('left', event) }}
               disabled={locked}
-              aria-describedby="dsh-po-default-scene-hint"
-              data-dsh-po-field="selectedGroupId"
+              data-dsh-po-field="optimizeMouseLeftAction"
             >
-              <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}（推荐）</option>
-              {draft.groups.filter(isGroupEnabled).map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新职业（未填写名称）'}</option>)}
+              {OPTIMIZE_MOUSE_ACTIONS.map(action => <option key={action.id} value={action.id}>{action.label}</option>)}
             </select>
-            <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能匹配」会按每次要优化的内容自动选择最合适的职业，也可以固定为某个已启用的职业。</p>
           </div>
-          <div className="dsh-po-field" data-dsh-po-reasoning-settings="">
-            <div className="dsh-po-label-row">
-              <label className="dsh-po-label" htmlFor="dsh-po-reasoning-effort">思考档位限制</label>
-              <button
-                type="button"
-                className="dsh-po-btn is-text is-small"
-                onClick={() => { setEffortReloadKey(previous => previous + 1) }}
-                disabled={effortState.status === 'loading'}
-                data-dsh-po-action="refresh-reasoning-efforts"
-              >{effortState.status === 'loading' ? '读取中…' : '刷新档位'}</button>
-            </div>
-            {effortState.status === 'ready' ? (
-              <select
-                id="dsh-po-reasoning-effort"
-                className="dsh-po-select"
-                value={chosenEffort}
-                onChange={handleReasoningEffortChange}
-                disabled={locked}
-                aria-invalid={savedEffortUnsupported ? 'true' : 'false'}
-                aria-describedby="dsh-po-reasoning-efforts-status"
-                data-dsh-po-field="reasoningEffort"
-              >
-                {savedEffortUnsupported ? <option value={chosenEffort} disabled>已保存：{chosenEffort}（当前模型不支持）</option> : null}
-                {availableEfforts.map(effort => <option key={effort.id} value={effort.id}>{reasoningEffortLabel(effort)}</option>)}
-              </select>
-            ) : null}
-            <p
-              id="dsh-po-reasoning-efforts-status"
-              className={effortState.status === 'error' ? 'dsh-po-error' : 'dsh-po-hint'}
-              role={effortState.status === 'error' ? 'alert' : 'status'}
-              data-dsh-po-reasoning-status={effortState.status}
-              data-dsh-po-reasoning-code={effortState.code || undefined}
+          <div className="dsh-po-field">
+            <label className="dsh-po-label" htmlFor="dsh-po-mouse-right">右键动作</label>
+            <select
+              id="dsh-po-mouse-right"
+              className="dsh-po-select"
+              value={draft.rightMouseAction}
+              onChange={event => { handleMouseActionChange('right', event) }}
+              disabled={locked}
+              data-dsh-po-field="optimizeMouseRightAction"
             >
-              {effortState.status === 'loading' ? '正在读取当前模型的思考档位…'
-                : effortState.status === 'ready' ? `当前模型：${reasoningModelName}。默认 low（开启低档思考），选择「关闭」可关闭思考；档位来自模型实际公布的能力，更换模型或模型配置后可刷新。`
-                  : effortState.status === 'unsupported' ? '当前模型没有公布可调思考档位，无法指定档位；优化调用沿用默认策略。'
-                    : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ''}`}
-            </p>
-            {savedEffortUnsupported ? (
-              <p role="alert" className="dsh-po-error" data-dsh-po-reasoning-error="unsupported">当前模型不支持已保存的档位「{chosenEffort}」。请改选当前模型支持的档位；在改选前，后续优化会回退到默认策略。</p>
-            ) : null}
+              {OPTIMIZE_MOUSE_ACTIONS.map(action => <option key={action.id} value={action.id}>{action.label}</option>)}
+            </select>
+          </div>
+          <div className="dsh-po-field">
+            <label className="dsh-po-label" htmlFor="dsh-po-send-delay">发送前等待（毫秒）</label>
+            <input
+              id="dsh-po-send-delay"
+              className="dsh-po-input"
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max={MAX_OPTIMIZE_SEND_DELAY_MS}
+              step="100"
+              value={draft.sendDelayMs}
+              onChange={handleSendDelayChange}
+              disabled={locked}
+              aria-invalid={evaluation.sendDelayError ? 'true' : 'false'}
+              aria-describedby={evaluation.sendDelayError ? 'dsh-po-send-delay-error' : undefined}
+              data-dsh-po-field="optimizeSendDelayMs"
+            />
+            {evaluation.sendDelayError ? <p id="dsh-po-send-delay-error" role="alert" className="dsh-po-error">{evaluation.sendDelayError}</p> : null}
           </div>
         </div>
         <div className="dsh-po-disclosures">
           <Disclosure
             section="standard"
             title="改写规则"
-            hint="所有内联优化共用的基础要求，默认由插件提供。"
+            hint="所有改写角色共用的基础要求"
             tag={systemIsDefault ? '内置默认' : '已自定义'}
             tagTone={systemIsDefault ? 'neutral' : 'info'}
             open={panels.standard}
@@ -876,7 +899,7 @@ export function PromptOptimizerSettings({ controller, form }) {
           <Disclosure
             section="history"
             title="历史消息"
-            hint="控制内联优化带入多少最近会话、保留多少字数，以及聊天记录里的消息标识。"
+            hint="带入的最近对话与长度上限"
             tag={historyIsDefault ? '内置默认' : '已自定义'}
             tagTone={historyIsDefault ? 'neutral' : 'info'}
             open={panels.history}
@@ -888,9 +911,9 @@ export function PromptOptimizerSettings({ controller, form }) {
 
           <Disclosure
             section="prompt-groups"
-            title="优化职业"
-            hint="为不同任务准备不同的职业视角；可启用、停用、新建或编辑职业。"
-            tag={enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个职业` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个职业`}
+            title="改写角色"
+            hint="管理内置与自定义改写角色"
+            tag={enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个改写角色` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个改写角色`}
             tagTone={enabledSceneCount === draft.groups.length ? 'neutral' : 'info'}
             open={panels.scenes}
             onToggle={() => { togglePanel('scenes') }}
@@ -917,7 +940,7 @@ export function PromptOptimizerSettings({ controller, form }) {
           <Disclosure
             section="smart-preview"
             title="提示词预览"
-            hint="只读查看「智能匹配」下合并后的完整提示词、历史与原文变量、字符统计；固定其他职业时，实际发送的提示词只包含所选职业。"
+            hint="只读查看当前生效的完整改写提示词"
             tag="只读"
             tagTone="quiet"
             open={panels.preview}
@@ -932,13 +955,13 @@ export function PromptOptimizerSettings({ controller, form }) {
       <section className="dsh-po-section" data-dsh-po-section="expert" data-dsh-po-group="expert" aria-labelledby="dsh-po-expert-title">
         <div className="dsh-po-section-heading">
           <h3 className="dsh-po-section-title" id="dsh-po-expert-title">提示词专家</h3>
-          <p className="dsh-po-hint">只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化。这里集中管理它的角色与工作规则。</p>
+          <p className="dsh-po-hint">仅影响「提示词专家」会话模式。</p>
         </div>
         <div className="dsh-po-disclosures">
           <Disclosure
             section="expert-prompt"
             title="角色与工作规则"
-            hint="定义提示词专家的身份、工作方式和输出习惯，只影响该模式的后续请求。"
+            hint="定义该模式的身份、工作方式和输出习惯"
             tag={expertIsDefault ? '内置默认' : '已自定义'}
             tagTone={expertIsDefault ? 'neutral' : 'info'}
             open={panels.expert}
@@ -996,7 +1019,7 @@ export function PromptOptimizerSettings({ controller, form }) {
         >
           <div className="dsh-po-reset-copy">
             <h4 id="dsh-po-reset-confirm-title">恢复插件的全部默认设置？</h4>
-            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：关闭「发送前自动优化」，把「思考档位限制」恢复为默认的 low（开启低档思考），并把默认职业切回「智能匹配」；还原改写规则、历史消息参数、优化职业和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
+            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好，把「思考档位」恢复为默认低档（开启低档思考），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
           </div>
           <div className="dsh-po-reset-actions">
             <button type="button" className="dsh-po-btn is-outline" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>

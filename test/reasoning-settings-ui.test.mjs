@@ -27,13 +27,17 @@ test('settings shows one always-enabled effort select, defaults to low, and offe
   assert.equal(select.props['aria-invalid'], 'false')
   assert.deepEqual(optionValues(select), ['off', 'low', 'high'], 'only ids published by the model are listed')
   const selectCopy = textOf(select)
-  for (const text of ['关闭', '低（low）', '高（high）']) assert.ok(selectCopy.includes(text), `missing effort option label: ${text}`)
-  assert.equal(selectCopy.includes('关闭思考'), false, 'the off option is labelled exactly 关闭')
+  assert.deepEqual(selectCopy.trim(), '关闭低高', 'options display Chinese labels only')
+  assert.equal(/[A-Za-z0-9]/u.test(selectCopy), false, 'no parenthetical English ids or mixed Chinese/English labels')
   const copy = textOf(tree)
-  for (const text of ['思考档位限制', '默认 low（开启低档思考）', '选择「关闭」可关闭思考', '当前模型：test-provider / Test Model（test-model）', '刷新档位']) {
-    assert.ok(copy.includes(text), `missing reasoning settings copy: ${text}`)
+  for (const text of ['思考档位', '刷新', '关闭', '低', '高']) assert.ok(copy.includes(text), `missing strategy settings control: ${text}`)
+  for (const removedHint of ['默认 low（开启低档思考）', '选择「关闭」可关闭思考', '当前模型：', 'test-provider', 'test-model']) {
+    assert.equal(copy.includes(removedHint), false, `ready reasoning field must not show extra explanations: ${removedHint}`)
   }
-  assert.equal(statusNode(tree).props['data-dsh-po-reasoning-status'], 'ready')
+  assert.equal(statusNode(tree), undefined, 'no status paragraph or hidden tooltip is rendered for a normal ready state')
+  const settings = findAll(tree, node => node.props?.['data-dsh-po-reasoning-settings'] !== undefined)[0]
+  assert.equal(findAll(settings, node => node.props?.title !== undefined || node.props?.['data-dsh-po-info'] !== undefined).length, 0, 'no info icon or hover hint is attached to reasoning')
+  assert.equal(select.props['aria-describedby'], undefined, 'normal state has no extra description')
   assert.equal(saveButton(tree).props.disabled, true)
   assert.equal(ui.mutateCalls.length, 0)
   ui.dispose()
@@ -91,9 +95,9 @@ test('third-party ids come from adapter metadata verbatim; refresh reflects a ch
   const { ui, tree } = await mountReady({ reasoningEffort: 'turbo' }, { loadReasoningEfforts: async () => results[reads.length++] })
   let select = byField(tree, 'reasoningEffort')
   assert.deepEqual(optionValues(select), ['off', 'minimal', 'low', 'turbo'])
-  assert.ok(textOf(select).includes('最低（minimal）'))
-  assert.ok(textOf(select).includes('Turbo（turbo）'))
-  assert.ok(textOf(tree).includes('当前模型：vendor / Vendor One（v1）'))
+  assert.deepEqual(findAll(select, node => node.type === 'option').map(textOf), ['关闭', '最低', '低', '自定义档位'], 'known ids localize; opaque third-party ids get a Chinese-only fallback')
+  assert.equal(/[A-Za-z]/u.test(textOf(select)), false, 'adapter ids remain values only, never mixed into visible labels')
+  assert.equal(textOf(tree).includes('vendor'), false, 'ready reasoning field hides model metadata')
   assert.equal(reads.length, 1)
 
   oneByAction(tree, 'refresh-reasoning-efforts').props.onClick()
@@ -104,10 +108,13 @@ test('third-party ids come from adapter metadata verbatim; refresh reflects a ch
   assert.equal(reads.length, 2)
   assert.deepEqual(optionValues(select), ['turbo', 'off', 'high'], 'only the disabled saved marker plus actually published ids')
   assert.equal(findAll(select, node => node.type === 'option' && node.props.value === 'turbo')[0].props.disabled, true)
-  assert.ok(textOf(refreshed).includes('当前模型：vendor / Vendor Two（v2）'))
-  assert.equal(textOf(refreshed).includes('Turbo（turbo）'), false)
+  const refreshedSelect = byField(refreshed, 'reasoningEffort')
+  assert.deepEqual(findAll(refreshedSelect, node => node.type === 'option').map(textOf), ['已保存的档位（当前模型不支持）', '关闭', '高'], 'the disabled saved marker and published labels contain no English ids')
+  assert.equal(/[A-Za-z]/u.test(textOf(refreshedSelect)), false)
+  assert.equal(textOf(refreshed).includes('Turbo'), false)
   const warning = findAll(refreshed, node => node.props?.['data-dsh-po-reasoning-error'] === 'unsupported')[0]
-  assert.match(textOf(warning), /不支持已保存的档位「turbo」.*回退到默认策略/)
+  assert.match(textOf(warning), /不支持已保存的档位「自定义档位」.*回退到默认策略/)
+  assert.equal(/[A-Za-z]/u.test(textOf(warning)), false, 'the warning also uses the Chinese-only presentation label')
   ui.dispose()
 })
 
@@ -125,26 +132,30 @@ test('a failed read shows an actionable coded error, hides the select, and manua
   assert.equal(statusNode(tree).props.role, 'alert')
   assert.match(textOf(statusNode(tree)), /重新打开 DSH.*（ROUTE_UNAVAILABLE）/)
   assert.equal(byField(tree, 'reasoningEffort'), undefined)
-  assert.equal(findAll(tree, node => node.type === 'option' && ['off', 'low', 'high', 'max'].includes(node.props.value)).length, 0, 'a failed lookup is never replaced with a guessed fixed menu')
+  const reasoningField = findAll(tree, node => node.props?.['data-dsh-po-reasoning-settings'] !== undefined)[0]
+  assert.equal(findAll(reasoningField, node => node.type === 'select' || node.type === 'option').length, 0, 'a failed reasoning lookup is never replaced with a guessed fixed menu; other controls are unrelated')
 
   oneByAction(tree, 'refresh-reasoning-efforts').props.onClick()
   ui.render()
   await flush()
   const recovered = ui.render()
-  assert.equal(statusNode(recovered).props['data-dsh-po-reasoning-status'], 'ready')
+  assert.equal(statusNode(recovered), undefined, 'recovery returns to the clean ready state without extra copy')
   assert.equal(calls, 2)
-  assert.equal(byField(recovered, 'reasoningEffort').props.value, 'low')
-  assert.deepEqual(optionValues(byField(recovered, 'reasoningEffort')), ['off', 'low', 'high', 'max'])
-  assert.ok(textOf(recovered).includes('当前模型：deepseek-official / DeepSeek-V4.1-Flash（deepseek-flash）'))
+  const recoveredSelect = byField(recovered, 'reasoningEffort')
+  assert.equal(recoveredSelect.props.value, 'low')
+  assert.deepEqual(optionValues(recoveredSelect), ['off', 'low', 'high', 'max'])
+  assert.deepEqual(findAll(recoveredSelect, node => node.type === 'option').map(textOf), ['关闭', '低', '高', '最高'], 'max is presented as 最高 and every label stays Chinese-only')
+  assert.equal(textOf(recovered).includes('deepseek-official'), false)
   ui.dispose()
 })
 
 test('a model without published levels shows a clear fallback state and never fabricates options', async () => {
   const { ui, tree } = await mountReady({}, { reasoningEfforts: { model: { provider: 'p', id: 'plain', name: 'plain' }, efforts: [] } })
   assert.equal(statusNode(tree).props['data-dsh-po-reasoning-status'], 'unsupported')
-  assert.match(textOf(tree), /没有公布可调思考档位.*沿用默认策略/)
+  assert.match(textOf(tree), /未公布思考档位.*沿用默认策略/)
   assert.equal(byField(tree, 'reasoningEffort'), undefined)
-  assert.equal(findAll(tree, node => node.type === 'option' && node.props.value === 'off').length, 0)
+  const reasoningField = findAll(tree, node => node.props?.['data-dsh-po-reasoning-settings'] !== undefined)[0]
+  assert.equal(findAll(reasoningField, node => node.type === 'option').length, 0, 'unsupported reasoning model shows no fabricated options')
   ui.dispose()
 })
 
@@ -158,7 +169,7 @@ test('the default low choice is flagged when the active model does not publish l
   assert.equal(findAll(select, node => node.type === 'option' && node.props.value === 'low')[0].props.disabled, true)
   const warning = findAll(tree, node => node.props?.['data-dsh-po-reasoning-error'] === 'unsupported')[0]
   assert.ok(warning)
-  assert.match(textOf(warning), /不支持已保存的档位「low」.*回退到默认策略/)
+  assert.match(textOf(warning), /不支持已保存的档位「低」.*回退到默认策略/)
   assert.equal(saveButton(tree).props.disabled, true, 'opening the page with an unsupported value alone writes nothing')
 
   select.props.onChange({ target: { value: 'medium' } })

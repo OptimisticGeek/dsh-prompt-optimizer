@@ -1336,7 +1336,7 @@ function pickOptimizationReasoningEffort(info, preferredEffort) {
   if (wanted !== "" && efforts.includes(wanted)) return wanted;
   return pickReasoningEffort(info);
 }
-async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort }) {
+async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort, onDelta }) {
   if (!llm || typeof llm.stream !== "function") throw publicError("LLM_UNAVAILABLE");
   if (!route || typeof route.provider !== "string" || typeof route.model !== "string") throw publicError("NO_MODEL");
   const partials = /* @__PURE__ */ new Map();
@@ -1349,6 +1349,15 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
       order.push(index);
     }
     return partial;
+  };
+  const visibleText = () => order.filter((index) => partials.get(index).type === "text").map((index) => partials.get(index).text).join("");
+  let lastNotified = "";
+  const notify = () => {
+    if (typeof onDelta !== "function") return;
+    const text = visibleText();
+    if (text === lastNotified) return;
+    lastNotified = text;
+    onDelta(text);
   };
   let finish;
   const options = {
@@ -1371,7 +1380,10 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
     for await (const chunk of stream) {
       if (chunk?.type === "text-delta") {
         const partial = ensure(chunk.index, "text");
-        if (partial.type === "text" && !partial.closed) partial.text += chunk.text;
+        if (partial.type === "text" && !partial.closed) {
+          partial.text += chunk.text;
+          notify();
+        }
       } else if (chunk?.type === "block-start") {
         ensure(chunk.index, chunk.blockType);
       } else if (chunk?.type === "block-end") {
@@ -1379,6 +1391,7 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
         if (!partial.closed) {
           partial.closed = true;
           if (chunk.block?.type === "text" && typeof chunk.block.text === "string") partial.text = chunk.block.text;
+          notify();
         }
       } else if (chunk?.type === "finish") {
         finish = chunk.reason;
@@ -1392,14 +1405,13 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (finish.kind === "error" || finish.kind === "aborted") throw publicError(finish.failure?.code);
   if (finish.kind === "max-tokens") throw publicError("OUTPUT_TRUNCATED");
   if (finish.kind !== "stop") throw publicError("UNEXPECTED_OUTPUT");
-  const textPartials = order.filter((index) => partials.get(index).type === "text").map((index) => partials.get(index).text);
-  if (textPartials.length === 0) throw publicError("EMPTY_RESPONSE");
-  return textPartials.join("");
+  if (order.filter((index) => partials.get(index).type === "text").length === 0) throw publicError("EMPTY_RESPONSE");
+  return visibleText();
 }
 function compressBlankLines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim() !== "").join("\n");
 }
-async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference }) {
+async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference, onDelta }) {
   const info = reasoningEffort === void 0 || maxTokens === void 0 ? await resolveOptimizationModelInfo({ llm, route, signal }) : void 0;
   const effort = reasoningEffort === void 0 ? pickOptimizationReasoningEffort(info, reasoningPreference ?? OPTIMIZATION_REASONING_EFFORT) : reasoningEffort;
   const tokenBudget = maxTokens === void 0 ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens;
@@ -1410,6 +1422,7 @@ async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversa
     signal,
     maxTokens: tokenBudget,
     reasoningEffort: effort,
+    onDelta,
     messages: [{ role: "user", content: [{ type: "text", text: buildOptimizationUserPrompt(text, { smartPrompt, conversationContext }) }] }]
   });
   const optimizedText = compressBlankLines(String(raw ?? "").trim());
@@ -1707,6 +1720,22 @@ function readConversationContext(ctx, sessionId, options) {
   }
 }
 
+// src/shared/mouse-strategy.js
+var OPTIMIZE_MOUSE_ACTIONS = Object.freeze([
+  Object.freeze({ id: "off", label: "关闭" }),
+  Object.freeze({ id: "optimize", label: "仅优化" }),
+  Object.freeze({ id: "send", label: "优化并发送" })
+]);
+var OPTIMIZE_MOUSE_ACTION_IDS = Object.freeze(OPTIMIZE_MOUSE_ACTIONS.map((action) => action.id));
+var DEFAULT_OPTIMIZE_MOUSE_ACTIONS = Object.freeze({ left: "optimize", right: "send" });
+var DEFAULT_OPTIMIZE_SEND_DELAY_MS = 3e3;
+var LEGACY_STRATEGY_ACTIONS = Object.freeze({
+  disabled: Object.freeze({ left: "off", right: "off" }),
+  "left-only": Object.freeze({ left: "optimize", right: "off" }),
+  "left-only-right-send": Object.freeze({ left: "optimize", right: "send" }),
+  "left-send-right-only": Object.freeze({ left: "send", right: "optimize" })
+});
+
 // src/host/index.js
 var name = PLUGIN_ID;
 var inject = ["llm"];
@@ -1715,8 +1744,18 @@ var Config = Schema.object({
   systemPrompt: Schema.string().default("").volatile(),
   /** Editable 提示词专家 persona; empty follows prompt/expert_default.md. Read live by the integrated preset. */
   expertPrompt: Schema.string().default("").volatile(),
-  /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
+  /** Retired automatic-send preference kept only for saved-config compatibility; never read or shown. */
   optimizeBeforeSend: Schema.boolean().default(false).volatile(),
+  /** Retired two-state preference read only to migrate old configs into optimizeMouseStrategy. */
+  optimizeMouseButtonsSwapped: Schema.boolean().default(false).volatile(),
+  /** Retired preset id kept only to migrate existing saved configs into the two independent actions. */
+  optimizeMouseStrategy: Schema.string().default("").volatile(),
+  /** Independent left-button action: off | optimize | send. Default preserves optimize-only. */
+  optimizeMouseLeftAction: Schema.string().default(DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left).volatile(),
+  /** Independent right-button action: off | optimize | send. Default preserves optimize-and-send. */
+  optimizeMouseRightAction: Schema.string().default(DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right).volatile(),
+  /** Countdown after a successful streamed rewrite before an explicit auto-send submits. */
+  optimizeSendDelayMs: Schema.number().default(DEFAULT_OPTIMIZE_SEND_DELAY_MS).volatile(),
   /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
   reasoningEffort: Schema.string().default(DEFAULT_REASONING_EFFORT).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
@@ -1835,7 +1874,7 @@ async function handleOptimizeRequest(ctx, config, request) {
   }
   const text = body?.text;
   const sessionId = typeof body?.sessionId === "string" ? body.sessionId : void 0;
-  const mode = body?.mode === "auto" ? "auto" : "manual";
+  const mode = body?.mode === "send" || body?.mode === "auto" ? "send" : "manual";
   if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
   const controller = new AbortController();
@@ -1913,6 +1952,142 @@ async function handleOptimizeRequest(ctx, config, request) {
     clientSignal?.removeEventListener("abort", abortOnClientCancel);
   }
 }
+function serverSentEvent(event, payload) {
+  return `event: ${event}
+data: ${JSON.stringify(payload)}
+
+`;
+}
+async function handleOptimizeStreamRequest(ctx, config, request) {
+  const startedAt = Date.now();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: { code: "INVALID_JSON", message: "请求体不是合法 JSON。" } }, 400);
+  }
+  const text = body?.text;
+  const sessionId = typeof body?.sessionId === "string" ? body.sessionId : void 0;
+  const mode = body?.mode === "send" || body?.mode === "auto" ? "send" : "manual";
+  if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
+  if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
+  const runtime = new AbortController();
+  const timeout = setTimeout(() => runtime.abort(), optimizationTimeoutMsFor(text));
+  timeout.unref?.();
+  const clientSignal = request.signal;
+  const encoder = new TextEncoder();
+  let closed = false;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearTimeout(timeout);
+    clientSignal?.removeEventListener("abort", onClientAbort);
+  };
+  function onClientAbort() {
+    closed = true;
+    runtime.abort();
+  }
+  if (clientSignal?.aborted) onClientAbort();
+  else clientSignal?.addEventListener("abort", onClientAbort, { once: true });
+  const stream = new ReadableStream({
+    start(output) {
+      let streamClosed = false;
+      const send = (event, payload) => {
+        if (closed || streamClosed) return;
+        try {
+          output.enqueue(encoder.encode(serverSentEvent(event, payload)));
+        } catch {
+          closed = true;
+        }
+      };
+      const finish = () => {
+        cleanup();
+        if (streamClosed) return;
+        streamClosed = true;
+        try {
+          output.close();
+        } catch {
+        }
+      };
+      const run = async () => {
+        try {
+          if (closed || runtime.signal.aborted) return;
+          const route = resolveModelRoute(ctx, sessionId);
+          if (route === void 0) throw publicError("NO_MODEL");
+          const llm = ctx?.llm ?? ctx?.get?.("llm");
+          const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
+          const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ""));
+          const conversationContext = readConversationContext(ctx, sessionId, historyConfig);
+          const { optimizedText } = await runOptimization({
+            llm,
+            route,
+            text,
+            signal: runtime.signal,
+            smartPrompt,
+            systemPrompt,
+            conversationContext,
+            reasoningPreference: currentReasoningEffort(config),
+            onDelta(raw) {
+              if (closed || runtime.signal.aborted) return;
+              const preview = compressBlankLines(String(raw ?? "").trim());
+              if (preview !== "") send("delta", { text: preview });
+            }
+          });
+          if (closed || runtime.signal.aborted) return;
+          writeOptimizationLog(ctx, {
+            timestamp: new Date(startedAt).toISOString(),
+            level: "info",
+            mode,
+            durationMs: Date.now() - startedAt,
+            success: true,
+            sessionId,
+            groupId: group.id,
+            contextChars: Array.from(conversationContext).length,
+            before: text,
+            after: optimizedText
+          });
+          send("done", { ok: true, optimizedText, group: { id: group.id, label: group.label } });
+        } catch (error) {
+          const clientAborted = clientSignal?.aborted === true;
+          const failure = error instanceof OptimizerError ? error : publicError(runtime.signal.aborted ? "TIMEOUT" : error?.code, error);
+          writeOptimizationLog(ctx, {
+            timestamp: new Date(startedAt).toISOString(),
+            level: clientAborted ? "warn" : "error",
+            mode,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorCode: clientAborted ? "CLIENT_ABORTED" : failure.code,
+            sessionId,
+            before: text,
+            after: null
+          });
+          if (!clientAborted) {
+            ctx?.logger?.warn?.(`${PLUGIN_ID}: optimization stream failed (${failure.code})`);
+            send("error", { ok: false, error: { code: failure.code, message: failure.message } });
+          }
+        } finally {
+          finish();
+        }
+      };
+      void run();
+    },
+    cancel() {
+      closed = true;
+      runtime.abort();
+      cleanup();
+    }
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      "connection": "keep-alive",
+      "x-accel-buffering": "no"
+    }
+  });
+}
 function apply(ctx, config) {
   if (typeof ctx.provide === "function") {
     ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) });
@@ -1926,6 +2101,12 @@ function apply(ctx, config) {
       methods: ["POST"],
       requestBody: "buffered",
       fetch: (request) => handleOptimizeRequest(ctx, config, request)
+    }));
+    scoped.effect(() => scoped.connection.fetch.register({
+      path: `${API_PREFIX}/optimize/stream`,
+      methods: ["POST"],
+      requestBody: "buffered",
+      fetch: (request) => handleOptimizeStreamRequest(ctx, config, request)
     }));
     scoped.effect(() => scoped.connection.fetch.register({
       path: `${API_PREFIX}/reasoning-efforts`,
@@ -1943,6 +2124,7 @@ export {
   currentReasoningEffort,
   currentSystemPrompt,
   handleOptimizeRequest,
+  handleOptimizeStreamRequest,
   handleReasoningEffortsRequest,
   inject,
   name

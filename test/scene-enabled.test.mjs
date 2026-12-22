@@ -244,7 +244,7 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   assert.equal(toggle.props.disabled, false)
   assert.ok(toggle.props['aria-label'].includes(getBuiltinPromptGroups()[0].label))
   assert.ok(textOf(sceneEntry(next, 'dev')).includes('已启用'))
-  assert.ok(textOf(next).includes('停用后不会注入「智能匹配」'))
+  assert.ok(textOf(next).includes('点击编辑；停用后不参与优化，配置仍保留'))
   assert.equal(saveButton(next).props.disabled, true)
 
   toggle.props.onClick()
@@ -256,7 +256,7 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   assert.equal(saveButton(next).props.disabled, false, 'a staged disable enables the single Save')
   assert.equal(ui.mutateCalls.length, 0, 'clicking a scene switch does not write immediately')
   assert.equal(ui.snapshot.value.groupsJson, '')
-  assert.ok(textOf(oneByAction(next, 'toggle-scenes')).includes(`${getBuiltinPromptGroups().length - 1} 个已启用 / ${getBuiltinPromptGroups().length} 个职业`))
+  assert.ok(textOf(oneByAction(next, 'toggle-scenes')).includes(`${getBuiltinPromptGroups().length - 1} 个已启用 / ${getBuiltinPromptGroups().length} 个改写角色`))
 
   saveButton(next).props.onClick()
   await flush()
@@ -282,22 +282,19 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   ui.dispose()
 })
 
-test('default-scene options hide disabled scenes, and disabling a fixed default falls back to smart in the same save', async () => {
+test('disabling a legacy saved default still falls back to smart in the same atomic save without showing a default-career selector', async () => {
   const groups = [scene('dev', '开发'), scene('ops', '运维')]
   const stored = groupsJsonOf(groups)
   const { ui, tree } = await mountPage({ selectedGroupId: 'ops', groupsJson: stored })
-  assert.equal(byField(tree, 'selectedGroupId').props.value, 'ops')
-  assert.deepEqual(findAll(byField(tree, 'selectedGroupId'), node => node.type === 'option').map(node => node.props.value), ['smart', 'dev', 'ops'])
+  assert.equal(byField(tree, 'selectedGroupId'), undefined, 'legacy default career is no longer a primary control')
+  assert.equal(textOf(tree).includes('兼容的默认改写角色'), false)
 
   oneByAction(tree, 'toggle-scenes').props.onClick()
   let next = ui.render()
   sceneSwitch(next, 'ops').props.onClick()
   next = ui.render()
-  assert.equal(byField(next, 'selectedGroupId').props.value, 'smart', 'the disabled fixed default moves to smart')
-  assert.deepEqual(findAll(byField(next, 'selectedGroupId'), node => node.type === 'option').map(node => node.props.value), ['smart', 'dev'])
   assert.equal(sceneSwitch(next, 'ops').props['aria-checked'], false)
   assert.equal(ui.mutateCalls.length, 0, 'both changes remain a staged draft')
-  assert.equal(byField(next, 'selectedGroupId').props.disabled, false)
   assert.equal(ui.snapshot.value.selectedGroupId, 'ops')
 
   saveButton(next).props.onClick()
@@ -307,20 +304,17 @@ test('default-scene options hide disabled scenes, and disabling a fixed default 
   assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['groupsJson', 'selectedGroupId'])
   assert.equal(ui.snapshot.value.selectedGroupId, 'smart')
   assert.equal(parsePromptGroups(ui.snapshot.value.groupsJson).find(group => group.id === 'ops').enabled, false)
-  assert.deepEqual(findAll(byField(next, 'selectedGroupId'), node => node.type === 'option').map(node => node.props.value), ['smart', 'dev'])
 
   sceneSwitch(next, 'ops').props.onClick()
   next = ui.render()
   assert.equal(sceneSwitch(next, 'ops').props['aria-checked'], true)
-  assert.deepEqual(findAll(byField(next, 'selectedGroupId'), node => node.type === 'option').map(node => node.props.value), ['smart', 'dev', 'ops'], 'the option returns as soon as the scene is re-enabled in the draft')
   saveButton(next).props.onClick()
   await flush()
   next = ui.render()
   assert.equal(ui.mutateCalls.length, 2)
   assert.deepEqual(ui.mutateCalls[1].ops.map(op => op.path[0]), ['groupsJson'])
   assert.equal(parsePromptGroups(ui.snapshot.value.groupsJson).find(group => group.id === 'ops').enabled, true)
-  assert.equal(byField(next, 'selectedGroupId').props.value, 'smart')
-  assert.deepEqual(findAll(byField(next, 'selectedGroupId'), node => node.type === 'option').map(node => node.props.value), ['smart', 'dev', 'ops'])
+  assert.equal(ui.snapshot.value.selectedGroupId, 'smart')
   ui.dispose()
 })
 
@@ -343,29 +337,20 @@ test('read-only settings keep scene switches visible but non-toggleable', async 
   ui.dispose()
 })
 
-test('composer scene dropdown lists only enabled scenes and falls back to smart when the saved fixed scene is disabled', async () => {
+test('composer renders only the optimize button: the old role dropdown and recovery sparkle icon are removed regardless of saved fixed scene', async () => {
   const definition = await loadClientDefinition()
   const raw = groupsJsonOf(threeScenes())
   const ui = mountToolbar(definition, {
     status: 'ready', writable: true, revision: 1,
-    value: settingsValue({ selectedGroupId: 'qa', groupsJson: raw }),
-  })
-  let tree = ui.render()
-  let select = findAll(tree, node => node.type === 'select' && node.props?.['data-dsh-po-action'] === 'group')[0]
-  assert.ok(select)
-  assert.deepEqual(findAll(select, node => node.type === 'option').map(node => node.props.value), ['smart', 'dev', 'ops'])
-  assert.equal(select.props.value, 'smart', 'disabled saved scene never leaves the composer select blank')
-  assert.ok(findAll(select, node => node.type === 'option').every(node => node.props.value !== 'qa'))
-
-  ui.snapshot.value = { ...ui.snapshot.value, selectedGroupId: 'ops' }
-  tree = ui.render()
-  select = findAll(tree, node => node.type === 'select' && node.props?.['data-dsh-po-action'] === 'group')[0]
-  assert.equal(select.props.value, 'ops')
-
-  ui.snapshot.value = { ...ui.snapshot.value, selectedGroupId: 'dev', groupsJson: groupsJsonOf([scene('dev', '开发', false), scene('ops', '运维')]) }
-  tree = ui.render()
-  select = findAll(tree, node => node.type === 'select' && node.props?.['data-dsh-po-action'] === 'group')[0]
-  assert.deepEqual(findAll(select, node => node.type === 'option').map(node => node.props.value), ['smart', 'ops'])
-  assert.equal(select.props.value, 'smart')
+    value: settingsValue({ selectedGroupId: 'ops', groupsJson: raw }),
+  }, { input: { draft: '写周报', phase: 'plain', occurrences: [] } })
+  const tree = ui.render()
+  assert.equal(findAll(tree, node => node.type === 'select').length, 0, 'no role/scene dropdown in the composer')
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-action'] === 'group').length, 0)
+  const buttons = findAll(tree, node => node.type === 'button')
+  assert.equal(buttons.length, 1, 'only the unified optimize button remains')
+  assert.equal(buttons[0].props['data-dsh-po-action'], 'optimize-gesture')
+  assert.equal(findAll(tree, node => ['manual', 'retry', 'undo', 'cancel'].includes(node.props?.['data-dsh-po-action'])).length, 0, 'old sparkle/recovery icon actions are not rendered')
+  assert.ok(textOf(buttons[0]).includes('优化'))
   ui.dispose()
 })

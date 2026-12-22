@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Config, apply, currentExpertPrompt, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest } from '../index.js'
+import { Config, apply, currentExpertPrompt, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest, handleOptimizeStreamRequest } from '../index.js'
 import {
   OPTIMIZATION_REASONING_EFFORT, OPTIMIZER_OUTPUT_TOKEN_CEILING, OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR,
   OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN, desiredOutputTokens, optimizationTimeoutMsFor, outputTokenBudgetFor,
@@ -56,6 +56,11 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.expertPrompt.get(), '', 'empty means the built-in expert default')
   assert.equal(resolved.optimizeBeforeSend.get(), false)
   assert.equal(resolved.reasoningEffort.get(), 'low', 'thinking is enabled at the low level by default; off is a selectable option')
+  assert.equal(resolved.optimizeMouseButtonsSwapped.get(), false, 'legacy two-state swap is dormant')
+  assert.equal(resolved.optimizeMouseStrategy.get(), '', 'the retired preset id defaults to empty so new independent fields take effect')
+  assert.equal(resolved.optimizeMouseLeftAction.get(), 'optimize', 'left defaults to optimize-only')
+  assert.equal(resolved.optimizeMouseRightAction.get(), 'send', 'right defaults to optimize-and-send')
+  assert.equal(resolved.optimizeSendDelayMs.get(), 3000, 'review delay before automatic send defaults to 3000ms')
   assert.equal(resolved.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(resolved.groupsJson.get(), '', 'empty means the built-in catalogue')
   assert.equal(resolved.iterationProfilesJson.get(), '', 'retired workflow field stays parseable with its old default')
@@ -63,7 +68,7 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.autoIterateWithoutAsking.get(), false, 'retired workflow field stays parseable with its old default')
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'historyConfigJson', 'iterationProfileId', 'iterationProfilesJson', 'optimizeBeforeSend', 'reasoningEffort', 'selectedGroupId', 'systemPrompt'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'historyConfigJson', 'iterationProfileId', 'iterationProfilesJson', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeMouseStrategy', 'optimizeSendDelayMs', 'reasoningEffort', 'selectedGroupId', 'systemPrompt'])
   assert.equal(resolved.historyConfigJson.get(), '', 'empty history settings follow the built-in defaults')
   assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), getBuiltinPromptGroups().map(group => group.label))
 })
@@ -251,6 +256,112 @@ test('runOptimization respects a lower model output cap, falls back safely witho
   await runOptimization({ llm: capped, route, systemPrompt: '规则', text: 'x'.repeat(5000), maxTokens: 7000, reasoningEffort: 'high' })
   assert.equal(seen[2].maxTokens, 7000, 'an explicit budget still wins for callers that need it')
   assert.equal(seen[2].reasoningEffort, 'high')
+})
+
+test('runOptimization emits only accumulated visible text deltas during streaming, never private reasoning', async () => {
+  const deltas = []
+  const chunks = [
+    { type: 'block-start', index: 0, blockType: 'reasoning' }, { type: 'reasoning-delta', index: 0, text: 'private' }, { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'private' } },
+    { type: 'text-delta', index: 1, text: '优化' }, { type: 'text-delta', index: 1, text: '后的\n\n' }, { type: 'text-delta', index: 1, text: '正文' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+  const { ctx } = harness(chunks)
+  const result = await runOptimization({ llm: ctx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文', onDelta: text => deltas.push(text) })
+  assert.deepEqual(deltas, ['优化', '优化后的\n\n', '优化后的\n\n正文'])
+  assert.equal(result.optimizedText, '优化后的\n正文', 'blank lines are removed while the newline separating non-blank lines stays')
+  assert.ok(deltas.every(text => !text.includes('private')))
+})
+
+function parseSSE(text) {
+  return text.split('\n\n').filter(Boolean).map(block => {
+    const lines = block.split('\n'); const event = lines.find(line => line.startsWith('event: '))?.slice(7)
+    const data = lines.filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join('\n')
+    return { event, data: JSON.parse(data) }
+  })
+}
+
+test('SSE optimize route emits progressive cleaned preview deltas and a final done with resolved group in one model call', async () => {
+  const chunks = [
+    { type: 'text-delta', index: 0, text: '请先复现' }, { type: 'text-delta', index: 0, text: '问题\n\n再' }, { type: 'text-delta', index: 0, text: '修复' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+  const { ctx, seen } = harness(chunks)
+  const response = await handleOptimizeStreamRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: '报错了', groupId: 'dev', mode: 'send' }))
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-type'), /^text\/event-stream/)
+  assert.equal(response.headers.get('cache-control'), 'no-cache, no-transform')
+  const events = parseSSE(await response.text())
+  assert.deepEqual(events.map(entry => entry.event), ['delta', 'delta', 'delta', 'done'])
+  assert.deepEqual(events.slice(0, 3).map(entry => entry.data.text), ['请先复现', '请先复现问题\n再', '请先复现问题\n再修复'])
+  assert.deepEqual(events[3].data, { ok: true, optimizedText: '请先复现问题\n再修复', group: { id: 'dev', label: '代码匠人' } })
+  assert.equal(seen.length, 1, 'all preview deltas and final come from the same single model call')
+})
+
+test('SSE route sends an error event after partial preview and never a done event when the model fails or returns truncation', async () => {
+  for (const chunks of [
+    [{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'secret detail' } } }],
+    [{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'max-tokens' } }],
+  ]) {
+    const { ctx } = harness(chunks)
+    const response = await handleOptimizeStreamRequest(ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'smart' }))
+    const events = parseSSE(await response.text())
+    assert.deepEqual(events.map(entry => entry.event), ['delta', 'error'])
+    assert.equal(events[0].data.text, '半成品')
+    assert.equal(events[1].data.ok, false)
+    assert.ok(['OPTIMIZE_FAILED', 'OUTPUT_TRUNCATED'].includes(events[1].data.error.code))
+    assert.equal(JSON.stringify(events).includes('secret detail'), false)
+  }
+})
+
+test('SSE validation errors stay ordinary JSON responses without opening the model stream', async () => {
+  const { ctx, seen } = harness(textTurn('never used'))
+  for (const [request, status, code] of [
+    [bodyRequest({ sessionId: 's1', text: '   ' }), 400, 'EMPTY_INPUT'],
+    [bodyRequest({ sessionId: 's1', text: 'x'.repeat(20001) }), 413, 'INPUT_TOO_LONG'],
+    [new Request('http://127.0.0.1/x', { method: 'POST', body: 'not json' }), 400, 'INVALID_JSON'],
+  ]) {
+    const response = await handleOptimizeStreamRequest(ctx, plainConfig(), request)
+    assert.equal(response.status, status)
+    assert.match(response.headers.get('content-type'), /application\/json/)
+    const payload = await response.json()
+    assert.equal(payload.ok, false)
+    assert.equal(payload.error.code, code)
+  }
+  assert.equal(seen.length, 0)
+})
+
+test('client abort during an SSE stream cancels the LLM signal, emits no later done, and logs CLIENT_ABORTED', async () => {
+  const { ctx } = harness([])
+  let seenSignal
+  let calls = 0
+  ctx.llm.stream = options => {
+    seenSignal = options.signal
+    calls += 1
+    return { async *[Symbol.asyncIterator]() {
+      yield { type: 'text-delta', index: 0, text: '第一段' }
+      await new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'ABORT_ERR' })), { once: true }))
+    } }
+  }
+  const client = new AbortController()
+  const request = new Request('http://127.0.0.1/api/dsh-prompt-optimizer/optimize/stream', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 's1', text: '原文', groupId: 'smart' }), signal: client.signal,
+  })
+  const response = await handleOptimizeStreamRequest(ctx, plainConfig(), request)
+  const reader = response.body.getReader()
+  const first = new TextDecoder().decode((await reader.read()).value)
+  assert.match(first, /event: delta/)
+  assert.match(first, /第一段/)
+  client.abort()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    rest += new TextDecoder().decode(value)
+  }
+  assert.equal(seenSignal.aborted, true, 'closing request aborts the upstream model call')
+  assert.equal(rest.includes('event: done'), false, 'no completion is sent after cancellation')
+  assert.equal(rest.includes('event: error'), false, 'client cancellation is not reported as a model error event')
+  assert.equal(calls, 1, 'there is no second/retry call')
 })
 
 test('handleOptimizeRequest gives a long draft a larger model budget and a proportionally longer timeout', async () => {
@@ -486,9 +597,10 @@ test('apply registers POST optimize and GET reasoning metadata on the shared /ap
   assert.deepEqual([...provided.keys()], [EXPERT_PROMPT_SERVICE], 'the withdrawn workflow exposes no policy service to any session')
   assert.deepEqual(routes.map(route => [route.path, route.methods]), [
     ['/api/dsh-prompt-optimizer/optimize', ['POST']],
+    ['/api/dsh-prompt-optimizer/optimize/stream', ['POST']],
     ['/api/dsh-prompt-optimizer/reasoning-efforts', ['GET']],
   ])
-  assert.deepEqual(routes.map(route => route.requestBody), ['buffered', 'buffered'])
+  assert.deepEqual(routes.map(route => route.requestBody), ['buffered', 'buffered', 'buffered'])
 })
 
 test('currentSystemPrompt follows the built-in smart prompt for an empty setting and preserves custom text verbatim', () => {
@@ -548,9 +660,12 @@ test('currentOptimizationProfile injects all roles only for smart and only one r
 test('optimization logs every run with timestamp, duration, mode, before and after under the fixed directory', async () => {
   const logFile = logFilePathFor(new Date())
   rmSync(logFile, { force: true })
-  const auto = harness(textTurn('自动优化后的结果'))
-  const autoResponse = await handleOptimizeRequest(auto.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '自动优化原文', mode: 'auto' }))
-  assert.equal(autoResponse.status, 200)
+  const send = harness(textTurn('优化并发送后的结果'))
+  const sendResponse = await handleOptimizeRequest(send.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '优化并发送原文', mode: 'send' }))
+  assert.equal(sendResponse.status, 200)
+  const legacySend = harness(textTurn('旧协议映射的结果'))
+  const legacyResponse = await handleOptimizeRequest(legacySend.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '旧版调用原文', mode: 'auto' }))
+  assert.equal(legacyResponse.status, 200)
   const manual = harness(textTurn('手动优化后的结果'))
   const manualResponse = await handleOptimizeRequest(manual.ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '手动优化原文' }))
   assert.equal(manualResponse.status, 200)
@@ -562,15 +677,16 @@ test('optimization logs every run with timestamp, duration, mode, before and aft
   assert.equal(path.dirname(logFile), resolveLogDirectory(), 'log file stays under the fixed directory')
   assert.match(path.basename(logFile), /^\d{4}-\d{2}-\d{2}\.log$/)
   const records = readFileSync(logFile, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  assert.equal(records.length, 3)
+  assert.equal(records.length, 4)
   for (const record of records) {
     assert.equal(typeof record.timestamp, 'string')
     assert.equal(Number.isNaN(Date.parse(record.timestamp)), false, 'timestamp is a valid ISO time')
     assert.equal(typeof record.durationMs, 'number')
     assert.ok(record.durationMs >= 0)
-    assert.ok(['auto', 'manual'].includes(record.mode))
+    assert.ok(['send', 'manual'].includes(record.mode), 'legacy auto requests are logged as explicit send; retired implicit mode never returns')
   }
-  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after, contextChars: records[0].contextChars }, { level: 'info', mode: 'auto', success: true, before: '自动优化原文', after: '自动优化后的结果', contextChars: 0 })
-  assert.deepEqual({ level: records[1].level, mode: records[1].mode, success: records[1].success, before: records[1].before, after: records[1].after, contextChars: records[1].contextChars }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果', contextChars: 0 })
-  assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, errorCode: records[2].errorCode }, { level: 'error', mode: 'manual', success: false, before: '失败原文', after: null, errorCode: 'OPTIMIZE_FAILED' })
+  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after, contextChars: records[0].contextChars }, { level: 'info', mode: 'send', success: true, before: '优化并发送原文', after: '优化并发送后的结果', contextChars: 0 })
+  assert.deepEqual({ mode: records[1].mode, before: records[1].before, after: records[1].after }, { mode: 'send', before: '旧版调用原文', after: '旧协议映射的结果' })
+  assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, contextChars: records[2].contextChars }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果', contextChars: 0 })
+  assert.deepEqual({ level: records[3].level, mode: records[3].mode, success: records[3].success, before: records[3].before, after: records[3].after, errorCode: records[3].errorCode }, { level: 'error', mode: 'manual', success: false, before: '失败原文', after: null, errorCode: 'OPTIMIZE_FAILED' })
 })

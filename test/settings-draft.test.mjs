@@ -8,7 +8,6 @@ import {
 import { checkSettingsDraft, createSettingsDraft } from '../src/client/settings-draft.js'
 
 const freshValue = () => JSON.parse(JSON.stringify({
-  optimizeBeforeSend: true,
   selectedGroupId: 'smart',
   systemPrompt: '',
   expertPrompt: '',
@@ -20,7 +19,7 @@ const freshValue = () => JSON.parse(JSON.stringify({
 test('a fresh draft mirrors the accepted defaults and produces no write', () => {
   const value = freshValue()
   const draft = createSettingsDraft(value)
-  assert.equal(draft.auto, true)
+  assert.equal('auto' in draft, false, 'the retired automatic-optimization flag is neither editable nor read into drafts')
   assert.equal(draft.selectedGroupId, 'smart')
   assert.equal(draft.systemPrompt, normalizeSystemPrompt(DEFAULT_SMART_PROMPT))
   assert.equal(draft.expertPrompt, normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT))
@@ -43,7 +42,6 @@ test('a fresh draft mirrors the accepted defaults and produces no write', () => 
 test('every everyday and prompt change is staged as one atomic operation list', () => {
   const value = freshValue()
   const draft = createSettingsDraft(value)
-  draft.auto = false
   draft.selectedGroupId = 'dev'
   draft.systemPrompt = `${draft.systemPrompt}\n\n## 额外要求\n称呼我时使用「你」。`
   draft.expertPrompt = `${draft.expertPrompt}\n\n## 额外角色要求\n先给结论。`
@@ -51,12 +49,99 @@ test('every everyday and prompt change is staged as one atomic operation list', 
   const checked = checkSettingsDraft(value, draft)
   assert.equal(checked.dirty, true)
   assert.equal(checked.invalid, false)
-  assert.deepEqual(checked.ops.map(op => op.path[0]), ['optimizeBeforeSend', 'systemPrompt', 'expertPrompt', 'groupsJson', 'selectedGroupId'])
-  assert.equal(checked.ops[0].value, false)
-  assert.ok(checked.ops[1].value.includes('## 额外要求'))
-  assert.ok(checked.ops[2].value.includes('## 额外角色要求'))
-  assert.equal(parsePromptGroups(checked.ops[3].value)[0].description, '把开发想法整理成可以执行的需求。')
-  assert.equal(checked.ops[4].value, 'dev')
+  assert.deepEqual(checked.ops.map(op => op.path[0]), ['systemPrompt', 'expertPrompt', 'groupsJson', 'selectedGroupId'])
+  assert.ok(checked.ops[0].value.includes('## 额外要求'))
+  assert.ok(checked.ops[1].value.includes('## 额外角色要求'))
+  assert.equal(parsePromptGroups(checked.ops[2].value)[0].description, '把开发想法整理成可以执行的需求。')
+  assert.equal(checked.ops[3].value, 'dev')
+})
+
+test('independent left/right actions stage freely, clear retired markers and round-trip through save', () => {
+  const value = freshValue()
+  const draft = createSettingsDraft(value)
+  assert.deepEqual([draft.leftMouseAction, draft.rightMouseAction], ['optimize', 'send'], 'defaults keep left optimize-only and right optimize-and-send')
+  assert.equal(draft.sendDelayMs, '3000')
+  draft.leftMouseAction = 'send'
+  draft.rightMouseAction = 'optimize'
+  const changed = checkSettingsDraft(value, draft)
+  assert.equal(changed.invalid, false)
+  assert.equal(changed.dirty, true)
+  assert.deepEqual(changed.ops, [
+    { op: 'set', path: ['optimizeMouseLeftAction'], value: 'send' },
+    { op: 'set', path: ['optimizeMouseRightAction'], value: 'optimize' },
+    { op: 'set', path: ['optimizeMouseStrategy'], value: '' },
+    { op: 'set', path: ['optimizeMouseButtonsSwapped'], value: false },
+  ])
+  assert.deepEqual([changed.normalized.leftMouseAction, changed.normalized.rightMouseAction], ['send', 'optimize'])
+
+  const saved = { ...value, optimizeMouseStrategy: '', optimizeMouseButtonsSwapped: false, optimizeMouseLeftAction: 'off', optimizeMouseRightAction: 'send', optimizeSendDelayMs: 1500 }
+  const restored = createSettingsDraft(saved)
+  assert.deepEqual([restored.leftMouseAction, restored.rightMouseAction], ['off', 'send'], 'one side can be off independently')
+  assert.equal(restored.sendDelayMs, '1500')
+  restored.leftMouseAction = 'send'
+  restored.rightMouseAction = 'send'
+  restored.sendDelayMs = '4500'
+  assert.deepEqual(checkSettingsDraft(saved, restored).ops, [
+    { op: 'set', path: ['optimizeMouseLeftAction'], value: 'send' },
+    { op: 'set', path: ['optimizeMouseRightAction'], value: 'send' },
+    { op: 'set', path: ['optimizeMouseStrategy'], value: '' },
+    { op: 'set', path: ['optimizeMouseButtonsSwapped'], value: false },
+    { op: 'set', path: ['optimizeSendDelayMs'], value: 4500 },
+  ])
+  restored.leftMouseAction = 'off'
+  restored.rightMouseAction = 'off'
+  restored.sendDelayMs = '1500'
+  const bothOff = checkSettingsDraft(saved, restored)
+  assert.equal(bothOff.invalid, false, 'both off is a valid free combination')
+  assert.equal(bothOff.normalized.leftMouseAction, 'off')
+  assert.equal(bothOff.normalized.rightMouseAction, 'off')
+})
+
+test('saved legacy presets and older swapped boolean migrate without a spurious save and are cleared on next action edit', () => {
+  const value = freshValue()
+  for (const [legacy, expected] of [
+    [{ optimizeMouseStrategy: 'disabled' }, ['off', 'off']],
+    [{ optimizeMouseStrategy: 'left-only' }, ['optimize', 'off']],
+    [{ optimizeMouseStrategy: 'left-only-right-send' }, ['optimize', 'send']],
+    [{ optimizeMouseStrategy: 'left-send-right-only' }, ['send', 'optimize']],
+    [{ optimizeMouseButtonsSwapped: true }, ['send', 'optimize']],
+  ]) {
+    const legacyValue = { ...value, ...legacy }
+    const migrated = createSettingsDraft(legacyValue)
+    assert.deepEqual([migrated.leftMouseAction, migrated.rightMouseAction], expected)
+    assert.equal(checkSettingsDraft(legacyValue, migrated).dirty, false, `${JSON.stringify(legacy)} is understood without saving`)
+  }
+  const legacy = { ...value, optimizeMouseStrategy: 'left-send-right-only', optimizeMouseButtonsSwapped: true }
+  const migrated = createSettingsDraft(legacy)
+  migrated.leftMouseAction = 'optimize'
+  migrated.rightMouseAction = 'optimize'
+  assert.deepEqual(checkSettingsDraft(legacy, migrated).ops, [
+    { op: 'set', path: ['optimizeMouseLeftAction'], value: 'optimize' },
+    { op: 'set', path: ['optimizeMouseRightAction'], value: 'optimize' },
+    { op: 'set', path: ['optimizeMouseStrategy'], value: '' },
+    { op: 'set', path: ['optimizeMouseButtonsSwapped'], value: false },
+  ], 'saving new independent actions clears both legacy markers so they cannot override them on reload')
+})
+
+test('send review delay validates bounded whole milliseconds, stages numbers and blocks invalid values', () => {
+  const value = freshValue()
+  const draft = createSettingsDraft(value)
+  draft.sendDelayMs = '4500'
+  let checked = checkSettingsDraft(value, draft)
+  assert.equal(checked.invalid, false)
+  assert.deepEqual(checked.ops, [{ op: 'set', path: ['optimizeSendDelayMs'], value: 4500 }])
+  assert.equal(checked.normalized.sendDelayMs, 4500)
+  draft.sendDelayMs = '0'
+  assert.deepEqual(checkSettingsDraft(value, draft).ops, [{ op: 'set', path: ['optimizeSendDelayMs'], value: 0 }])
+  draft.sendDelayMs = '60000'
+  assert.equal(checkSettingsDraft(value, draft).invalid, false)
+  for (const invalid of ['', '-1', '3.5', 'abc', '60001']) {
+    draft.sendDelayMs = invalid
+    checked = checkSettingsDraft(value, draft)
+    assert.equal(checked.invalid, true, `${invalid} blocks save`)
+    assert.match(checked.sendDelayError, /0–60000.*整数毫秒/)
+    assert.equal(checked.ops.some(op => op.path[0] === 'optimizeSendDelayMs'), false, 'invalid delay never reaches the atomic write')
+  }
 })
 
 test('whitespace-only differences do not dirty the form, and clearing or restoring the default stores blank', () => {
@@ -128,15 +213,15 @@ test('required fields, duplicate names and every length limit are explained per 
   const blank = checkSettingsDraft(value, draft)
   assert.equal(blank.dirty, true)
   assert.equal(blank.invalid, true)
-  assert.equal(blank.errors[blankId].label, '请填写职业名称。')
-  assert.equal(blank.errors[blankId].prompt, '请填写这个职业的改写要求。')
+  assert.equal(blank.errors[blankId].label, '请填写改写角色名称。')
+  assert.equal(blank.errors[blankId].prompt, '请填写这个改写角色的角色要求。')
 
   const duplicate = createSettingsDraft(value)
   duplicate.groups.push({ id: 'custom-two', label: DEFAULT_PROMPT_GROUPS[0].label, description: '', prompt: '一套要求' })
   const duplicated = checkSettingsDraft(value, duplicate)
   assert.equal(duplicated.invalid, true)
-  assert.equal(duplicated.errors.dev.label, '已有同名职业，请换一个名称。')
-  assert.equal(duplicated.errors['custom-two'].label, '已有同名职业，请换一个名称。')
+  assert.equal(duplicated.errors.dev.label, '已有同名改写角色，请换一个名称。')
+  assert.equal(duplicated.errors['custom-two'].label, '已有同名改写角色，请换一个名称。')
 
   const long = createSettingsDraft(value)
   long.groups[0].label = '长'.repeat(MAX_GROUP_LABEL_CHARS + 1)

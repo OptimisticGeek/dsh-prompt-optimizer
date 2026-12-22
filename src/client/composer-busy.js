@@ -1,9 +1,11 @@
 /**
- * Only an automatic send waits inside the composer. Manual optimization is a
- * separate, user-initiated refill and keeps the editor available for editing.
+ * Legacy explicit send waits under the full overlay. An SSE preview is written
+ * into the editor, so both manual and send streaming lock editing while keeping
+ * the preview visible behind the compact cancel bar.
  */
 export function shouldOccupyComposer(state) {
-  return state?.status === 'loading' && state.mode === 'auto'
+  return state?.status === 'waiting-send'
+    || (state?.status === 'loading' && (state.mode === 'send' || state.streaming === true))
 }
 
 /**

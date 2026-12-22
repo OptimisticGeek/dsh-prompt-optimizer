@@ -57,12 +57,17 @@ test('any edited or custom text is preserved byte for byte', () => {
 
 test('Config stays plain volatile primitives and defaults to "not customized"', () => {
   assert.equal(Config.type, 'object')
-  for (const field of ['systemPrompt', 'optimizeBeforeSend', 'reasoningEffort', 'selectedGroupId', 'groupsJson']) {
+  for (const field of ['systemPrompt', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseStrategy', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs', 'reasoningEffort', 'selectedGroupId', 'groupsJson']) {
     assert.equal(Config.dict[field].meta.volatile, true, field + ' remains volatile')
     assert.notEqual(Config.dict[field].type, 'transform', field + ' must not put migration in the config schema')
   }
   assert.equal(Config.dict.systemPrompt.type, 'string')
   assert.equal(Config.dict.optimizeBeforeSend.type, 'boolean')
+  assert.equal(Config.dict.optimizeMouseButtonsSwapped.type, 'boolean')
+  assert.equal(Config.dict.optimizeMouseStrategy.type, 'string')
+  assert.equal(Config.dict.optimizeMouseLeftAction.type, 'string')
+  assert.equal(Config.dict.optimizeMouseRightAction.type, 'string')
+  assert.equal(Config.dict.optimizeSendDelayMs.type, 'number')
   assert.equal(Config.dict.reasoningEffort.type, 'string')
   assert.equal(Config.dict.selectedGroupId.type, 'string')
   assert.equal(Config.dict.groupsJson.type, 'string')
@@ -70,6 +75,11 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(fresh.systemPrompt.get(), '', 'an empty smart prompt follows the built-in default')
   assert.equal(fresh.groupsJson.get(), '', 'an empty catalogue follows the built-in default')
   assert.equal(fresh.optimizeBeforeSend.get(), false)
+  assert.equal(fresh.optimizeMouseButtonsSwapped.get(), false)
+  assert.equal(fresh.optimizeMouseStrategy.get(), '')
+  assert.equal(fresh.optimizeMouseLeftAction.get(), 'optimize')
+  assert.equal(fresh.optimizeMouseRightAction.get(), 'send')
+  assert.equal(fresh.optimizeSendDelayMs.get(), 3000)
   assert.equal(fresh.reasoningEffort.get(), 'low')
   assert.equal(fresh.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(getBuiltinPromptGroups().length, 6, 'all six built-in scenes are enabled by default')

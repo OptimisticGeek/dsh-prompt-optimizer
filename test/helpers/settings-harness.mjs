@@ -7,12 +7,41 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
 let cachedDefinition
+const windowListeners = new Map()
+
+/** Deliver a DOM-style window event to listeners registered by the real bundled client. */
+export function dispatchWindowEvent(type, event = {}) {
+  for (const { listener } of [...(windowListeners.get(type) ?? [])]) listener(event)
+  return event
+}
 
 export async function loadClientDefinition() {
   if (cachedDefinition !== undefined) return cachedDefinition
   const source = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
   let definition
-  vm.runInNewContext(source, { window: { __ModuleLoader__: { load(value) { definition = value } } } }, { filename: 'client.js' })
+  const clientWindow = {
+    __ModuleLoader__: { load(value) { definition = value } },
+    innerWidth: 1806,
+    innerHeight: 1020,
+    setTimeout(callback, delay, ...args) {
+      return globalThis.setTimeout(() => {
+        try { callback(...args) } catch (error) { console.error('client timer callback failed:', error); throw error }
+      }, delay)
+    },
+    clearTimeout: globalThis.clearTimeout,
+    addEventListener(type, listener, options) {
+      const capture = options === true || options?.capture === true
+      const list = windowListeners.get(type) ?? []
+      if (!list.some(entry => entry.listener === listener && entry.capture === capture)) list.push({ listener, capture })
+      windowListeners.set(type, list)
+    },
+    removeEventListener(type, listener, options) {
+      const capture = options === true || options?.capture === true
+      const list = windowListeners.get(type) ?? []
+      windowListeners.set(type, list.filter(entry => entry.listener !== listener || entry.capture !== capture))
+    },
+  }
+  vm.runInNewContext(source, { window: clientWindow }, { filename: 'client.js' })
   cachedDefinition = definition
   return definition
 }
@@ -139,9 +168,13 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
     useEffect(effect, deps) {
       const index = effectCursor++
       const previous = effectRecords[index]
-      if (previous === undefined || deps === undefined || deps.some((value, i) => !Object.is(value, previous[i]))) {
-        effectRecords[index] = deps
-        pendingEffects.push(effect)
+      if (previous === undefined || deps === undefined || deps.some((value, i) => !Object.is(value, previous.deps[i]))) {
+        if (typeof previous?.cleanup === 'function') {
+          try { previous.cleanup() } catch { /* old effect cleanup is best-effort */ }
+        }
+        const record = { deps, cleanup: undefined }
+        effectRecords[index] = record
+        pendingEffects.push(() => { record.cleanup = effect() })
       }
     },
   }
@@ -196,7 +229,15 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
   return {
     snapshot, behavior, form, controller, mutateCalls, setCalls, groupCalls,
     render,
-    dispose() { for (const dispose of disposers) { try { dispose() } catch { /* best-effort cleanup */ } } },
+    dispose() {
+      for (const record of effectRecords) {
+        if (typeof record?.cleanup === 'function') {
+          try { record.cleanup() } catch { /* best-effort cleanup */ }
+          record.cleanup = undefined
+        }
+      }
+      for (const dispose of disposers.reverse()) { try { dispose() } catch { /* best-effort cleanup */ } }
+    },
   }
 }
 

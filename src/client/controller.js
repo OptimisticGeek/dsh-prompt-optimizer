@@ -1,8 +1,9 @@
 /** Browser-side optimizer state machine, undo history, scene selection, preferences, and pre-submit gate. */
-import { requestOptimization, requestReasoningEfforts } from './api.js'
+import { requestOptimization, requestOptimizationStream, requestReasoningEfforts } from './api.js'
 import {
   DEFAULT_SELECTED_GROUP_ID, isGroupEnabled, parsePromptGroups, resolveSelectedGroup,
 } from './prompt-assets.js'
+import { DEFAULT_OPTIMIZE_SEND_DELAY_MS, normalizeSendDelayMs } from '../shared/mouse-strategy.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
 /** Bounded recovery for a settings read racing a plugin/host reload; manual refresh remains available afterwards. */
@@ -15,27 +16,31 @@ function asMessage(error) {
 
 /**
  * Owns everything that must stay consistent across the toolbar and submit
- * wrapper: per-session states, cancellation, refill and undo, scene selection, accepted
- * preferences, and the automatic gate. React components only render immutable snapshots.
+ * wrapper: per-session states, cancellation, refill and undo, scene selection
+ * and one-shot explicit optimize-and-send. Ordinary native sends are never
+ * intercepted for optimization. React components only render immutable snapshots.
  */
 export class PromptOptimizerController {
-  constructor({ ctx, form, api = requestOptimization, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
     this.ctx = ctx
     this.form = form
     this.api = api
+    // Real clients use SSE previews. Tests supplying a custom buffered api keep that transport unless streamApi is injected.
+    this.streamApi = streamApi === undefined ? (api === requestOptimization ? requestOptimizationStream : undefined) : streamApi
     this.effortsApi = effortsApi
     this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter(delay => Number.isFinite(delay) && delay >= 0) : []
     this.sleep = sleep ?? (delay => new Promise(resolve => { setTimeout(resolve, delay) }))
     this.disposed = false
-    this.autoEnabled = false
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID
+    this.optimizeSendDelayMs = DEFAULT_OPTIMIZE_SEND_DELAY_MS
     this.groups = parsePromptGroups(undefined)
     this.states = new Map()
     this.ops = new Map()
-    this.autoResume = new Map()
+    this.pendingResumes = new Map()
     this.listeners = new Set()
     this.opSeq = 0
     this.shellSessions = new WeakMap()
+    this.nativeSubmits = new WeakMap()
     this.patchedProtos = new Map()
     this.uninstallers = []
     this.subscribe = this.subscribe.bind(this)
@@ -67,20 +72,13 @@ export class PromptOptimizerController {
     this.notify()
   }
 
-  /** Track accepted Host config. Turning automatic mode off cancels only automatic work. */
+  /** Track accepted Host config. Retired optimizeBeforeSend is deliberately never read. */
   syncConfig() {
     const snapshot = this.form?.getSnapshot?.()
     const value = snapshot?.status === 'ready' && snapshot.value !== null && typeof snapshot.value === 'object' ? snapshot.value : {}
-    const auto = value.optimizeBeforeSend === true
-    const wasEnabled = this.autoEnabled
-    this.autoEnabled = auto
     this.selectedGroupId = typeof value.selectedGroupId === 'string' && value.selectedGroupId !== '' ? value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
+    this.optimizeSendDelayMs = normalizeSendDelayMs(value.optimizeSendDelayMs)
     this.groups = parsePromptGroups(value.groupsJson)
-    if (wasEnabled && !auto) {
-      for (const [sessionId, op] of [...this.ops]) {
-        if (op.mode === 'auto') this.cancel(sessionId)
-      }
-    }
   }
 
   async writeSetting(field, value, rejectionMessage, failureMessage) {
@@ -96,18 +94,13 @@ export class PromptOptimizerController {
     return true
   }
 
-  /** Persist the composer 自动优化 switch through the shared config form. */
-  async setAuto(enabled) {
-    return await this.writeSetting('optimizeBeforeSend', Boolean(enabled), '自动优化开关保存被拒绝，请检查插件配置权限后重试。', '自动优化开关保存失败，请检查与 DSH Host 的连接后重试。')
-  }
-
   /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
-    if (id === '') throw new Error('请选择有效的职业。')
+    if (id === '') throw new Error('请选择有效的改写角色。')
     const target = this.groups.find(group => group.id === id)
-    if (target !== undefined && !isGroupEnabled(target)) throw new Error('该职业已停用，请先启用后再选择。')
-    return await this.writeSetting('selectedGroupId', id, '职业保存被拒绝，请检查插件配置权限后重试。', '职业保存失败，请检查与 DSH Host 的连接后重试。')
+    if (target !== undefined && !isGroupEnabled(target)) throw new Error('该改写角色已停用，请先启用后再选择。')
+    return await this.writeSetting('selectedGroupId', id, '改写角色保存被拒绝，请检查插件配置权限后重试。', '改写角色保存失败，请检查与 DSH Host 的连接后重试。')
   }
 
   /**
@@ -191,12 +184,178 @@ export class PromptOptimizerController {
 
   /**
    * Optimize one captured draft and apply the result only while the live draft still
-   * matches it. Automatic mode optionally resumes the intercepted native submit with
-   * the refilled text. Every failure path leaves the editor untouched.
+   * matches it. `manual` only refills for review. Explicit `send` requires a native
+   * submit callback and invokes it once after the optimized text is written.
+   * `groupId` is a one-operation career override used by hold-slide mode selection;
+   * it never changes the saved default. Every failure path preserves the draft.
    */
-  async optimize(sessionId, { mode = 'manual', text, actions, resume } = {}) {
+  /** Restore the captured original only while the composer still holds our own preview. */
+  restorePreview(sessionId, op) {
+    if (!op.previewActive || op.userDiverged) return false
+    const live = this.readDraft(sessionId, op.actions)
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) return false
+    try { return this.writeDraft(sessionId, op.original, op.actions) } catch { return false }
+  }
+
+  /** Finish a reviewed optimize-and-send countdown. The native submit is still attempted at most once. */
+  completePendingSend(sessionId, op) {
+    if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+    op.timer = null
+    const baseState = op.sendBaseState
+    const live = this.readDraft(sessionId, op.actions)
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+      this.ops.delete(sessionId)
+      this.pendingResumes.delete(sessionId)
+      this.setState(sessionId, { status: 'error', mode: 'send', original: op.original, message: '内容已变化，已取消自动发送。' })
+      return
+    }
+    this.ops.delete(sessionId)
+    try {
+      op.resume()
+      this.pendingResumes.delete(sessionId)
+      this.setState(sessionId, { ...baseState, status: 'sent' })
+    } catch {
+      this.pendingResumes.delete(sessionId)
+      this.setState(sessionId, { ...baseState, status: 'success' })
+    }
+  }
+
+  /**
+   * One SSE optimization with incremental composer preview. Cancellation and
+   * every failure restore the original while we still own the draft. Only a
+   * validated terminal `done` may refill the final text and, for `send`, call
+   * the captured native submit exactly once. `manual` keeps the result for review.
+   */
+  async optimizeStreaming(sessionId, { mode = 'manual', text, actions, resume, groupId: requestedGroupId } = {}) {
     if (this.disposed || this.ops.has(sessionId)) return
-    if (mode === 'auto' && !this.autoEnabled) return
+    if (mode !== 'manual' && mode !== 'send') return
+    if (mode === 'send' && typeof resume !== 'function') return
+    const shell = this.getShell(sessionId)
+    if (shell !== undefined) {
+      try {
+        const live = shell.state.getSnapshot()
+        if (live.phase !== 'plain' || (live.occurrences?.length ?? 0) > 0) return
+      } catch { return }
+    }
+    let original = text
+    if (original === undefined) original = this.readDraft(sessionId, actions)
+    if (typeof original !== 'string' || original.trim() === '') return
+    const group = resolveSelectedGroup(this.groups, requestedGroupId ?? this.selectedGroupId)
+    const prior = this.states.get(sessionId)
+    if (mode === 'manual' && (prior?.status === 'success' || prior?.status === 'sent')
+      && prior.optimized === original && prior.groupId === group.id) return
+    if (mode === 'manual') this.pendingResumes.delete(sessionId)
+    else this.pendingResumes.set(sessionId, resume)
+    const op = {
+      id: ++this.opSeq, mode, original, abort: new AbortController(), actions,
+      resume: mode === 'send' ? this.pendingResumes.get(sessionId) ?? resume : undefined, groupId: group.id,
+      previewActive: false, expectedDraft: original, userDiverged: false,
+    }
+    this.ops.set(sessionId, op)
+    this.setState(sessionId, { status: 'loading', mode, original, groupId: group.id, streaming: true, preview: '' })
+    const loadingState = { status: 'loading', mode, original, groupId: group.id, streaming: true }
+    let response
+    try {
+      response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
+        onPreview: (preview) => {
+          if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+          if (typeof preview !== 'string' || preview === '' || preview === op.expectedDraft) return
+          const live = this.readDraft(sessionId, op.actions)
+          if (live === null || live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+            op.userDiverged = true
+            op.abort.abort()
+            return
+          }
+          try {
+            if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error('no writable draft')
+          } catch {
+            op.userDiverged = true
+            op.abort.abort()
+            return
+          }
+          op.previewActive = true
+          op.expectedDraft = preview
+          this.setState(sessionId, { ...loadingState, preview })
+        },
+      }, op.abort.signal)
+    } catch (error) {
+      if (this.ops.get(sessionId) !== op) return
+      this.ops.delete(sessionId)
+      this.restorePreview(sessionId, op)
+      if (op.abort.signal.aborted || error?.name === 'AbortError') {
+        this.pendingResumes.delete(sessionId)
+        if (op.userDiverged) {
+          this.setState(sessionId, { status: 'error', mode, original, message: '内容已变化，已取消后续处理。' })
+        } else {
+          this.setState(sessionId, IDLE_STATE)
+        }
+        return
+      }
+      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
+      return
+    }
+    if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+    const optimized = typeof response === 'string' ? response : response?.optimizedText
+    const resolvedGroupId = typeof response?.group?.id === 'string' && response.group.id !== '' ? response.group.id : op.groupId
+    if (typeof optimized !== 'string' || optimized.trim() === '') {
+      this.ops.delete(sessionId)
+      this.restorePreview(sessionId, op)
+      this.pendingResumes.delete(sessionId)
+      this.setState(sessionId, { status: 'error', mode, original, message: '模型未返回结果，原文已恢复。' })
+      return
+    }
+    const live = this.readDraft(sessionId, op.actions)
+    if (live === null) {
+      this.ops.delete(sessionId)
+      this.restorePreview(sessionId, op)
+      this.setState(sessionId, { status: 'error', mode, original, message: '无法定位输入框，原文未改动。' })
+      return
+    }
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+      this.ops.delete(sessionId)
+      this.pendingResumes.delete(sessionId)
+      this.setState(sessionId, { status: 'error', mode, original, message: '内容已变化，未应用本次结果。' })
+      return
+    }
+    try {
+      if (optimized !== op.expectedDraft && !this.writeDraft(sessionId, optimized, op.actions)) throw new Error('no writable draft')
+    } catch {
+      this.ops.delete(sessionId)
+      this.restorePreview(sessionId, op)
+      this.setState(sessionId, { status: 'error', mode, original, message: '无法回填结果，原文未改动。' })
+      return
+    }
+    const changed = optimized !== original
+    const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId }
+    if (mode === 'send' && typeof op.resume === 'function') {
+      const delayMs = normalizeSendDelayMs(this.optimizeSendDelayMs)
+      op.expectedDraft = optimized
+      op.previewActive = true
+      op.sendBaseState = baseState
+      op.waitingSend = true
+      if (delayMs <= 0) {
+        this.completePendingSend(sessionId, op)
+        return
+      }
+      const sendAt = Date.now() + delayMs
+      op.sendAt = sendAt
+      op.timer = setTimeout(() => { this.completePendingSend(sessionId, op) }, delayMs)
+      // Keep the operation owned during the review window; native submit is not called yet.
+      this.setState(sessionId, { ...baseState, status: 'waiting-send', delayMs, sendAt })
+      return
+    }
+    this.ops.delete(sessionId)
+    this.pendingResumes.delete(sessionId)
+    this.setState(sessionId, { ...baseState, status: 'success' })
+  }
+
+  async optimize(sessionId, { mode = 'manual', text, actions, resume, groupId: requestedGroupId } = {}) {
+    if (typeof this.streamApi === 'function') {
+      return await this.optimizeStreaming(sessionId, { mode, text, actions, resume, groupId: requestedGroupId })
+    }
+    if (this.disposed || this.ops.has(sessionId)) return
+    if (mode !== 'manual' && mode !== 'send') return
+    if (mode === 'send' && typeof resume !== 'function') return
     const shell = this.getShell(sessionId)
     if (shell !== undefined) {
       try {
@@ -208,14 +367,14 @@ export class PromptOptimizerController {
     if (original === undefined) original = this.readDraft(sessionId, actions)
     if (typeof original !== 'string' || original.trim() === '') return
     // Smart sends the virtual 'smart' selection; Host injects all scenes for routing in the same single call. A real id sends only itself.
-    const group = resolveSelectedGroup(this.groups, this.selectedGroupId)
+    const group = resolveSelectedGroup(this.groups, requestedGroupId ?? this.selectedGroupId)
     // Do not re-optimize the same text for the same scene; edits, an undo, or an explicit scene change unlock it.
     const prior = this.states.get(sessionId)
-    if (mode === 'manual' && (prior?.status === 'success' || prior?.status === 'auto-sent')
+    if (mode === 'manual' && (prior?.status === 'success' || prior?.status === 'sent')
       && prior.optimized === original && prior.groupId === group.id) return
-    if (mode === 'manual') this.autoResume.delete(sessionId)
-    else if (typeof resume === 'function') this.autoResume.set(sessionId, resume)
-    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === 'auto' ? this.autoResume.get(sessionId) ?? resume : undefined, groupId: group.id }
+    if (mode === 'manual') this.pendingResumes.delete(sessionId)
+    else this.pendingResumes.set(sessionId, resume)
+    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === 'send' ? this.pendingResumes.get(sessionId) ?? resume : undefined, groupId: group.id }
     this.ops.set(sessionId, op)
     this.setState(sessionId, { status: 'loading', mode, original })
     let response
@@ -228,7 +387,7 @@ export class PromptOptimizerController {
         // An abort raised outside cancel() (for example by the transport) must
         // still release the loading state, otherwise the toolbar and submit
         // gate would stay locked forever.
-        this.autoResume.delete(sessionId)
+        this.pendingResumes.delete(sessionId)
         this.setState(sessionId, IDLE_STATE)
         return
       }
@@ -237,7 +396,7 @@ export class PromptOptimizerController {
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
     const optimized = typeof response === 'string' ? response : response?.optimizedText
-    const groupId = typeof response?.group?.id === 'string' && response.group.id !== '' ? response.group.id : op.groupId
+    const resolvedGroupId = typeof response?.group?.id === 'string' && response.group.id !== '' ? response.group.id : op.groupId
     if (typeof optimized !== 'string' || optimized.trim() === '') {
       this.ops.delete(sessionId)
       this.setState(sessionId, { status: 'error', mode, original, message: '模型未返回结果，原文未改动。' })
@@ -265,43 +424,58 @@ export class PromptOptimizerController {
       }
     }
     this.ops.delete(sessionId)
-    const baseState = { mode, original, optimized, changed, groupId }
-    // 自动优化 is one option: once an automatic submit was intercepted, success sends the optimized text.
-    const shouldAutoSend = mode === 'auto' && typeof op.resume === 'function'
-    if (shouldAutoSend) {
+    const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId }
+    // Only an explicit optimize-and-send gesture owns a native submit callback.
+    if (mode === 'send' && typeof op.resume === 'function') {
       try {
         op.resume()
-        this.autoResume.delete(sessionId)
-        this.setState(sessionId, { ...baseState, status: 'auto-sent' })
+        this.pendingResumes.delete(sessionId)
+        this.setState(sessionId, { ...baseState, status: 'sent' })
         return
       } catch {
-        this.autoResume.delete(sessionId)
+        this.pendingResumes.delete(sessionId)
         this.setState(sessionId, { ...baseState, status: 'success' })
         return
       }
     }
-    this.autoResume.delete(sessionId)
+    this.pendingResumes.delete(sessionId)
     this.setState(sessionId, { ...baseState, status: 'success' })
   }
 
-  /** Abort one in-flight request. The draft is never touched by cancellation. */
+  /**
+   * Abort one in-flight request. A legacy buffered call never touched the draft;
+   * an SSE preview restores the captured original only while it still owns the
+   * composer text. The op is removed before aborting, so late events cannot apply.
+   */
   cancel(sessionId) {
     const op = this.ops.get(sessionId)
     if (op === undefined) return false
+    if (op.waitingSend === true) {
+      if (op.timer !== null && op.timer !== undefined) clearTimeout(op.timer)
+      op.timer = null
+      this.ops.delete(sessionId)
+      this.pendingResumes.delete(sessionId)
+      op.abort.abort()
+      // The rewrite is complete: cancelling only the pending send keeps the optimized draft for review.
+      this.setState(sessionId, { ...op.sendBaseState, status: 'success' })
+      return true
+    }
     this.ops.delete(sessionId)
-    this.autoResume.delete(sessionId)
+    this.pendingResumes.delete(sessionId)
     op.abort.abort()
+    this.restorePreview(sessionId, op)
     this.setState(sessionId, IDLE_STATE)
     return true
   }
 
-  /** Retry the failed optimization for the current draft, preserving auto-send when selected. */
+  /** Retry the failed optimization for the current draft, preserving an explicit send intent. */
   async retry(sessionId, actions) {
     const state = this.states.get(sessionId)
     if (this.disposed || state?.status !== 'error' || this.ops.has(sessionId)) return
-    const mode = state.mode === 'auto' && this.autoEnabled ? 'auto' : 'manual'
-    const resume = mode === 'auto' ? this.autoResume.get(sessionId) : undefined
-    await this.optimize(sessionId, { mode, actions, resume })
+    const mode = state.mode === 'send' && this.pendingResumes.has(sessionId) ? 'send' : 'manual'
+    const resume = mode === 'send' ? this.pendingResumes.get(sessionId) : undefined
+    const text = typeof state.original === 'string' && state.original === this.readDraft(sessionId, actions) ? state.original : undefined
+    await this.optimize(sessionId, { mode, actions, resume, text, groupId: state.groupId })
   }
 
   /** Restore the draft captured before a reviewable successful optimization. */
@@ -327,26 +501,38 @@ export class PromptOptimizerController {
     if (sessionId === undefined) return { action: 'pass', clear: false }
     const state = this.states.get(sessionId)
     if (this.ops.has(sessionId) || state?.status === 'loading') return { action: 'block', clear: false }
-    let snapshot
-    try { snapshot = shell.state.getSnapshot() } catch { return { action: 'pass', clear: false } }
-    const draft = snapshot?.draft
-    const transient = state !== undefined && state.status !== 'idle'
-    if (snapshot?.phase !== 'plain' || typeof draft !== 'string' || draft.trim() === ''
-      || (snapshot.occurrences?.length ?? 0) > 0 || draft.trimStart().startsWith('/')) {
-      return { action: 'pass', clear: transient }
+    // Ordinary sends always pass through untouched. Only an explicit
+    // optimize-and-send operation owns its native submit callback.
+    return { action: 'pass', clear: state !== undefined && state.status !== 'idle' }
+  }
+
+  /**
+   * Explicit long-slide confirmation: optimize with a one-operation career
+   * override and, only after a successful rewrite, invoke the current shell's
+   * original native submit exactly once. Never used by ordinary Enter/click sends.
+   */
+  async optimizeAndSend(sessionId, { text, actions, groupId } = {}) {
+    if (this.disposed || this.ops.has(sessionId)) return
+    const shell = this.getShell(sessionId)
+    const nativeSubmit = shell === undefined ? undefined : this.nativeSubmits.get(shell)
+    let original = text
+    if (original === undefined) original = this.readDraft(sessionId, actions)
+    if (typeof nativeSubmit !== 'function') {
+      if (typeof original === 'string' && original.trim() !== '') {
+        this.setState(sessionId, { status: 'error', mode: 'send', original, message: '优化成功前无法连接消息输入区，原文未改动。' })
+      }
+      return
     }
-    // Only the already-optimized text currently in the editor may skip another pass.
-    // Editing a manual result or undoing back to the original unlocks 自动优化 again.
-    if ((state?.status === 'success' || state?.status === 'auto-sent') && draft === state.optimized) {
-      return { action: 'pass', clear: true }
-    }
-    if (!this.autoEnabled) return { action: 'pass', clear: transient }
-    return { action: 'optimize', clear: false }
+    await this.optimize(sessionId, {
+      mode: 'send', text: original, actions, groupId,
+      resume: () => nativeSubmit('queue', 'click'),
+    })
   }
 
   clearOnSubmit(shell) {
     const sessionId = this.shellSessions.get(shell)
     if (sessionId === undefined) return
+    this.pendingResumes.delete(sessionId)
     if (this.states.delete(sessionId)) this.notify()
   }
 
@@ -354,25 +540,25 @@ export class PromptOptimizerController {
     if (shell === null || shell === undefined || sessionId === undefined) return
     this.shellSessions.set(shell, sessionId)
     const proto = Object.getPrototypeOf(shell)
-    if (proto === null || this.patchedProtos.has(proto)) return
-    const originalSubmit = proto.submit
-    if (typeof originalSubmit !== 'function') return
-    const controller = this
-    const wrappedSubmit = function wrappedOptimizerSubmit() {
-      const decision = controller.beforeSubmit(this)
-      if (decision.action === 'block') return undefined
-      if (decision.action === 'optimize') {
-        const id = controller.shellSessions.get(this)
-        const nativeSubmit = () => originalSubmit.apply(this, arguments)
-        void controller.optimize(id, { mode: 'auto', resume: nativeSubmit }).catch(() => {})
-        return undefined
+    if (proto === null) return
+    let originalSubmit = this.patchedProtos.get(proto)
+    if (originalSubmit === undefined) {
+      originalSubmit = proto.submit
+      if (typeof originalSubmit !== 'function') return
+      const controller = this
+      const wrappedSubmit = function wrappedOptimizerSubmit() {
+        const decision = controller.beforeSubmit(this)
+        if (decision.action === 'block') return undefined
+        if (decision.clear) controller.clearOnSubmit(this)
+        return originalSubmit.apply(this, arguments)
       }
-      if (decision.clear) controller.clearOnSubmit(this)
-      return originalSubmit.apply(this, arguments)
+      proto.submit = wrappedSubmit
+      this.patchedProtos.set(proto, originalSubmit)
+      this.uninstallers.push(() => { if (proto.submit === wrappedSubmit) proto.submit = originalSubmit })
     }
-    proto.submit = wrappedSubmit
-    this.patchedProtos.set(proto, originalSubmit)
-    this.uninstallers.push(() => { if (proto.submit === wrappedSubmit) proto.submit = originalSubmit })
+    // Every shell gets a bound pass-through to the original, including shells
+    // sharing an already-patched prototype. Only explicit gesture confirmation reads it.
+    this.nativeSubmits.set(shell, (...args) => originalSubmit.apply(shell, args))
   }
 
   /** Wrap InputHub.shellFor and the shared SessionInputShell.submit prototype. */
@@ -402,9 +588,13 @@ export class PromptOptimizerController {
   dispose() {
     if (this.disposed) return
     this.disposed = true
-    for (const op of [...this.ops.values()]) op.abort.abort()
+    for (const op of [...this.ops.values()]) {
+      if (op.timer !== null && op.timer !== undefined) clearTimeout(op.timer)
+      op.timer = null
+      op.abort.abort()
+    }
     this.ops.clear()
-    this.autoResume.clear()
+    this.pendingResumes.clear()
     this.states.clear()
     this.unsubscribeConfig?.()
     for (const uninstall of this.uninstallers.reverse()) {

@@ -6,35 +6,24 @@
 import { SETTINGS_CSS } from './settings-styles.js'
 
 const COMPOSER_CSS = `
-/* Toolbar and shared auto-optimize switch (composer surface stays untouched). */
-.dsh-po-toolbar{display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
-.dsh-po-action,.dsh-po-auto{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease}
-.dsh-po-action:focus-visible,.dsh-po-auto:focus-visible,.dsh-po-group:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
-@media (hover:hover){
-.dsh-po-action:not(:disabled):hover,.dsh-po-auto:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
-}
-.dsh-po-action:disabled,.dsh-po-auto:disabled{opacity:.45;cursor:not-allowed}
-.dsh-po-action svg,.dsh-po-auto svg{display:block;flex:none}
-.dsh-po-action{width:28px;height:28px;padding:0;flex:none}
-.dsh-po-action.is-retry{color:var(--dsw-alias-state-error-primary,#dc2626)}
-.dsh-po-auto-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(127,127,127,.38));transition:background .16s ease}
-.dsh-po-auto-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .16s ease}
-.dsh-po-auto.is-on{color:var(--dsw-alias-label-primary,inherit)}
-.dsh-po-auto.is-on .dsh-po-auto-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
-.dsh-po-auto.is-on .dsh-po-auto-thumb{transform:translateX(10px)}
-.dsh-po-toolbar-auto{padding:0 6px;flex:none}
-.dsh-po-toolbar-error{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border-radius:50%;background:var(--dsw-alias-state-error-primary,#dc2626);color:#fff;font-size:11px;font-weight:700;line-height:16px}
-.dsh-po-spinner{display:inline-block;flex:none;width:13px;height:13px;box-sizing:border-box;border:1.8px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dsh-po-spin .8s linear infinite;vertical-align:-2px}
-@keyframes dsh-po-spin{to{transform:rotate(360deg)}}
-.dsh-po-group{appearance:auto;-webkit-appearance:auto;box-sizing:border-box;flex:none;max-width:120px;height:28px;margin:0;padding:0 2px;border:0;border-radius:7px;background-color:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease;color-scheme:inherit}
-.dsh-po-group:disabled{opacity:.45;cursor:not-allowed}
-@media (hover:hover){
-.dsh-po-group:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
-}
-.dsh-po-group option{background-color:var(--dsw-alias-bg-base,#1f1f24);color:var(--dsw-alias-label-primary,#eee)}
+/* Sole composer toolbar action: one optimize button plus its upward slide fan. */
+.dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
+.dsh-po-action{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease,box-shadow .15s ease}
+.dsh-po-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-action:disabled{opacity:.45;cursor:not-allowed}
+.dsh-po-action svg{display:block;flex:none}
+.dsh-po-action.dsh-po-optimize{width:auto;min-width:58px;padding:0 10px;flex:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;color:var(--dsw-alias-state-business-primary,#4d6bfe);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 9%,transparent)}
+.dsh-po-action.dsh-po-optimize:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 16%,transparent);color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="pressing"],.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="revealed"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 20%,transparent);color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-action.dsh-po-optimize.is-arming{background:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="cancelled"]{opacity:.6}
+.dsh-po-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.dsh-po-mode-fan{position:absolute;z-index:120;pointer-events:none;-webkit-user-select:none;user-select:none}
+.dsh-po-mode-button{appearance:none;-webkit-appearance:none;position:absolute;box-sizing:border-box;width:88px;height:32px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.38));border-radius:999px;background:var(--dsw-alias-bg-layer-3,#1f1f24);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.28);pointer-events:none;cursor:pointer;animation:dsh-po-mode-pop .12s ease-out both;transition:background .1s ease,color .1s ease,border-color .1s ease,transform .1s ease}
+.dsh-po-mode-button.is-selected{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);background:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary-foreground,#fff);font-weight:600;transform:scale(1.06)}
+@keyframes dsh-po-mode-pop{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
-.dsh-po-spinner{animation-duration:1.8s}
-.dsh-po-auto-track,.dsh-po-auto-thumb,.dsh-po-action,.dsh-po-auto{transition:none}
+.dsh-po-action,.dsh-po-mode-button{transition:none;animation:none}
 }
 
 /* Automatic-send wait: the overlay lives inside [data-composer-card] and takes over its whole surface. */
@@ -46,6 +35,11 @@ const COMPOSER_CSS = `
 .dsh-po-busy-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);white-space:nowrap}
 .dsh-po-busy-meta{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-tertiary,#8b8f98);white-space:nowrap;font-variant-numeric:tabular-nums}
 .dsh-po-busy-dot{opacity:.65}
+.dsh-po-preview-bar{inset:auto 10px 8px auto;gap:8px;min-height:30px;padding:4px 6px 4px 12px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.38));border-radius:999px;background:var(--dsw-alias-bg-layer-3,#1f1f24);box-shadow:0 5px 18px rgba(0,0,0,.26);cursor:default}
+.dsh-po-preview-bar .dsh-po-busy-spinner{width:15px;height:15px;border-width:1.8px}
+.dsh-po-preview-bar .dsh-po-busy-copy{gap:0}
+.dsh-po-preview-bar .dsh-po-busy-title{font-size:12px;line-height:16px}
+.dsh-po-preview-bar .dsh-po-busy-meta{font-size:11px;line-height:15px}
 .dsh-po-busy-cancel{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 14px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
 .dsh-po-busy-cancel:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
 .dsh-po-busy-cancel:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}

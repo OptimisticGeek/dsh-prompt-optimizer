@@ -88,7 +88,7 @@ test('controller reads the active main session id and passes it to the read-only
     assert.equal(controller.getCurrentSessionId(), 'active-session')
     assert.equal(await controller.loadReasoningEfforts({ signal }), effortsResult)
     assert.deepEqual(calls, [{ request: { sessionId: 'active-session' }, receivedSignal: signal }])
-    assert.equal(controller.autoEnabled, false, 'reading metadata never writes settings')
+    assert.equal(calls.length, 1, 'reading metadata never triggers another request or writes settings')
   } finally { controller.dispose() }
 })
 

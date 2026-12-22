@@ -14,11 +14,18 @@ export const SETTINGS_CSS = `
 .dsh-po-section{display:flex;flex-direction:column;min-width:0}
 .dsh-po-section+.dsh-po-section{margin-top:20px;padding-top:20px;border-top:0.5px solid var(--dsw-alias-border-l2)}
 .dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:1.5}
-.dsh-po-section-heading{display:flex;flex-direction:column;gap:4px}
+.dsh-po-section-heading{display:flex;flex-direction:column;gap:2px}
 .dsh-po-fields{display:flex;flex-direction:column;margin-top:4px}
 .dsh-po-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-po-fields>.dsh-po-field{padding:12px 0}
 .dsh-po-fields>.dsh-po-field+.dsh-po-field{border-top:0.5px solid var(--dsw-alias-border-l2)}
+/* Primary form follows DSH's native form-grid rhythm: two fields share one row, labels above controls. */
+.dsh-po-primary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 20px;margin-top:14px}
+.dsh-po-primary-grid>.dsh-po-field{gap:7px}
+.dsh-po-control{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dsh-po-select-row{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-po-select-row>.dsh-po-select{flex:1 1 auto}
+.dsh-po-refresh{height:34px;padding:0 7px;color:var(--dsw-alias-label-tertiary)}
 .dsh-po-label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
 .dsh-po-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 .dsh-po-optional{margin-left:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400}
@@ -58,15 +65,14 @@ export const SETTINGS_CSS = `
 .dsh-po-disclosure{border-bottom:0.5px solid var(--dsw-alias-border-l2);min-width:0}
 .dsh-po-disclosure-head{appearance:none;-webkit-appearance:none;display:flex;align-items:center;justify-content:space-between;gap:16px;width:calc(100% + 20px);margin:0 -10px;padding:12px 10px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .15s ease}
 .dsh-po-disclosure-head:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
-.dsh-po-disclosure-copy{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0}
+.dsh-po-disclosure-copy{display:flex;flex:1 1 auto;min-width:0}
 .dsh-po-disclosure-title{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
-.dsh-po-disclosure-hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .dsh-po-disclosure-meta{display:inline-flex;align-items:center;flex:none;gap:8px}
 .dsh-po-chevron{display:block;flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s ease}
 .dsh-po-chevron.is-open{transform:rotate(180deg)}
 .dsh-po-disclosure-panel{display:flex;flex-direction:column;min-width:0;padding:4px 0 18px}
 .dsh-po-tag{display:inline-flex;align-items:center;flex:none;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap}
-.dsh-po-tag.is-neutral{background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary)}
+.dsh-po-tag.is-neutral{padding-left:0;padding-right:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-weight:400}
 .dsh-po-tag.is-quiet{color:var(--dsw-alias-label-tertiary)}
 .dsh-po-tag.is-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);color:var(--dsw-alias-state-business-primary)}
 
@@ -169,8 +175,12 @@ export const SETTINGS_CSS = `
 @media (pointer:coarse){
 .dsh-po-select,.dsh-po-input,.dsh-po-textarea{font-size:16px}
 }
+@media (max-width:960px){
+.dsh-po-primary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:640px){
 .dsh-po-form-grid{grid-template-columns:minmax(0,1fr)}
+.dsh-po-primary-grid{grid-template-columns:minmax(0,1fr)}
 .dsh-po-disclosure-head{gap:10px}
 .dsh-po-editor-meta{flex-direction:column;gap:4px}
 .dsh-po-scenes-intro{flex-direction:column;gap:10px}

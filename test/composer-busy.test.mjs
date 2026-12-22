@@ -2,11 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shouldOccupyComposer, takeOverComposerCard } from '../src/client/composer-busy.js'
 
-test('the composer is occupied only while an automatic send waits for optimization', () => {
-  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'auto', original: '原文' }), true)
-  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'manual', original: '原文' }), false)
-  assert.equal(shouldOccupyComposer({ status: 'success', mode: 'auto', original: '原文' }), false)
-  assert.equal(shouldOccupyComposer({ status: 'error', mode: 'auto', original: '原文' }), false)
+test('editing is locked while legacy send waits or any SSE preview streams; idle/finished previews release the composer', () => {
+  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'send', original: '原文' }), true)
+  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'manual', original: '原文' }), false, 'legacy buffered manual refill keeps old behavior')
+  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'manual', streaming: true, original: '原文' }), true, 'streaming preview locks editing in both mapped modes')
+  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'send', streaming: true, original: '原文' }), true)
+  assert.equal(shouldOccupyComposer({ status: 'waiting-send', mode: 'send', original: '原文', optimized: '优化稿', sendAt: Date.now() + 3000 }), true, 'review countdown owns the composer until send or cancel')
+  assert.equal(shouldOccupyComposer({ status: 'success', mode: 'manual', streaming: true, original: '原文' }), false)
+  assert.equal(shouldOccupyComposer({ status: 'success', mode: 'send', original: '原文' }), false, 'cancelled countdown releases the editor')
+  assert.equal(shouldOccupyComposer({ status: 'error', mode: 'manual', streaming: true, original: '原文' }), false)
+  assert.equal(shouldOccupyComposer({ status: 'success', mode: 'send', original: '原文' }), false)
+  assert.equal(shouldOccupyComposer({ status: 'error', mode: 'send', original: '原文' }), false)
+  assert.equal(shouldOccupyComposer({ status: 'loading', mode: 'auto', original: '旧协议不会隐式发送' }), false)
   assert.equal(shouldOccupyComposer({ status: 'idle' }), false)
   assert.equal(shouldOccupyComposer(undefined), false)
 })

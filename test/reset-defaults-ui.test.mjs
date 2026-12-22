@@ -1,14 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  byAction, bySection, findAll, flush, loadClientDefinition, mountSettings, oneByAction, textOf,
+  byAction, byField, bySection, findAll, flush, loadClientDefinition, mountSettings, oneByAction, textOf,
 } from './helpers/settings-harness.mjs'
 
 // Saved legacy values from the withdrawn workflow remain parseable and are cleared by a full restore.
 const customIterationProfiles = JSON.stringify([{ id: 'custom-one', name: '自定义档位', casesMax: 2, runsPerCase: 1, maxIterations: 1 }])
 
 const customValue = () => ({
-  optimizeBeforeSend: false,
+  optimizeBeforeSend: true,
+  optimizeMouseButtonsSwapped: false,
+  optimizeMouseStrategy: 'disabled',
+  optimizeMouseLeftAction: 'send',
+  optimizeMouseRightAction: 'off',
+  optimizeSendDelayMs: 4500,
   reasoningEffort: 'high',
   systemPrompt: '自定义通用规则',
   expertPrompt: '自定义专家角色',
@@ -24,6 +29,11 @@ const feedback = tree => findAll(tree, node => node.props?.['data-dsh-po-reset-f
 
 const EXPECTED_DEFAULT_OPS = [
   { op: 'set', path: ['optimizeBeforeSend'], value: false },
+  { op: 'set', path: ['optimizeMouseButtonsSwapped'], value: false },
+  { op: 'set', path: ['optimizeMouseStrategy'], value: '' },
+  { op: 'set', path: ['optimizeMouseLeftAction'], value: 'optimize' },
+  { op: 'set', path: ['optimizeMouseRightAction'], value: 'send' },
+  { op: 'set', path: ['optimizeSendDelayMs'], value: 3000 },
   { op: 'set', path: ['reasoningEffort'], value: 'low' },
   { op: 'set', path: ['selectedGroupId'], value: 'smart' },
   { op: 'set', path: ['systemPrompt'], value: '' },
@@ -71,7 +81,7 @@ test('restore defaults first opens an explanatory confirmation; cancel and Escap
   assert.equal(dialog.props['aria-modal'], 'false')
   const copy = textOf(dialog)
   for (const phrase of [
-    '恢复插件的全部默认设置？', '全局配置', '关闭「发送前自动优化」', '「思考档位限制」恢复为默认的 low（开启低档思考）', '默认职业', '「智能匹配」', '改写规则', '历史消息参数', '优化职业',
+    '恢复插件的全部默认设置？', '全局配置', '清除旧版自动优化偏好', '「思考档位」恢复为默认低档（开启低档思考）', '把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」', '「发送前等待」恢复为 3000 毫秒', '兼容的默认改写角色', '「智能匹配」', '改写规则', '历史消息参数', '改写角色',
     '角色与工作规则', '尚未保存的修改也会丢失', '无法撤销', '取消', '确认恢复全部默认',
   ]) assert.ok(copy.includes(phrase), 'dialog explains: ' + phrase)
   for (const retired of ['迭代评测设置', '默认迭代档位', '档位参数', '免打扰']) assert.equal(copy.includes(retired), false, 'dialog no longer offers withdrawn workflow settings: ' + retired)
@@ -97,11 +107,12 @@ test('confirming atomically restores active fields plus retired workflow fields 
   const definition = await loadClientDefinition()
   const ui = mountSettings(definition, { status: 'ready', writable: true, revision: 7, value: customValue() })
   let tree = ui.render()
-  // Stage an unsaved edit (turn auto on) under an accepted config where auto is off.
-  oneByAction(tree, 'settings-auto').props.onClick()
-  tree = ui.render()
-  assert.equal(oneByAction(tree, 'settings-auto').props['aria-checked'], true)
+  // Open an editor and stage an unsaved prompt edit that the reset must discard.
   oneByAction(tree, 'toggle-standard').props.onClick()
+  tree = ui.render()
+  byField(tree, 'systemPrompt').props.onChange({ target: { value: '尚未保存的草稿' } })
+  tree = ui.render()
+  assert.equal(oneByAction(tree, 'save-settings').props.disabled, false)
   tree = ui.render()
   byAction(tree, 'restore-defaults')[0].props.onClick()
   tree = ui.render()
@@ -115,6 +126,11 @@ test('confirming atomically restores active fields plus retired workflow fields 
   assert.equal(ui.snapshot.revision, 8, 'revision advances exactly once for the atomic reset')
   assert.deepEqual(ui.snapshot.value, {
     optimizeBeforeSend: false,
+    optimizeMouseButtonsSwapped: false,
+    optimizeMouseStrategy: '',
+    optimizeMouseLeftAction: 'optimize',
+    optimizeMouseRightAction: 'send',
+    optimizeSendDelayMs: 3000,
     reasoningEffort: 'low',
     systemPrompt: '',
     expertPrompt: '',
@@ -131,7 +147,7 @@ test('confirming atomically restores active fields plus retired workflow fields 
   const status = feedback(tree)
   assert.equal(status.props['data-dsh-po-reset-feedback'], 'success')
   const restoredCopy = textOf(status)
-  assert.match(restoredCopy, /已恢复默认设置.*全部全局配置已还原为默认值.*关闭自动优化.*把思考档位恢复为默认 low（开启低档思考）.*默认使用智能匹配.*改写规则.*历史消息.*角色与工作规则.*优化职业/)
+  assert.equal(restoredCopy, '已恢复默认设置。', 'success feedback stays concise; the explanatory detail lives in the on-demand confirmation')
   assert.equal(/迭代评测设置|免打扰|默认迭代档位|档位参数/.test(restoredCopy), false, 'restore feedback no longer advertises withdrawn workflow settings')
   assert.equal(byAction(tree, 'save-settings')[0].props.disabled, true)
   assert.equal(oneByAction(tree, 'restore-defaults').props.disabled, false)

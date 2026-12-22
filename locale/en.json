@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt Optimizer",
-    "description": "Optimize pending text with restraint, auto-optimize or refill manually, and undo safely. The built-in optional Prompt Expert session mode ships with an editable default persona and working rules; custom prompts take effect live after saving."
+    "description": "Hold to choose a rewrite role, preview live, and cancel anytime. Left and right mouse actions are configured independently and can each be turned off; automatic sending waits 3000 ms by default. Native send stays unchanged."
   }
 }

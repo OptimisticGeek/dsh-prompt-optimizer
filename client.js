@@ -366,7 +366,7 @@ async function requestOptimization({ sessionId, text, groupId, mode }, signal, f
   if (typeof fetchFn !== "function") {
     throw new PromptOptimizerClientError("NETWORK", "无法发起请求，原文未改动。");
   }
-  const runMode = mode === "auto" ? "auto" : "manual";
+  const runMode = mode === "send" || mode === "auto" ? "send" : "manual";
   let response;
   try {
     response = await fetchFn(`${API_PREFIX}/optimize`, {
@@ -400,6 +400,156 @@ async function requestOptimization({ sessionId, text, groupId, mode }, signal, f
     optimizedText: payload.optimizedText,
     group: payload.group ?? null
   };
+}
+function abortFailure(cause) {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  if (cause !== void 0) error.cause = cause;
+  return error;
+}
+function createSSEParser(onEvent) {
+  let buffer = "";
+  const consume = (block) => {
+    if (block === "") return;
+    let event = "message";
+    const data = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line === "" || line.startsWith(":")) continue;
+      const colon = line.indexOf(":");
+      const field = colon < 0 ? line : line.slice(0, colon);
+      let value = colon < 0 ? "" : line.slice(colon + 1);
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field === "event") event = value;
+      else if (field === "data") data.push(value);
+    }
+    if (data.length === 0) return;
+    let parsed;
+    try {
+      parsed = JSON.parse(data.join("\n"));
+    } catch {
+      throw new PromptOptimizerClientError("INVALID_STREAM", "优化预览数据格式异常，原文已恢复。", 502);
+    }
+    onEvent(event, parsed);
+  };
+  return {
+    feed(chunk) {
+      buffer += chunk;
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop() ?? "";
+      for (const block of blocks) consume(block);
+    },
+    end() {
+      if (buffer.trim() !== "") consume(buffer);
+      buffer = "";
+    }
+  };
+}
+async function requestOptimizationStream({ sessionId, text, groupId, mode }, { onPreview } = {}, signal, fetchImpl) {
+  const fetchFn = fetchImpl ?? globalThis.fetch;
+  if (typeof fetchFn !== "function") throw new PromptOptimizerClientError("NETWORK", "无法发起请求，原文未改动。");
+  const runMode = mode === "send" || mode === "auto" ? "send" : "manual";
+  let response;
+  try {
+    response = await fetchFn(`${API_PREFIX}/optimize/stream`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/event-stream", "x-dsh-prompt-optimizer-client": "1" },
+      body: JSON.stringify({ sessionId, text, groupId, mode: runMode }),
+      signal
+    });
+  } catch (error) {
+    if (error?.name === "AbortError" || signal?.aborted) throw error;
+    throw new PromptOptimizerClientError("NETWORK", "无法连接流式优化服务，原文未改动。");
+  }
+  const contentType = typeof response.headers?.get === "function" ? response.headers.get("content-type") ?? "" : "";
+  if (!response.ok || !contentType.toLowerCase().includes("text/event-stream")) {
+    let payload = null;
+    try {
+      payload = JSON.parse(await response.text());
+    } catch {
+    }
+    let code = typeof payload?.error?.code === "string" ? payload.error.code : `HTTP_${response.status}`;
+    let message = typeof payload?.error?.message === "string" && payload.error.message.trim() !== "" ? payload.error.message : response.ok ? "当前插件后台不支持流式预览，请完全退出并重新打开 DSH 后再试；原文未改动。" : `优化失败（HTTP ${response.status}），原文未改动。`;
+    if (response.status === 404 && payload?.error === void 0) {
+      code = "STREAM_UNAVAILABLE";
+      message = "当前插件后台没有流式预览接口，请完全退出并重新打开 DSH 后再试；原文未改动。";
+    } else if (response.ok && !contentType.toLowerCase().includes("text/event-stream")) {
+      code = "STREAM_UNAVAILABLE";
+    }
+    throw new PromptOptimizerClientError(code, message, response.status);
+  }
+  if (typeof response.body?.getReader !== "function") {
+    throw new PromptOptimizerClientError("EMPTY_RESPONSE", "浏览器未提供流式读取能力，原文未改动。", 502);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let final = null;
+  let streamError = null;
+  let malformed = null;
+  const parser = createSSEParser((event, payload) => {
+    if (event === "delta") {
+      if (typeof payload?.text === "string") onPreview?.(payload.text);
+    } else if (event === "done") {
+      if (payload?.ok === true) final = payload;
+      else streamError = payload?.error ?? { code: "EMPTY_RESPONSE", message: "模型未返回完整结果，原文已恢复。" };
+    } else if (event === "error") {
+      streamError = payload?.error ?? { code: "OPTIMIZE_FAILED", message: "优化失败，原文已恢复。" };
+    }
+  });
+  const onAbort = () => {
+    try {
+      void reader.cancel();
+    } catch {
+    }
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (; ; ) {
+      if (signal?.aborted) throw abortFailure();
+      const { done, value } = await reader.read();
+      if (signal?.aborted) throw abortFailure();
+      if (done) break;
+      const chunk = typeof value === "string" ? value : decoder.decode(value, { stream: true });
+      try {
+        parser.feed(chunk);
+      } catch (error) {
+        malformed = error;
+        break;
+      }
+      if (signal?.aborted) throw abortFailure();
+      if (streamError !== null) break;
+    }
+    if (signal?.aborted) throw abortFailure();
+    if (malformed === null && streamError === null) {
+      try {
+        parser.feed(decoder.decode());
+        parser.end();
+      } catch (error) {
+        malformed = error;
+      }
+    }
+  } catch (error) {
+    if (signal?.aborted || error?.name === "AbortError") throw abortFailure(error);
+    if (error instanceof PromptOptimizerClientError) throw error;
+    throw new PromptOptimizerClientError("STREAM_INTERRUPTED", "优化预览连接中断，原文已恢复。", 502);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    try {
+      reader.releaseLock?.();
+    } catch {
+    }
+  }
+  if (signal?.aborted) throw abortFailure();
+  if (malformed !== null) throw malformed;
+  if (streamError !== null) {
+    const code = typeof streamError.code === "string" ? streamError.code : "OPTIMIZE_FAILED";
+    const message = typeof streamError.message === "string" && streamError.message.trim() !== "" ? streamError.message : "优化失败，原文已恢复。";
+    throw new PromptOptimizerClientError(code, message, 502);
+  }
+  if (final === null) throw new PromptOptimizerClientError("EMPTY_RESPONSE", "模型未返回完整结果，原文已恢复。", 502);
+  if (typeof final.optimizedText !== "string" || final.optimizedText.trim() === "") {
+    throw new PromptOptimizerClientError("EMPTY_RESPONSE", "模型未返回结果，原文已恢复。", 502);
+  }
+  return { optimizedText: final.optimizedText, group: final.group ?? null };
 }
 
 // src/shared/expert-prompt.js
@@ -464,6 +614,68 @@ var {
   templates
 } = promptKit;
 
+// src/shared/mouse-strategy.js
+var OPTIMIZE_MOUSE_ACTIONS = Object.freeze([
+  Object.freeze({ id: "off", label: "关闭" }),
+  Object.freeze({ id: "optimize", label: "仅优化" }),
+  Object.freeze({ id: "send", label: "优化并发送" })
+]);
+var OPTIMIZE_MOUSE_ACTION_IDS = Object.freeze(OPTIMIZE_MOUSE_ACTIONS.map((action) => action.id));
+var DEFAULT_OPTIMIZE_MOUSE_ACTIONS = Object.freeze({ left: "optimize", right: "send" });
+var DEFAULT_OPTIMIZE_SEND_DELAY_MS = 3e3;
+var MAX_OPTIMIZE_SEND_DELAY_MS = 6e4;
+function isOptimizeMouseAction(value) {
+  return OPTIMIZE_MOUSE_ACTION_IDS.includes(value);
+}
+var LEGACY_STRATEGY_ACTIONS = Object.freeze({
+  disabled: Object.freeze({ left: "off", right: "off" }),
+  "left-only": Object.freeze({ left: "optimize", right: "off" }),
+  "left-only-right-send": Object.freeze({ left: "optimize", right: "send" }),
+  "left-send-right-only": Object.freeze({ left: "send", right: "optimize" })
+});
+function normalizeOptimizeMouseActions({ left, right, legacyStrategy, legacySwapped = false } = {}) {
+  if (typeof legacyStrategy === "string" && Object.hasOwn(LEGACY_STRATEGY_ACTIONS, legacyStrategy)) {
+    return { ...LEGACY_STRATEGY_ACTIONS[legacyStrategy] };
+  }
+  if (legacySwapped === true) return { left: "send", right: "optimize" };
+  return {
+    left: isOptimizeMouseAction(left) ? left : DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left,
+    right: isOptimizeMouseAction(right) ? right : DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right
+  };
+}
+function mouseButtonAction(actions, button) {
+  if (button !== 0 && button !== 2) return null;
+  const action = button === 0 ? actions?.left : actions?.right;
+  return action === "optimize" || action === "send" ? action : null;
+}
+function mouseActionsEnabled(actions) {
+  return actions?.left === "optimize" || actions?.left === "send" || actions?.right === "optimize" || actions?.right === "send";
+}
+function formatWaitSeconds(sendDelayMs) {
+  return String(normalizeSendDelayMs(sendDelayMs) / 1e3);
+}
+function describeMouseActionEffect(action) {
+  if (action === "send") return "优化并发送";
+  if (action === "optimize") return "仅优化";
+  return "关闭";
+}
+function describeOptimizeButton(actions, sendDelayMs) {
+  const left = actions?.left === "send" || actions?.left === "optimize" ? actions.left : "off";
+  const right = actions?.right === "send" || actions?.right === "optimize" ? actions.right : "off";
+  if (left === "off" && right === "off") return "";
+  const waits = left === "send" || right === "send" ? `发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒。` : "";
+  return `左键：${describeMouseActionEffect(left)}；右键：${describeMouseActionEffect(right)}。${waits}`;
+}
+function describeRoleOption(label, action, sendDelayMs) {
+  if (action === "send") return `${label}：优化并发送，发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒。`;
+  if (action === "optimize") return `${label}：仅优化。`;
+  return label;
+}
+function normalizeSendDelayMs(value, fallback = DEFAULT_OPTIMIZE_SEND_DELAY_MS) {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+  return Number.isInteger(number) && number >= 0 && number <= MAX_OPTIMIZE_SEND_DELAY_MS ? number : fallback;
+}
+
 // src/client/controller.js
 var IDLE_STATE = Object.freeze({ status: "idle" });
 var REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3e3]);
@@ -472,25 +684,27 @@ function asMessage(error) {
   return message === "" ? "优化失败，原文未改动。" : message;
 }
 var PromptOptimizerController = class {
-  constructor({ ctx, form, api = requestOptimization, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
     this.ctx = ctx;
     this.form = form;
     this.api = api;
+    this.streamApi = streamApi === void 0 ? api === requestOptimization ? requestOptimizationStream : void 0 : streamApi;
     this.effortsApi = effortsApi;
     this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter((delay) => Number.isFinite(delay) && delay >= 0) : [];
     this.sleep = sleep ?? ((delay) => new Promise((resolve) => {
       setTimeout(resolve, delay);
     }));
     this.disposed = false;
-    this.autoEnabled = false;
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID;
+    this.optimizeSendDelayMs = DEFAULT_OPTIMIZE_SEND_DELAY_MS;
     this.groups = parsePromptGroups(void 0);
     this.states = /* @__PURE__ */ new Map();
     this.ops = /* @__PURE__ */ new Map();
-    this.autoResume = /* @__PURE__ */ new Map();
+    this.pendingResumes = /* @__PURE__ */ new Map();
     this.listeners = /* @__PURE__ */ new Set();
     this.opSeq = 0;
     this.shellSessions = /* @__PURE__ */ new WeakMap();
+    this.nativeSubmits = /* @__PURE__ */ new WeakMap();
     this.patchedProtos = /* @__PURE__ */ new Map();
     this.uninstallers = [];
     this.subscribe = this.subscribe.bind(this);
@@ -523,20 +737,13 @@ var PromptOptimizerController = class {
     else this.states.set(sessionId, Object.freeze(state));
     this.notify();
   }
-  /** Track accepted Host config. Turning automatic mode off cancels only automatic work. */
+  /** Track accepted Host config. Retired optimizeBeforeSend is deliberately never read. */
   syncConfig() {
     const snapshot = this.form?.getSnapshot?.();
     const value = snapshot?.status === "ready" && snapshot.value !== null && typeof snapshot.value === "object" ? snapshot.value : {};
-    const auto = value.optimizeBeforeSend === true;
-    const wasEnabled = this.autoEnabled;
-    this.autoEnabled = auto;
     this.selectedGroupId = typeof value.selectedGroupId === "string" && value.selectedGroupId !== "" ? value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
+    this.optimizeSendDelayMs = normalizeSendDelayMs(value.optimizeSendDelayMs);
     this.groups = parsePromptGroups(value.groupsJson);
-    if (wasEnabled && !auto) {
-      for (const [sessionId, op] of [...this.ops]) {
-        if (op.mode === "auto") this.cancel(sessionId);
-      }
-    }
   }
   async writeSetting(field, value, rejectionMessage, failureMessage) {
     const snapshot = this.form?.getSnapshot?.();
@@ -553,17 +760,13 @@ var PromptOptimizerController = class {
     this.syncConfig();
     return true;
   }
-  /** Persist the composer 自动优化 switch through the shared config form. */
-  async setAuto(enabled) {
-    return await this.writeSetting("optimizeBeforeSend", Boolean(enabled), "自动优化开关保存被拒绝，请检查插件配置权限后重试。", "自动优化开关保存失败，请检查与 DSH Host 的连接后重试。");
-  }
   /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === "string" ? groupId.trim() : "";
-    if (id === "") throw new Error("请选择有效的职业。");
+    if (id === "") throw new Error("请选择有效的改写角色。");
     const target = this.groups.find((group) => group.id === id);
-    if (target !== void 0 && !isGroupEnabled(target)) throw new Error("该职业已停用，请先启用后再选择。");
-    return await this.writeSetting("selectedGroupId", id, "职业保存被拒绝，请检查插件配置权限后重试。", "职业保存失败，请检查与 DSH Host 的连接后重试。");
+    if (target !== void 0 && !isGroupEnabled(target)) throw new Error("该改写角色已停用，请先启用后再选择。");
+    return await this.writeSetting("selectedGroupId", id, "改写角色保存被拒绝，请检查插件配置权限后重试。", "改写角色保存失败，请检查与 DSH Host 的连接后重试。");
   }
   /**
    * The model whose efforts the settings page presents is the active main
@@ -654,12 +857,54 @@ var PromptOptimizerController = class {
   }
   /**
    * Optimize one captured draft and apply the result only while the live draft still
-   * matches it. Automatic mode optionally resumes the intercepted native submit with
-   * the refilled text. Every failure path leaves the editor untouched.
+   * matches it. `manual` only refills for review. Explicit `send` requires a native
+   * submit callback and invokes it once after the optimized text is written.
+   * `groupId` is a one-operation career override used by hold-slide mode selection;
+   * it never changes the saved default. Every failure path preserves the draft.
    */
-  async optimize(sessionId, { mode = "manual", text, actions, resume } = {}) {
+  /** Restore the captured original only while the composer still holds our own preview. */
+  restorePreview(sessionId, op) {
+    if (!op.previewActive || op.userDiverged) return false;
+    const live = this.readDraft(sessionId, op.actions);
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) return false;
+    try {
+      return this.writeDraft(sessionId, op.original, op.actions);
+    } catch {
+      return false;
+    }
+  }
+  /** Finish a reviewed optimize-and-send countdown. The native submit is still attempted at most once. */
+  completePendingSend(sessionId, op) {
+    if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+    op.timer = null;
+    const baseState = op.sendBaseState;
+    const live = this.readDraft(sessionId, op.actions);
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+      this.ops.delete(sessionId);
+      this.pendingResumes.delete(sessionId);
+      this.setState(sessionId, { status: "error", mode: "send", original: op.original, message: "内容已变化，已取消自动发送。" });
+      return;
+    }
+    this.ops.delete(sessionId);
+    try {
+      op.resume();
+      this.pendingResumes.delete(sessionId);
+      this.setState(sessionId, { ...baseState, status: "sent" });
+    } catch {
+      this.pendingResumes.delete(sessionId);
+      this.setState(sessionId, { ...baseState, status: "success" });
+    }
+  }
+  /**
+   * One SSE optimization with incremental composer preview. Cancellation and
+   * every failure restore the original while we still own the draft. Only a
+   * validated terminal `done` may refill the final text and, for `send`, call
+   * the captured native submit exactly once. `manual` keeps the result for review.
+   */
+  async optimizeStreaming(sessionId, { mode = "manual", text, actions, resume, groupId: requestedGroupId } = {}) {
     if (this.disposed || this.ops.has(sessionId)) return;
-    if (mode === "auto" && !this.autoEnabled) return;
+    if (mode !== "manual" && mode !== "send") return;
+    if (mode === "send" && typeof resume !== "function") return;
     const shell = this.getShell(sessionId);
     if (shell !== void 0) {
       try {
@@ -672,12 +917,146 @@ var PromptOptimizerController = class {
     let original = text;
     if (original === void 0) original = this.readDraft(sessionId, actions);
     if (typeof original !== "string" || original.trim() === "") return;
-    const group = resolveSelectedGroup(this.groups, this.selectedGroupId);
+    const group = resolveSelectedGroup(this.groups, requestedGroupId ?? this.selectedGroupId);
     const prior = this.states.get(sessionId);
-    if (mode === "manual" && (prior?.status === "success" || prior?.status === "auto-sent") && prior.optimized === original && prior.groupId === group.id) return;
-    if (mode === "manual") this.autoResume.delete(sessionId);
-    else if (typeof resume === "function") this.autoResume.set(sessionId, resume);
-    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === "auto" ? this.autoResume.get(sessionId) ?? resume : void 0, groupId: group.id };
+    if (mode === "manual" && (prior?.status === "success" || prior?.status === "sent") && prior.optimized === original && prior.groupId === group.id) return;
+    if (mode === "manual") this.pendingResumes.delete(sessionId);
+    else this.pendingResumes.set(sessionId, resume);
+    const op = {
+      id: ++this.opSeq,
+      mode,
+      original,
+      abort: new AbortController(),
+      actions,
+      resume: mode === "send" ? this.pendingResumes.get(sessionId) ?? resume : void 0,
+      groupId: group.id,
+      previewActive: false,
+      expectedDraft: original,
+      userDiverged: false
+    };
+    this.ops.set(sessionId, op);
+    this.setState(sessionId, { status: "loading", mode, original, groupId: group.id, streaming: true, preview: "" });
+    const loadingState = { status: "loading", mode, original, groupId: group.id, streaming: true };
+    let response;
+    try {
+      response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
+        onPreview: (preview) => {
+          if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+          if (typeof preview !== "string" || preview === "" || preview === op.expectedDraft) return;
+          const live2 = this.readDraft(sessionId, op.actions);
+          if (live2 === null || live2 !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+            op.userDiverged = true;
+            op.abort.abort();
+            return;
+          }
+          try {
+            if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error("no writable draft");
+          } catch {
+            op.userDiverged = true;
+            op.abort.abort();
+            return;
+          }
+          op.previewActive = true;
+          op.expectedDraft = preview;
+          this.setState(sessionId, { ...loadingState, preview });
+        }
+      }, op.abort.signal);
+    } catch (error) {
+      if (this.ops.get(sessionId) !== op) return;
+      this.ops.delete(sessionId);
+      this.restorePreview(sessionId, op);
+      if (op.abort.signal.aborted || error?.name === "AbortError") {
+        this.pendingResumes.delete(sessionId);
+        if (op.userDiverged) {
+          this.setState(sessionId, { status: "error", mode, original, message: "内容已变化，已取消后续处理。" });
+        } else {
+          this.setState(sessionId, IDLE_STATE);
+        }
+        return;
+      }
+      this.setState(sessionId, { status: "error", mode, original, message: asMessage(error) });
+      return;
+    }
+    if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+    const optimized = typeof response === "string" ? response : response?.optimizedText;
+    const resolvedGroupId = typeof response?.group?.id === "string" && response.group.id !== "" ? response.group.id : op.groupId;
+    if (typeof optimized !== "string" || optimized.trim() === "") {
+      this.ops.delete(sessionId);
+      this.restorePreview(sessionId, op);
+      this.pendingResumes.delete(sessionId);
+      this.setState(sessionId, { status: "error", mode, original, message: "模型未返回结果，原文已恢复。" });
+      return;
+    }
+    const live = this.readDraft(sessionId, op.actions);
+    if (live === null) {
+      this.ops.delete(sessionId);
+      this.restorePreview(sessionId, op);
+      this.setState(sessionId, { status: "error", mode, original, message: "无法定位输入框，原文未改动。" });
+      return;
+    }
+    if (live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+      this.ops.delete(sessionId);
+      this.pendingResumes.delete(sessionId);
+      this.setState(sessionId, { status: "error", mode, original, message: "内容已变化，未应用本次结果。" });
+      return;
+    }
+    try {
+      if (optimized !== op.expectedDraft && !this.writeDraft(sessionId, optimized, op.actions)) throw new Error("no writable draft");
+    } catch {
+      this.ops.delete(sessionId);
+      this.restorePreview(sessionId, op);
+      this.setState(sessionId, { status: "error", mode, original, message: "无法回填结果，原文未改动。" });
+      return;
+    }
+    const changed = optimized !== original;
+    const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId };
+    if (mode === "send" && typeof op.resume === "function") {
+      const delayMs = normalizeSendDelayMs(this.optimizeSendDelayMs);
+      op.expectedDraft = optimized;
+      op.previewActive = true;
+      op.sendBaseState = baseState;
+      op.waitingSend = true;
+      if (delayMs <= 0) {
+        this.completePendingSend(sessionId, op);
+        return;
+      }
+      const sendAt = Date.now() + delayMs;
+      op.sendAt = sendAt;
+      op.timer = setTimeout(() => {
+        this.completePendingSend(sessionId, op);
+      }, delayMs);
+      this.setState(sessionId, { ...baseState, status: "waiting-send", delayMs, sendAt });
+      return;
+    }
+    this.ops.delete(sessionId);
+    this.pendingResumes.delete(sessionId);
+    this.setState(sessionId, { ...baseState, status: "success" });
+  }
+  async optimize(sessionId, { mode = "manual", text, actions, resume, groupId: requestedGroupId } = {}) {
+    if (typeof this.streamApi === "function") {
+      return await this.optimizeStreaming(sessionId, { mode, text, actions, resume, groupId: requestedGroupId });
+    }
+    if (this.disposed || this.ops.has(sessionId)) return;
+    if (mode !== "manual" && mode !== "send") return;
+    if (mode === "send" && typeof resume !== "function") return;
+    const shell = this.getShell(sessionId);
+    if (shell !== void 0) {
+      try {
+        const live2 = shell.state.getSnapshot();
+        if (live2.phase !== "plain" || (live2.occurrences?.length ?? 0) > 0) return;
+      } catch {
+        return;
+      }
+    }
+    let original = text;
+    if (original === void 0) original = this.readDraft(sessionId, actions);
+    if (typeof original !== "string" || original.trim() === "") return;
+    const group = resolveSelectedGroup(this.groups, requestedGroupId ?? this.selectedGroupId);
+    const prior = this.states.get(sessionId);
+    if (mode === "manual" && (prior?.status === "success" || prior?.status === "sent") && prior.optimized === original && prior.groupId === group.id) return;
+    if (mode === "manual") this.pendingResumes.delete(sessionId);
+    else this.pendingResumes.set(sessionId, resume);
+    const op = { id: ++this.opSeq, mode, original, abort: new AbortController(), actions, resume: mode === "send" ? this.pendingResumes.get(sessionId) ?? resume : void 0, groupId: group.id };
     this.ops.set(sessionId, op);
     this.setState(sessionId, { status: "loading", mode, original });
     let response;
@@ -687,7 +1066,7 @@ var PromptOptimizerController = class {
       if (this.ops.get(sessionId) !== op) return;
       this.ops.delete(sessionId);
       if (op.abort.signal.aborted || error?.name === "AbortError") {
-        this.autoResume.delete(sessionId);
+        this.pendingResumes.delete(sessionId);
         this.setState(sessionId, IDLE_STATE);
         return;
       }
@@ -696,7 +1075,7 @@ var PromptOptimizerController = class {
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
     const optimized = typeof response === "string" ? response : response?.optimizedText;
-    const groupId = typeof response?.group?.id === "string" && response.group.id !== "" ? response.group.id : op.groupId;
+    const resolvedGroupId = typeof response?.group?.id === "string" && response.group.id !== "" ? response.group.id : op.groupId;
     if (typeof optimized !== "string" || optimized.trim() === "") {
       this.ops.delete(sessionId);
       this.setState(sessionId, { status: "error", mode, original, message: "模型未返回结果，原文未改动。" });
@@ -724,40 +1103,54 @@ var PromptOptimizerController = class {
       }
     }
     this.ops.delete(sessionId);
-    const baseState = { mode, original, optimized, changed, groupId };
-    const shouldAutoSend = mode === "auto" && typeof op.resume === "function";
-    if (shouldAutoSend) {
+    const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId };
+    if (mode === "send" && typeof op.resume === "function") {
       try {
         op.resume();
-        this.autoResume.delete(sessionId);
-        this.setState(sessionId, { ...baseState, status: "auto-sent" });
+        this.pendingResumes.delete(sessionId);
+        this.setState(sessionId, { ...baseState, status: "sent" });
         return;
       } catch {
-        this.autoResume.delete(sessionId);
+        this.pendingResumes.delete(sessionId);
         this.setState(sessionId, { ...baseState, status: "success" });
         return;
       }
     }
-    this.autoResume.delete(sessionId);
+    this.pendingResumes.delete(sessionId);
     this.setState(sessionId, { ...baseState, status: "success" });
   }
-  /** Abort one in-flight request. The draft is never touched by cancellation. */
+  /**
+   * Abort one in-flight request. A legacy buffered call never touched the draft;
+   * an SSE preview restores the captured original only while it still owns the
+   * composer text. The op is removed before aborting, so late events cannot apply.
+   */
   cancel(sessionId) {
     const op = this.ops.get(sessionId);
     if (op === void 0) return false;
+    if (op.waitingSend === true) {
+      if (op.timer !== null && op.timer !== void 0) clearTimeout(op.timer);
+      op.timer = null;
+      this.ops.delete(sessionId);
+      this.pendingResumes.delete(sessionId);
+      op.abort.abort();
+      this.setState(sessionId, { ...op.sendBaseState, status: "success" });
+      return true;
+    }
     this.ops.delete(sessionId);
-    this.autoResume.delete(sessionId);
+    this.pendingResumes.delete(sessionId);
     op.abort.abort();
+    this.restorePreview(sessionId, op);
     this.setState(sessionId, IDLE_STATE);
     return true;
   }
-  /** Retry the failed optimization for the current draft, preserving auto-send when selected. */
+  /** Retry the failed optimization for the current draft, preserving an explicit send intent. */
   async retry(sessionId, actions) {
     const state = this.states.get(sessionId);
     if (this.disposed || state?.status !== "error" || this.ops.has(sessionId)) return;
-    const mode = state.mode === "auto" && this.autoEnabled ? "auto" : "manual";
-    const resume = mode === "auto" ? this.autoResume.get(sessionId) : void 0;
-    await this.optimize(sessionId, { mode, actions, resume });
+    const mode = state.mode === "send" && this.pendingResumes.has(sessionId) ? "send" : "manual";
+    const resume = mode === "send" ? this.pendingResumes.get(sessionId) : void 0;
+    const text = typeof state.original === "string" && state.original === this.readDraft(sessionId, actions) ? state.original : void 0;
+    await this.optimize(sessionId, { mode, actions, resume, text, groupId: state.groupId });
   }
   /** Restore the draft captured before a reviewable successful optimization. */
   undo(sessionId, actions) {
@@ -785,54 +1178,62 @@ var PromptOptimizerController = class {
     if (sessionId === void 0) return { action: "pass", clear: false };
     const state = this.states.get(sessionId);
     if (this.ops.has(sessionId) || state?.status === "loading") return { action: "block", clear: false };
-    let snapshot;
-    try {
-      snapshot = shell.state.getSnapshot();
-    } catch {
-      return { action: "pass", clear: false };
+    return { action: "pass", clear: state !== void 0 && state.status !== "idle" };
+  }
+  /**
+   * Explicit long-slide confirmation: optimize with a one-operation career
+   * override and, only after a successful rewrite, invoke the current shell's
+   * original native submit exactly once. Never used by ordinary Enter/click sends.
+   */
+  async optimizeAndSend(sessionId, { text, actions, groupId } = {}) {
+    if (this.disposed || this.ops.has(sessionId)) return;
+    const shell = this.getShell(sessionId);
+    const nativeSubmit = shell === void 0 ? void 0 : this.nativeSubmits.get(shell);
+    let original = text;
+    if (original === void 0) original = this.readDraft(sessionId, actions);
+    if (typeof nativeSubmit !== "function") {
+      if (typeof original === "string" && original.trim() !== "") {
+        this.setState(sessionId, { status: "error", mode: "send", original, message: "优化成功前无法连接消息输入区，原文未改动。" });
+      }
+      return;
     }
-    const draft = snapshot?.draft;
-    const transient = state !== void 0 && state.status !== "idle";
-    if (snapshot?.phase !== "plain" || typeof draft !== "string" || draft.trim() === "" || (snapshot.occurrences?.length ?? 0) > 0 || draft.trimStart().startsWith("/")) {
-      return { action: "pass", clear: transient };
-    }
-    if ((state?.status === "success" || state?.status === "auto-sent") && draft === state.optimized) {
-      return { action: "pass", clear: true };
-    }
-    if (!this.autoEnabled) return { action: "pass", clear: transient };
-    return { action: "optimize", clear: false };
+    await this.optimize(sessionId, {
+      mode: "send",
+      text: original,
+      actions,
+      groupId,
+      resume: () => nativeSubmit("queue", "click")
+    });
   }
   clearOnSubmit(shell) {
     const sessionId = this.shellSessions.get(shell);
     if (sessionId === void 0) return;
+    this.pendingResumes.delete(sessionId);
     if (this.states.delete(sessionId)) this.notify();
   }
   attachShell(shell, sessionId) {
     if (shell === null || shell === void 0 || sessionId === void 0) return;
     this.shellSessions.set(shell, sessionId);
     const proto = Object.getPrototypeOf(shell);
-    if (proto === null || this.patchedProtos.has(proto)) return;
-    const originalSubmit = proto.submit;
-    if (typeof originalSubmit !== "function") return;
-    const controller = this;
-    const wrappedSubmit = function wrappedOptimizerSubmit() {
-      const decision = controller.beforeSubmit(this);
-      if (decision.action === "block") return void 0;
-      if (decision.action === "optimize") {
-        const id = controller.shellSessions.get(this);
-        const nativeSubmit = () => originalSubmit.apply(this, arguments);
-        void controller.optimize(id, { mode: "auto", resume: nativeSubmit }).catch(() => {
-        });
-        return void 0;
-      }
-      if (decision.clear) controller.clearOnSubmit(this);
-      return originalSubmit.apply(this, arguments);
-    };
-    proto.submit = wrappedSubmit;
-    this.patchedProtos.set(proto, originalSubmit);
-    this.uninstallers.push(() => {
-      if (proto.submit === wrappedSubmit) proto.submit = originalSubmit;
-    });
+    if (proto === null) return;
+    let originalSubmit = this.patchedProtos.get(proto);
+    if (originalSubmit === void 0) {
+      originalSubmit = proto.submit;
+      if (typeof originalSubmit !== "function") return;
+      const controller = this;
+      const wrappedSubmit = function wrappedOptimizerSubmit() {
+        const decision = controller.beforeSubmit(this);
+        if (decision.action === "block") return void 0;
+        if (decision.clear) controller.clearOnSubmit(this);
+        return originalSubmit.apply(this, arguments);
+      };
+      proto.submit = wrappedSubmit;
+      this.patchedProtos.set(proto, originalSubmit);
+      this.uninstallers.push(() => {
+        if (proto.submit === wrappedSubmit) proto.submit = originalSubmit;
+      });
+    }
+    this.nativeSubmits.set(shell, (...args) => originalSubmit.apply(shell, args));
   }
   /** Wrap InputHub.shellFor and the shared SessionInputShell.submit prototype. */
   installGate() {
@@ -863,9 +1264,13 @@ var PromptOptimizerController = class {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    for (const op of [...this.ops.values()]) op.abort.abort();
+    for (const op of [...this.ops.values()]) {
+      if (op.timer !== null && op.timer !== void 0) clearTimeout(op.timer);
+      op.timer = null;
+      op.abort.abort();
+    }
     this.ops.clear();
-    this.autoResume.clear();
+    this.pendingResumes.clear();
     this.states.clear();
     this.unsubscribeConfig?.();
     for (const uninstall of this.uninstallers.reverse()) {
@@ -897,61 +1302,9 @@ function isComposerUndoContext(target) {
   return editable.getAttribute("data-lexical-editor") === "true" || editable.getAttribute("role") === "textbox" || editable.getAttribute("aria-multiline") === "true";
 }
 
-// src/client/toolbar-action.js
-function resolveToolbarAction({ loading = false, canUndo = false, canOptimize = false, reason = "", errorMessage = "" } = {}) {
-  if (loading) {
-    return {
-      kind: "loading",
-      icon: "spinner",
-      label: "取消优化",
-      title: "正在优化…点击取消",
-      disabled: false,
-      dataAction: "cancel"
-    };
-  }
-  if (canUndo) {
-    return {
-      kind: "undo",
-      icon: "undo",
-      label: "撤销优化",
-      title: "撤销优化（恢复为优化前的原始文本）",
-      disabled: false,
-      dataAction: "undo"
-    };
-  }
-  if (canOptimize) {
-    if (errorMessage !== "") {
-      return {
-        kind: "retry",
-        icon: "optimize",
-        label: "重试优化",
-        title: `重试优化：${errorMessage}`,
-        disabled: false,
-        dataAction: "retry"
-      };
-    }
-    return {
-      kind: "optimize",
-      icon: "optimize",
-      label: "优化提示词",
-      title: "优化提示词",
-      disabled: false,
-      dataAction: "manual"
-    };
-  }
-  return {
-    kind: "optimize",
-    icon: "optimize",
-    label: "优化提示词",
-    title: reason === "" ? "优化提示词" : `优化提示词（${reason}）`,
-    disabled: true,
-    dataAction: "manual"
-  };
-}
-
 // src/client/composer-busy.js
 function shouldOccupyComposer(state) {
-  return state?.status === "loading" && state.mode === "auto";
+  return state?.status === "waiting-send" || state?.status === "loading" && (state.mode === "send" || state.streaming === true);
 }
 function takeOverComposerCard({ card, anchor, root }) {
   const previousAnchorStyle = {
@@ -984,15 +1337,109 @@ function takeOverComposerCard({ card, anchor, root }) {
   };
 }
 
+// src/client/hold-slide-gesture.js
+var HOLD_TO_REVEAL_MS = 100;
+var HOLD_TO_CHOOSE_MS = HOLD_TO_REVEAL_MS;
+var MODE_COLUMNS = 3;
+var MODE_BUTTON_WIDTH = 88;
+var MODE_BUTTON_HEIGHT = 32;
+var MODE_BUTTON_GAP = 8;
+var FAN_GAP_PX = 10;
+var VIEWPORT_MARGIN_PX = 8;
+var IDLE_GESTURE = Object.freeze({
+  phase: "idle",
+  pointerId: null,
+  button: null,
+  heldLong: false,
+  selectedIndex: null,
+  overTrigger: false
+});
+function active(pointerId, button, overTrigger) {
+  return { phase: "pressing", pointerId, button, heldLong: false, selectedIndex: null, overTrigger };
+}
+function layoutModeButtons({ modeCount, anchorX, anchorTop, viewportWidth = 1024 }) {
+  const count = Number.isInteger(modeCount) && modeCount > 0 ? modeCount : 0;
+  if (count === 0) return { left: 0, top: 0, width: 0, height: 0, rows: 0, columns: 0, rects: [] };
+  const columns = Math.min(MODE_COLUMNS, count);
+  const rows = Math.ceil(count / columns);
+  const width = columns * MODE_BUTTON_WIDTH + (columns - 1) * MODE_BUTTON_GAP;
+  const height = rows * MODE_BUTTON_HEIGHT + (rows - 1) * MODE_BUTTON_GAP;
+  const safeViewport = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1024;
+  const maxLeft = Math.max(VIEWPORT_MARGIN_PX, Math.round(safeViewport - width - VIEWPORT_MARGIN_PX));
+  const left = Math.min(maxLeft, Math.max(VIEWPORT_MARGIN_PX, Math.round(anchorX - width / 2)));
+  const top = Math.max(VIEWPORT_MARGIN_PX, Math.round(anchorTop - FAN_GAP_PX - height));
+  const rects = [];
+  for (let row = 0; row < rows; row += 1) {
+    const first = row * columns;
+    const inRow = Math.min(columns, count - first);
+    const insetColumns = (columns - inRow) / 2;
+    for (let offset = 0; offset < inRow; offset += 1) {
+      const index = first + offset;
+      const rectLeft = Math.round(left + (insetColumns + offset) * (MODE_BUTTON_WIDTH + MODE_BUTTON_GAP));
+      const rectTop = top + (rows - 1 - row) * (MODE_BUTTON_HEIGHT + MODE_BUTTON_GAP);
+      rects[index] = {
+        index,
+        left: rectLeft,
+        top: rectTop,
+        right: rectLeft + MODE_BUTTON_WIDTH,
+        bottom: rectTop + MODE_BUTTON_HEIGHT
+      };
+    }
+  }
+  return { left, top, width, height, rows, columns, rects };
+}
+function hitTestModeButton(x, y, rects) {
+  if (!Array.isArray(rects)) return -1;
+  for (const rect of rects) {
+    if (rect !== null && rect !== void 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return rect.index;
+  }
+  return -1;
+}
+function validHit(index, modeCount) {
+  return Number.isInteger(index) && index >= 0 && index < modeCount ? index : null;
+}
+function reduceHoldSlide(state, event, { modeCount = 0 } = {}) {
+  const unchanged = (consumeClick = false) => ({ state, action: null, consumeClick });
+  if (event.type === "down") {
+    if (state.phase !== "idle" || event.pointerId === void 0) return unchanged();
+    return {
+      state: active(event.pointerId, event.button === 2 ? 2 : 0, event.overTrigger !== false),
+      action: null,
+      consumeClick: false
+    };
+  }
+  if (state.phase === "idle") return unchanged();
+  if (event.pointerId !== void 0 && event.pointerId !== state.pointerId) return unchanged();
+  if (event.type === "cancel") return { state: IDLE_GESTURE, action: null, consumeClick: true };
+  if (event.type === "tick") {
+    if (state.phase !== "pressing") return unchanged(true);
+    return { state: { ...state, phase: "revealed", heldLong: true }, action: null, consumeClick: true };
+  }
+  if (event.type === "move") {
+    const selectedIndex = validHit(event.hitIndex, modeCount);
+    const overTrigger = selectedIndex === null && event.overTrigger === true;
+    return { state: { ...state, selectedIndex, overTrigger }, action: null, consumeClick: true };
+  }
+  if (event.type === "up") {
+    if (state.phase === "revealed") {
+      if (Number.isInteger(state.selectedIndex) && state.selectedIndex >= 0 && state.selectedIndex < modeCount) {
+        return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: state.selectedIndex, button: state.button }, consumeClick: true };
+      }
+      if (state.overTrigger) {
+        return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: null, button: state.button }, consumeClick: true };
+      }
+    }
+    return { state: IDLE_GESTURE, action: null, consumeClick: true };
+  }
+  return unchanged();
+}
+
 // src/client/components.jsx
 function SparklesIcon({ size = 14 }) {
   return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M11 3l1.65 4.85L17.5 9.5l-4.85 1.65L11 16l-1.65-4.85L4.5 9.5l4.85-1.65L11 3Z" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M18.5 14.5l.85 2.15L21.5 17.5l-2.15.85-.85 2.15-.85-2.15L15.5 17.5l2.15-.85.85-2.15Z" }));
 }
-function UndoIcon({ size = 13 }) {
-  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.9", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M9 7L4.5 11.5 9 16" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M5 11.5h8.5a5 5 0 010 10H11", transform: "translate(0 -3)" }));
-}
-function Spinner() {
-  return /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-spinner", "aria-hidden": "true" });
+function UndoIcon({ size = 14 }) {
+  return /* @__PURE__ */ (0, import_react.createElement)("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.9", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M9 7 4.5 11.5 9 16" }), /* @__PURE__ */ (0, import_react.createElement)("path", { d: "M5 11.5h8.5a5 5 0 0 1 0 10H11" }));
 }
 function useFormSnapshot(form) {
   const subscribe = (0, import_react.useCallback)((listener) => form.subscribe(listener), [form]);
@@ -1008,34 +1455,55 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   const input = useInput((value) => value);
   const config = useFormSnapshot(form);
   const state = useOptimizerState(controller, sessionId);
-  const [pendingGroup, setPendingGroup] = (0, import_react.useState)(null);
-  const [pendingAuto, setPendingAuto] = (0, import_react.useState)(false);
-  const [settingError, setSettingError] = (0, import_react.useState)("");
+  const [gestureView, setGestureView] = (0, import_react.useState)({ phase: "idle", selectedIndex: null, overTrigger: false, button: null });
+  const gestureRef = (0, import_react.useRef)(IDLE_GESTURE);
+  const gestureTimerRef = (0, import_react.useRef)(null);
+  const suppressTimerRef = (0, import_react.useRef)(null);
+  const suppressClickRef = (0, import_react.useRef)(false);
+  const suppressContextMenuRef = (0, import_react.useRef)(false);
+  const contextMenuTimerRef = (0, import_react.useRef)(null);
+  const gestureModesRef = (0, import_react.useRef)([]);
+  const modesAtPressRef = (0, import_react.useRef)([]);
+  const gestureModeKeyRef = (0, import_react.useRef)("");
+  const fanLayoutRef = (0, import_react.useRef)(null);
+  const fanOriginRef = (0, import_react.useRef)({ left: 0, top: 0 });
+  const triggerBoxRef = (0, import_react.useRef)(null);
+  const canOptimizeRef = (0, import_react.useRef)(false);
+  const canUndoRef = (0, import_react.useRef)(false);
+  const mouseActionsRef = (0, import_react.useRef)(DEFAULT_OPTIMIZE_MOUSE_ACTIONS);
   const draftRef = (0, import_react.useRef)("");
   const draft = typeof input?.draft === "string" ? input.draft : "";
   draftRef.current = draft;
   const phase = input?.phase ?? "plain";
   const ready = config.status === "ready" && config.value !== void 0 && typeof inputActions?.setDraft === "function";
-  const writable = config.status === "ready" && config.writable === true;
-  const loading = state.status === "loading";
+  const loading = state.status === "loading" || state.status === "waiting-send";
+  const mouseActions = config.status === "ready" ? normalizeOptimizeMouseActions({
+    left: config.value?.optimizeMouseLeftAction,
+    right: config.value?.optimizeMouseRightAction,
+    legacyStrategy: config.value?.optimizeMouseStrategy,
+    legacySwapped: config.value?.optimizeMouseButtonsSwapped === true
+  }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS };
+  mouseActionsRef.current = mouseActions;
+  const mouseStrategyEnabled = mouseActionsEnabled(mouseActions);
+  const sendDelayMs = config.status === "ready" ? normalizeSendDelayMs(config.value?.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS;
   const groupsJson = config.status === "ready" ? config.value?.groupsJson : void 0;
   const groups = (0, import_react.useMemo)(() => parsePromptGroups(groupsJson), [groupsJson]);
   const enabledGroups = (0, import_react.useMemo)(() => groups.filter(isGroupEnabled), [groups]);
-  const configuredGroupId = config.status === "ready" && typeof config.value?.selectedGroupId === "string" && config.value.selectedGroupId !== "" ? config.value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
-  const selectedGroup = resolveSelectedGroup(groups, configuredGroupId);
-  const smartSelected = isSmartGroupId(selectedGroup.id);
-  const autoEnabled = config.status === "ready" && config.value?.optimizeBeforeSend === true;
-  const displayedGroupId = pendingGroup ?? selectedGroup.id;
+  const gestureModes = (0, import_react.useMemo)(() => enabledGroups.map((group) => ({ id: group.id, label: group.label.trim() || "未命名改写角色" })), [enabledGroups]);
+  gestureModesRef.current = gestureModes;
+  const gestureModeKey = gestureModes.map((mode) => mode.id).join("");
   const hasReferences = (input?.occurrences?.length ?? 0) > 0;
   const isCommand = draft.trimStart().startsWith("/");
   const empty = draft.trim() === "";
-  const optimizedUnchanged = (state.status === "success" || state.status === "auto-sent") && typeof state.optimized === "string" && draft === state.optimized && state.groupId === selectedGroup.id;
-  const canOptimize = ready && !loading && !optimizedUnchanged && !empty && phase === "plain" && !hasReferences && !isCommand;
-  const canUndo = state.status === "success" && state.changed === true && phase === "plain" && draft === state.optimized;
+  const canUndo = ready && mouseStrategyEnabled && state.status === "success" && state.changed === true && phase === "plain" && typeof state.optimized === "string" && draft === state.optimized;
+  canUndoRef.current = canUndo;
+  const optimizedUnchanged = (state.status === "success" || state.status === "sent") && typeof state.optimized === "string" && draft === state.optimized && state.groupId === SMART_GROUP_ID;
+  const canOptimize = ready && mouseStrategyEnabled && !loading && !canUndo && !optimizedUnchanged && !empty && phase === "plain" && !hasReferences && !isCommand;
+  canOptimizeRef.current = canOptimize;
   let reason = "";
   if (!ready) reason = "配置未就绪";
   else if (loading) reason = "优化中";
-  else if (optimizedUnchanged) reason = "已按当前职业优化，修改内容或切换职业后可再次优化";
+  else if (optimizedUnchanged) reason = "已按智能匹配优化，修改内容后可再次优化";
   else if (empty) reason = "先输入内容";
   else if (phase !== "plain") reason = "正在提交";
   else if (hasReferences) reason = "含引用时暂不可优化";
@@ -1044,24 +1512,272 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     getDraft: () => draftRef.current,
     setDraft: (text) => inputActions.setDraft(text)
   }), [inputActions]);
-  const handleManual = (0, import_react.useCallback)(() => {
-    if (!canOptimize) return;
-    void controller.optimize(sessionId, { mode: "manual", text: draftRef.current, actions: readActions() }).catch(() => {
+  const runOptimizeOnly = (0, import_react.useCallback)(() => {
+    if (!canOptimizeRef.current) return;
+    void controller.optimize(sessionId, {
+      mode: "manual",
+      groupId: SMART_GROUP_ID,
+      text: draftRef.current,
+      actions: readActions()
+    }).catch(() => {
     });
-  }, [canOptimize, controller, readActions, sessionId]);
-  const handleToolbarUndo = (0, import_react.useCallback)(() => {
-    if (!canUndo) return;
+  }, [controller, readActions, sessionId]);
+  const runOptimizeAndSend = (0, import_react.useCallback)(() => {
+    if (!canOptimizeRef.current) return;
+    void controller.optimizeAndSend(sessionId, {
+      groupId: SMART_GROUP_ID,
+      text: draftRef.current,
+      actions: readActions()
+    }).catch(() => {
+    });
+  }, [controller, readActions, sessionId]);
+  const runMouseButtonAction = (0, import_react.useCallback)((button) => {
+    const action = mouseButtonAction(mouseActionsRef.current, button);
+    if (action === "send") runOptimizeAndSend();
+    else if (action === "optimize") runOptimizeOnly();
+  }, [runOptimizeAndSend, runOptimizeOnly]);
+  function clearGestureTimer() {
+    if (gestureTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(gestureTimerRef.current);
+      gestureTimerRef.current = null;
+    }
+  }
+  function clearSuppressReset() {
+    if (suppressTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = null;
+    }
+  }
+  function dispatchGesture(event) {
+    const previous = gestureRef.current;
+    const modes = modesAtPressRef.current;
+    const result = reduceHoldSlide(previous, event, { modeCount: modes.length });
+    gestureRef.current = result.state;
+    if (result.consumeClick) suppressClickRef.current = true;
+    if (previous.phase !== result.state.phase || previous.selectedIndex !== result.state.selectedIndex || previous.overTrigger !== result.state.overTrigger) {
+      setGestureView({ phase: result.state.phase, selectedIndex: result.state.selectedIndex, overTrigger: result.state.overTrigger, button: result.state.button });
+    }
+    if (result.action?.type === "optimize" && canOptimizeRef.current) {
+      const modeId = result.action.modeIndex === null ? SMART_GROUP_ID : modes[result.action.modeIndex]?.id;
+      if (modeId !== void 0) {
+        const action = mouseButtonAction(mouseActionsRef.current, result.action.button);
+        const options = { groupId: modeId, text: draftRef.current, actions: readActions() };
+        if (action === "send") {
+          if (typeof controller.optimizeAndSend === "function") void controller.optimizeAndSend(sessionId, options).catch(() => {
+          });
+        } else if (action === "optimize" && typeof controller.optimize === "function") {
+          void controller.optimize(sessionId, { ...options, mode: "manual" }).catch(() => {
+          });
+        }
+      }
+    }
+    return result;
+  }
+  function cancelActiveGesture({ terminal = false } = {}) {
+    if (gestureRef.current.phase === "idle") return;
+    clearGestureTimer();
+    if (terminal) {
+      const wasRightButton = gestureRef.current.button === 2;
+      gestureRef.current = IDLE_GESTURE;
+      modesAtPressRef.current = [];
+      fanLayoutRef.current = null;
+      suppressClickRef.current = true;
+      scheduleSuppressReset();
+      if (wasRightButton) {
+        suppressContextMenuRef.current = true;
+        scheduleContextMenuReset();
+      }
+      setGestureView({ phase: "idle", selectedIndex: null, overTrigger: false, button: null });
+      return;
+    }
+    modesAtPressRef.current = modesAtPressRef.current.length > 0 ? modesAtPressRef.current : gestureModesRef.current;
+    dispatchGesture({ type: "cancel" });
+  }
+  function clearContextMenuReset() {
+    if (contextMenuTimerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(contextMenuTimerRef.current);
+      contextMenuTimerRef.current = null;
+    }
+  }
+  function scheduleContextMenuReset() {
+    if (typeof window === "undefined") return;
+    clearContextMenuReset();
+    contextMenuTimerRef.current = window.setTimeout(() => {
+      contextMenuTimerRef.current = null;
+      suppressContextMenuRef.current = false;
+    }, 150);
+  }
+  function scheduleSuppressReset() {
+    if (typeof window === "undefined") return;
+    clearSuppressReset();
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressTimerRef.current = null;
+      suppressClickRef.current = false;
+    }, 0);
+  }
+  const handleOptimizePointerDown = (0, import_react.useCallback)((event) => {
+    if (!canOptimizeRef.current) return;
+    if (mouseButtonAction(mouseActionsRef.current, event.button) === null) return;
+    if (gestureRef.current.phase !== "idle") {
+      cancelActiveGesture({ terminal: true });
+      return;
+    }
+    clearSuppressReset();
+    clearContextMenuReset();
+    suppressClickRef.current = false;
+    suppressContextMenuRef.current = false;
+    modesAtPressRef.current = [...gestureModesRef.current];
+    gestureModeKeyRef.current = gestureModeKey;
+    let box;
+    try {
+      box = event.currentTarget.getBoundingClientRect?.();
+    } catch {
+    }
+    if (box === void 0 || !Number.isFinite(box.left) || !Number.isFinite(box.width)) {
+      box = { left: event.clientX - 34, top: event.clientY - 14, width: 68, height: 28, right: event.clientX + 34, bottom: event.clientY + 14 };
+    }
+    triggerBoxRef.current = box;
+    let hostBox;
+    try {
+      hostBox = event.currentTarget.parentElement?.getBoundingClientRect?.();
+    } catch {
+    }
+    fanOriginRef.current = {
+      left: Number.isFinite(hostBox?.left) ? hostBox.left : 0,
+      top: Number.isFinite(hostBox?.top) ? hostBox.top : 0
+    };
+    fanLayoutRef.current = layoutModeButtons({
+      modeCount: modesAtPressRef.current.length,
+      anchorX: box.left + box.width / 2,
+      anchorTop: box.top,
+      viewportWidth: typeof window !== "undefined" && Number.isFinite(window.innerWidth) ? window.innerWidth : 1024
+    });
+    const result = dispatchGesture({ type: "down", pointerId: event.pointerId, button: event.button, overTrigger: true });
+    if (result.state.phase !== "pressing") return;
+    suppressContextMenuRef.current = event.button === 2;
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+    }
+    clearGestureTimer();
+    gestureTimerRef.current = window.setTimeout(() => {
+      gestureTimerRef.current = null;
+      if (gestureRef.current.phase === "pressing") dispatchGesture({ type: "tick", pointerId: gestureRef.current.pointerId });
+    }, HOLD_TO_CHOOSE_MS);
+  }, [controller, sessionId, readActions, gestureModeKey]);
+  const handleOptimizePointerMove = (0, import_react.useCallback)((event) => {
+    if (gestureRef.current.phase === "idle" || event.pointerId !== gestureRef.current.pointerId) return;
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      cancelActiveGesture({ terminal: true });
+      return;
+    }
+    const fan = fanLayoutRef.current;
+    const box = triggerBoxRef.current;
+    const overTrigger = box !== null && event.clientX >= box.left && event.clientX <= (box.right ?? box.left + box.width) && event.clientY >= box.top && event.clientY <= (box.bottom ?? box.top + box.height);
+    dispatchGesture({
+      type: "move",
+      pointerId: event.pointerId,
+      hitIndex: hitTestModeButton(event.clientX, event.clientY, fan?.rects),
+      overTrigger
+    });
+  }, [controller, sessionId, readActions]);
+  const handleOptimizePointerUp = (0, import_react.useCallback)((event) => {
+    const active2 = gestureRef.current;
+    if (active2.phase === "idle" || event.pointerId !== active2.pointerId) return;
+    clearGestureTimer();
+    dispatchGesture({ type: "up", pointerId: event.pointerId });
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+    }
+    modesAtPressRef.current = [];
+    fanLayoutRef.current = null;
+    triggerBoxRef.current = null;
+    suppressClickRef.current = true;
+    scheduleSuppressReset();
+    if (active2.button === 2) {
+      suppressContextMenuRef.current = true;
+      scheduleContextMenuReset();
+    }
+  }, [controller, sessionId, readActions]);
+  const handleOptimizePointerCancel = (0, import_react.useCallback)((event) => {
+    if (gestureRef.current.phase === "idle" || event?.pointerId !== void 0 && event.pointerId !== gestureRef.current.pointerId) return;
+    cancelActiveGesture({ terminal: true });
+  }, [controller, sessionId, readActions]);
+  const handleUndoResult = (0, import_react.useCallback)(() => {
+    if (!canUndoRef.current) return;
     controller.undo(sessionId, readActions());
-  }, [canUndo, controller, readActions, sessionId]);
-  const retryMessage = state.status === "error" && state.original === draft && typeof state.message === "string" ? state.message : "";
-  const handleToolbarRetry = (0, import_react.useCallback)(() => {
-    if (!canOptimize || retryMessage === "") return;
-    void controller.retry(sessionId, readActions()).catch(() => {
-    });
-  }, [canOptimize, controller, readActions, retryMessage, sessionId]);
-  const handleToolbarCancel = (0, import_react.useCallback)(() => {
-    if (loading) controller.cancel(sessionId);
-  }, [controller, loading, sessionId]);
+  }, [controller, readActions, sessionId]);
+  const handleOptimizeClick = (0, import_react.useCallback)((event) => {
+    if (event?.button === 2) return;
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      clearSuppressReset();
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      return;
+    }
+    if (canUndoRef.current) {
+      handleUndoResult();
+      return;
+    }
+    runMouseButtonAction(0);
+  }, [handleUndoResult, runMouseButtonAction]);
+  const handleOptimizeContextMenu = (0, import_react.useCallback)((event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (canUndoRef.current) handleUndoResult();
+  }, [handleUndoResult]);
+  (0, import_react.useEffect)(() => {
+    if (typeof window === "undefined") return void 0;
+    const onPointerDownCapture = () => {
+      if (gestureRef.current.phase === "idle" || gestureRef.current.button !== 2) {
+        suppressContextMenuRef.current = false;
+        clearContextMenuReset();
+      }
+    };
+    const onContextMenuCapture = (event) => {
+      if (!suppressContextMenuRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+    };
+    window.addEventListener("pointerdown", onPointerDownCapture, true);
+    window.addEventListener("contextmenu", onContextMenuCapture, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDownCapture, true);
+      window.removeEventListener("contextmenu", onContextMenuCapture, true);
+    };
+  }, []);
+  (0, import_react.useEffect)(() => {
+    if (gestureView.phase === "idle" || typeof window === "undefined" || typeof document === "undefined") return void 0;
+    if (!canOptimize || gestureModeKeyRef.current !== gestureModeKey) {
+      cancelActiveGesture({ terminal: true });
+      return void 0;
+    }
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") cancelActiveGesture({ terminal: true });
+    };
+    const onBlur = () => {
+      cancelActiveGesture({ terminal: true });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") cancelActiveGesture({ terminal: true });
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [gestureView.phase, canOptimize, gestureModeKey]);
+  (0, import_react.useEffect)(() => () => {
+    clearGestureTimer();
+    clearSuppressReset();
+    clearContextMenuReset();
+  }, []);
   (0, import_react.useEffect)(() => {
     if (!canUndo || typeof window === "undefined" || typeof document === "undefined") return void 0;
     const onKeyDown = (event) => {
@@ -1078,83 +1794,67 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [canUndo, controller, readActions, sessionId]);
-  const handleGroup = (0, import_react.useCallback)(async (event) => {
-    const next = event.target.value;
-    if (pendingGroup !== null || next === selectedGroup.id) return;
-    setPendingGroup(next);
-    setSettingError("");
-    try {
-      await controller.setGroup(next);
-    } catch (error) {
-      setSettingError(typeof error?.message === "string" ? error.message : "职业保存失败");
-    } finally {
-      setPendingGroup(null);
-    }
-  }, [controller, pendingGroup, selectedGroup.id]);
-  const handleAuto = (0, import_react.useCallback)(async () => {
-    if (pendingAuto || !writable) return;
-    setPendingAuto(true);
-    setSettingError("");
-    try {
-      await controller.setAuto(!autoEnabled);
-    } catch (error) {
-      setSettingError(typeof error?.message === "string" ? error.message : "自动优化开关保存失败");
-    } finally {
-      setPendingAuto(false);
-    }
-  }, [autoEnabled, controller, pendingAuto, writable]);
-  const toolbarAction = resolveToolbarAction({ loading, canUndo, canOptimize, reason, errorMessage: retryMessage });
-  const handleToolbarPrimary = toolbarAction.kind === "undo" ? handleToolbarUndo : toolbarAction.kind === "retry" ? handleToolbarRetry : toolbarAction.kind === "loading" ? handleToolbarCancel : handleManual;
-  const autoTitle = !writable ? "自动优化：当前配置不可修改" : pendingAuto ? "正在保存自动优化设置" : autoEnabled ? "自动优化已开启：发送时先优化，再发送优化后的内容" : "自动优化已关闭：发送时直接发送原话；手动优化仍只回填、不发送";
-  const roleTitle = smartSelected ? "职业：智能匹配。不用先选，优化器会按主要交付物选最匹配的一个职业。" : `职业：${selectedGroup.label}。功能说明：${selectedGroup.description || "未填写说明"}`;
+  if (!mouseStrategyEnabled) return null;
+  const buttonHint = describeOptimizeButton(mouseActions, sendDelayMs);
+  const gestureAction = gestureView.button === 0 || gestureView.button === 2 ? mouseButtonAction(mouseActions, gestureView.button) : null;
+  const actionOutcome = gestureAction === "send" ? `优化并发送，发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒` : "仅优化";
   return /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-toolbar", "data-dsh-prompt-optimizer": "toolbar" }, /* @__PURE__ */ (0, import_react.createElement)(
-    "select",
-    {
-      className: "dsh-po-group",
-      value: displayedGroupId,
-      onChange: (event) => {
-        void handleGroup(event);
-      },
-      disabled: !ready || !writable || loading || pendingGroup !== null,
-      title: roleTitle,
-      "aria-label": "职业",
-      "data-dsh-po-action": "group"
-    },
-    /* @__PURE__ */ (0, import_react.createElement)("option", { value: SMART_GROUP_ID }, SMART_GROUP_LABEL),
-    enabledGroups.map((group) => /* @__PURE__ */ (0, import_react.createElement)("option", { key: group.id, value: group.id, title: group.description }, group.label))
-  ), /* @__PURE__ */ (0, import_react.createElement)(
     "button",
     {
       type: "button",
-      role: "switch",
-      "aria-checked": autoEnabled,
-      className: `dsh-po-auto dsh-po-toolbar-auto${autoEnabled ? " is-on" : ""}`,
-      onClick: () => {
-        void handleAuto();
+      className: `dsh-po-action dsh-po-optimize${gestureView.overTrigger || gestureView.selectedIndex !== null ? " is-arming" : ""}`,
+      onClick: handleOptimizeClick,
+      onPointerDown: handleOptimizePointerDown,
+      onPointerMove: handleOptimizePointerMove,
+      onPointerUp: handleOptimizePointerUp,
+      onPointerCancel: handleOptimizePointerCancel,
+      onLostPointerCapture: (event) => {
+        if (gestureRef.current.phase !== "idle") handleOptimizePointerCancel(event);
       },
-      disabled: !writable || pendingAuto,
-      title: autoTitle,
-      "aria-label": "自动优化",
-      "aria-busy": pendingAuto ? "true" : "false",
-      "data-dsh-po-action": "auto"
+      onContextMenu: handleOptimizeContextMenu,
+      disabled: canUndo ? false : !canOptimize,
+      title: canUndo ? "撤回本次优化，恢复原文。" : !canOptimize && reason !== "" ? `优化（${reason}）` : buttonHint,
+      "aria-label": canUndo ? "撤回优化" : "优化",
+      "aria-describedby": `dsh-po-optimize-gesture-hint-${sessionId}`,
+      "aria-busy": loading ? "true" : "false",
+      "data-dsh-po-action": "optimize-gesture",
+      "data-dsh-po-mode": canUndo ? "undo" : "optimize",
+      "data-dsh-po-gesture": gestureView.phase
     },
-    /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-auto-thumb" })),
-    /* @__PURE__ */ (0, import_react.createElement)("span", null, pendingAuto ? "保存中…" : "自动优化")
-  ), /* @__PURE__ */ (0, import_react.createElement)(
-    "button",
+    canUndo ? /* @__PURE__ */ (0, import_react.createElement)(UndoIcon, null) : /* @__PURE__ */ (0, import_react.createElement)(SparklesIcon, null),
+    /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-optimize-label" }, canUndo ? "撤回" : "优化")
+  ), /* @__PURE__ */ (0, import_react.createElement)("span", { id: `dsh-po-optimize-gesture-hint-${sessionId}`, className: "dsh-po-visually-hidden" }, canUndo ? "撤回本次优化，恢复原文。" : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`), gestureView.phase === "revealed" && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? /* @__PURE__ */ (0, import_react.createElement)(
+    "div",
     {
-      type: "button",
-      className: `dsh-po-action${toolbarAction.kind === "undo" ? " is-undo" : toolbarAction.kind === "retry" ? " is-retry" : ""}`,
-      onClick: handleToolbarPrimary,
-      disabled: toolbarAction.disabled,
-      title: toolbarAction.title,
-      "aria-label": toolbarAction.label,
-      "aria-busy": toolbarAction.kind === "loading" ? "true" : "false",
-      "data-dsh-po-action": toolbarAction.dataAction,
-      "data-dsh-po-state": toolbarAction.kind
+      className: "dsh-po-mode-fan",
+      role: "group",
+      "aria-label": "选择改写角色并执行优化",
+      "data-dsh-po-mode-fan": "revealed",
+      "data-dsh-po-selected-mode": gestureView.selectedIndex === null ? "" : modesAtPressRef.current[gestureView.selectedIndex]?.id ?? "",
+      "data-dsh-po-over-trigger": gestureView.overTrigger ? "true" : "false",
+      style: { left: `${fanLayoutRef.current.left - fanOriginRef.current.left}px`, top: `${fanLayoutRef.current.top - fanOriginRef.current.top}px`, width: `${fanLayoutRef.current.width}px`, height: `${fanLayoutRef.current.height}px` }
     },
-    toolbarAction.icon === "spinner" ? /* @__PURE__ */ (0, import_react.createElement)(Spinner, null) : toolbarAction.icon === "undo" ? /* @__PURE__ */ (0, import_react.createElement)(UndoIcon, { size: 14 }) : /* @__PURE__ */ (0, import_react.createElement)(SparklesIcon, null)
-  ), settingError !== "" ? /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-toolbar-error", role: "alert", title: settingError, "aria-label": settingError }, "!") : null);
+    modesAtPressRef.current.map((mode, index) => {
+      const rect = fanLayoutRef.current.rects[index];
+      const selected = gestureView.selectedIndex === index;
+      return /* @__PURE__ */ (0, import_react.createElement)(
+        "button",
+        {
+          key: mode.id,
+          type: "button",
+          tabIndex: -1,
+          className: `dsh-po-mode-button${selected ? " is-selected" : ""}`,
+          "aria-pressed": selected,
+          title: describeRoleOption(mode.label, gestureAction, sendDelayMs),
+          "data-dsh-po-mode-id": mode.id,
+          "data-dsh-po-mode-index": index,
+          "data-dsh-po-mode-selected": selected ? "true" : "false",
+          style: { left: `${rect.left - fanLayoutRef.current.left}px`, top: `${rect.top - fanLayoutRef.current.top}px` }
+        },
+        mode.label
+      );
+    })
+  ) : null, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-visually-hidden", "aria-live": "polite" }, gestureView.phase === "revealed" ? gestureView.selectedIndex !== null && modesAtPressRef.current.length > 0 ? `已选中${modesAtPressRef.current[gestureView.selectedIndex]?.label ?? ""}，松开后${actionOutcome}` : gestureView.overTrigger ? `松开停留在优化按钮上，将按智能模式${actionOutcome}` : "当前位置不在优化按钮或改写角色选项上，松开将取消" : ""));
 }
 function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   const state = useOptimizerState(controller, sessionId);
@@ -1191,10 +1891,95 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
     };
   }, [occupying, sessionId]);
   if (!occupying) return null;
+  const previewing = state?.streaming === true;
+  const autoSend = state?.mode === "send";
   const cancel = (event) => {
     event.stopPropagation();
     controller.cancel(sessionId);
   };
+  const onKeyDown = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    controller.cancel(sessionId);
+  };
+  if (state?.status === "waiting-send") {
+    const remainingSeconds = Math.max(0, Math.ceil(((state.sendAt ?? Date.now()) - Date.now()) / 1e3));
+    return /* @__PURE__ */ (0, import_react.createElement)(
+      "div",
+      {
+        ref: rootRef,
+        className: "dsh-po-busy dsh-po-preview-bar is-waiting",
+        role: "group",
+        tabIndex: -1,
+        "aria-label": "优化已完成，倒计时结束后自动发送，可取消发送",
+        "aria-busy": "true",
+        "data-dsh-po-busy": "waiting-send",
+        "data-dsh-po-auto": "send",
+        onPointerDown: (event) => {
+          event.stopPropagation();
+        },
+        onMouseDown: (event) => {
+          event.stopPropagation();
+        },
+        onClick: (event) => {
+          event.stopPropagation();
+        },
+        onKeyDown
+      },
+      /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-spinner", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-busy-copy", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-title" }, remainingSeconds, " 秒后自动发送"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-meta" }, "请确认优化稿", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-dot" }, "·"), "取消后保留优化稿")),
+      /* @__PURE__ */ (0, import_react.createElement)(
+        "button",
+        {
+          type: "button",
+          className: "dsh-po-busy-cancel",
+          onClick: cancel,
+          title: "取消自动发送并保留优化稿",
+          "aria-label": "取消自动发送并保留优化稿"
+        },
+        "取消发送"
+      )
+    );
+  }
+  if (previewing) {
+    return /* @__PURE__ */ (0, import_react.createElement)(
+      "div",
+      {
+        ref: rootRef,
+        className: "dsh-po-busy dsh-po-preview-bar",
+        role: "group",
+        tabIndex: -1,
+        "aria-label": "正在流式优化，预览实时显示在输入框中，可随时取消",
+        "aria-busy": "true",
+        "data-dsh-po-busy": "preview",
+        "data-dsh-po-auto": autoSend ? "send" : "manual",
+        onPointerDown: (event) => {
+          event.stopPropagation();
+        },
+        onMouseDown: (event) => {
+          event.stopPropagation();
+        },
+        onClick: (event) => {
+          event.stopPropagation();
+        },
+        onKeyDown
+      },
+      /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-spinner", "aria-hidden": "true" }),
+      /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-busy-copy", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-title" }, "正在优化预览…"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-meta" }, autoSend ? "完成后自动发送" : "完成后保留优化稿供选择", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-dot" }, "·"), "已等待 ", elapsed, " 秒")),
+      /* @__PURE__ */ (0, import_react.createElement)(
+        "button",
+        {
+          type: "button",
+          className: "dsh-po-busy-cancel",
+          onClick: cancel,
+          title: "取消优化并恢复原文",
+          "aria-label": "取消优化并恢复原文"
+        },
+        "取消"
+      )
+    );
+  }
   return /* @__PURE__ */ (0, import_react.createElement)(
     "div",
     {
@@ -1204,7 +1989,7 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
       tabIndex: -1,
       "aria-label": "正在优化提示词，完成后会自动发送",
       "aria-busy": "true",
-      "data-dsh-po-busy": "auto",
+      "data-dsh-po-busy": "send",
       onPointerDown: (event) => {
         event.stopPropagation();
       },
@@ -1214,12 +1999,7 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
       onClick: (event) => {
         event.stopPropagation();
       },
-      onKeyDown: (event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        controller.cancel(sessionId);
-      }
+      onKeyDown
     },
     /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-spinner", "aria-hidden": "true" }),
     /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-busy-copy", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-title" }, "正在优化提示词…"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-meta" }, "完成后会自动发送", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-dot" }, "·"), "已等待 ", elapsed, " 秒")),
@@ -1423,7 +2203,14 @@ function normalizeReasoningEffort(value, fallback = "") {
 function storedTexts(value) {
   const raw = value !== null && typeof value === "object" ? value : {};
   return {
-    auto: raw.optimizeBeforeSend === true,
+    // optimizeBeforeSend is retired and deliberately not read into the draft.
+    mouseActions: normalizeOptimizeMouseActions({
+      left: raw.optimizeMouseLeftAction,
+      right: raw.optimizeMouseRightAction,
+      legacyStrategy: raw.optimizeMouseStrategy,
+      legacySwapped: raw.optimizeMouseButtonsSwapped === true
+    }),
+    sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
     // Missing/empty legacy values follow the default enabled low level.
     reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
     groups: parsePromptGroups(raw.groupsJson),
@@ -1448,7 +2235,9 @@ function groupForEdit(group) {
 function createSettingsDraft(value) {
   const accepted = storedTexts(value);
   return {
-    auto: accepted.auto,
+    leftMouseAction: accepted.mouseActions.left,
+    rightMouseAction: accepted.mouseActions.right,
+    sendDelayMs: String(accepted.sendDelayMs),
     reasoningEffort: accepted.reasoningEffort,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === "" ? DEFAULT_SMART_PROMPT : accepted.systemStored,
@@ -1492,12 +2281,12 @@ function checkSettingsDraft(value, draft) {
   const errors = {};
   normalizedGroups.forEach((group) => {
     const fieldErrors = {};
-    if (group.label === "") fieldErrors.label = "请填写职业名称。";
-    else if (group.label.length > MAX_GROUP_LABEL_CHARS) fieldErrors.label = `职业名称不能超过 ${MAX_GROUP_LABEL_CHARS} 个字符。`;
-    else if ((labelCounts.get(group.label) ?? 0) > 1) fieldErrors.label = "已有同名职业，请换一个名称。";
+    if (group.label === "") fieldErrors.label = "请填写改写角色名称。";
+    else if (group.label.length > MAX_GROUP_LABEL_CHARS) fieldErrors.label = `改写角色名称不能超过 ${MAX_GROUP_LABEL_CHARS} 个字符。`;
+    else if ((labelCounts.get(group.label) ?? 0) > 1) fieldErrors.label = "已有同名改写角色，请换一个名称。";
     if (group.description.length > MAX_GROUP_DESCRIPTION_CHARS) fieldErrors.description = `功能说明不能超过 ${MAX_GROUP_DESCRIPTION_CHARS} 个字符。`;
-    if (group.prompt === "") fieldErrors.prompt = "请填写这个职业的改写要求。";
-    else if (group.prompt.length > MAX_GROUP_PROMPT_CHARS) fieldErrors.prompt = `职业改写要求不能超过 ${MAX_GROUP_PROMPT_CHARS} 个字符。`;
+    if (group.prompt === "") fieldErrors.prompt = "请填写这个改写角色的角色要求。";
+    else if (group.prompt.length > MAX_GROUP_PROMPT_CHARS) fieldErrors.prompt = `角色改写要求不能超过 ${MAX_GROUP_PROMPT_CHARS} 个字符。`;
     if (Object.keys(fieldErrors).length > 0) errors[group.id] = fieldErrors;
   });
   const selectedGroup = draft.selectedGroupId === SMART_GROUP_ID ? void 0 : normalizedGroups.find((group) => group.id === draft.selectedGroupId);
@@ -1505,31 +2294,47 @@ function checkSettingsDraft(value, draft) {
   const selectedGroupId = validSelection(draft.selectedGroupId, normalizedGroups);
   const historyErrors = historyCheck.errors;
   const historyInvalid = !historyCheck.ok;
-  const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing || historyInvalid;
-  const autoDirty = draft.auto !== accepted.auto;
+  const delayRaw = typeof draft.sendDelayMs === "number" ? String(draft.sendDelayMs) : String(draft.sendDelayMs ?? "").trim();
+  const delayNumber = /^\d+$/.test(delayRaw) ? Number(delayRaw) : Number.NaN;
+  const delayValid = Number.isInteger(delayNumber) && delayNumber >= 0 && delayNumber <= MAX_OPTIMIZE_SEND_DELAY_MS;
+  const sendDelayMs = delayValid ? delayNumber : accepted.sendDelayMs;
+  const sendDelayError = delayValid ? "" : `请输入 0–${MAX_OPTIMIZE_SEND_DELAY_MS} 之间的整数毫秒数。`;
+  const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing || historyInvalid || !delayValid;
   const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort;
+  const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction });
+  const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right;
+  const sendDelayDirty = !delayValid || sendDelayMs !== accepted.sendDelayMs;
   const systemDirty = normalizedSystem !== baselineSystem;
   const expertDirty = normalizedExpert !== baselineExpert;
   const groupsDirty = groupsJson !== baselineGroupsJson;
   const historyDirty = historyCheck.ok ? historyConfigJson !== baselineHistoryConfigJson : true;
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected;
   const ops = [];
-  if (autoDirty) ops.push({ op: "set", path: ["optimizeBeforeSend"], value: Boolean(draft.auto) });
   if (reasoningEffortDirty) ops.push({ op: "set", path: ["reasoningEffort"], value: reasoningEffort });
+  if (mouseActionsDirty) {
+    ops.push({ op: "set", path: ["optimizeMouseLeftAction"], value: mouseActions.left });
+    ops.push({ op: "set", path: ["optimizeMouseRightAction"], value: mouseActions.right });
+    ops.push({ op: "set", path: ["optimizeMouseStrategy"], value: "" });
+    ops.push({ op: "set", path: ["optimizeMouseButtonsSwapped"], value: false });
+  }
+  if (delayValid && sendDelayDirty) ops.push({ op: "set", path: ["optimizeSendDelayMs"], value: sendDelayMs });
   if (systemDirty) ops.push({ op: "set", path: ["systemPrompt"], value: systemValue });
   if (expertDirty) ops.push({ op: "set", path: ["expertPrompt"], value: expertValue });
   if (groupsDirty) ops.push({ op: "set", path: ["groupsJson"], value: groupsJson });
   if (historyDirty && historyCheck.ok) ops.push({ op: "set", path: ["historyConfigJson"], value: historyConfigJson });
   if (selectedDirty) ops.push({ op: "set", path: ["selectedGroupId"], value: selectedGroupId });
   return {
-    dirty: autoDirty || reasoningEffortDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
+    sendDelayError,
     ops,
     baseline: {
-      auto: accepted.auto,
       reasoningEffort: accepted.reasoningEffort,
+      leftMouseAction: accepted.mouseActions.left,
+      rightMouseAction: accepted.mouseActions.right,
+      sendDelayMs: accepted.sendDelayMs,
       selectedGroupId: baselineSelected,
       systemPrompt: baselineSystem,
       expertPrompt: baselineExpert,
@@ -1537,8 +2342,11 @@ function checkSettingsDraft(value, draft) {
       history: accepted.history
     },
     normalized: {
-      auto: Boolean(draft.auto),
       reasoningEffort,
+      leftMouseAction: mouseActions.left,
+      rightMouseAction: mouseActions.right,
+      sendDelayMs,
+      sendDelayValid: delayValid,
       selectedGroupId: selectedMissing ? baselineSelected : selectedGroupId,
       systemPrompt: normalizedSystem,
       systemPromptValue: systemValue,
@@ -1557,23 +2365,16 @@ function checkSettingsDraft(value, draft) {
 var BUILTIN_IDS = new Set(DEFAULT_PROMPT_GROUPS.map((group) => group.id));
 var DEFAULT_SYSTEM_TEXT = normalizeSystemPrompt(DEFAULT_SMART_PROMPT);
 var DEFAULT_EXPERT_TEXT = normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT);
-var SYSTEM_HELP = "用于所有职业的基础要求，只影响之后的优化。请保留 {{scenes}}，插件会在那里填入各职业的规则；清空或改回内置内容并保存，可恢复默认。";
-var EXPERT_HELP = "在这里定义「提示词专家」会话的身份、工作方式和输出习惯。只影响该模式的后续请求；清空或改回内置内容并保存，可恢复默认。";
+var SYSTEM_HELP = "所有改写角色共用的规则。请保留 {{scenes}}；清空并保存可恢复内置默认。";
+var EXPERT_HELP = "只影响「提示词专家」会话模式。清空并保存可恢复内置默认。";
 var EFFORT_LABELS = Object.freeze({ minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高" });
 var UNAVAILABLE_EFFORTS_MESSAGE = "无法读取当前模型的思考档位，优化将沿用默认策略。";
 function reasoningEffortLabel(effort) {
   if (effort.id === "off") return "关闭";
   const known = EFFORT_LABELS[effort.id];
-  if (known !== void 0) return `${known}（${effort.id}）`;
-  return effort.name && effort.name !== effort.id ? `${effort.name}（${effort.id}）` : effort.id;
-}
-function modelDisplayName(model) {
-  if (model === null || model === void 0) return "";
-  const provider = typeof model.provider === "string" ? model.provider : "";
-  const id = typeof model.id === "string" ? model.id : "";
-  if (id === "") return provider;
-  const named = typeof model.name === "string" && model.name !== "" && model.name !== id;
-  return `${provider === "" ? "" : `${provider} / `}${named ? `${model.name}（${id}）` : id}`;
+  if (known !== void 0) return known;
+  const name = typeof effort.name === "string" ? effort.name.trim() : "";
+  return name !== "" && /[\u3400-\u9fff]/u.test(name) && !/[A-Za-z0-9]/u.test(name) ? name : "自定义档位";
 }
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -1620,9 +2421,10 @@ function Disclosure({ section, title, hint, tag, tagTone = "neutral", open, onTo
       "aria-expanded": open,
       "aria-controls": open ? panelId : void 0,
       onClick: onToggle,
+      title: hint,
       "data-dsh-po-action": action
     },
-    /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-title", id: titleId, role: "heading", "aria-level": 4 }, title), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-hint" }, hint)),
+    /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-title", id: titleId, role: "heading", "aria-level": 4 }, title)),
     /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-disclosure-meta" }, tag === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("span", { className: `dsh-po-tag is-${tagTone}` }, tag), /* @__PURE__ */ (0, import_react2.createElement)(ChevronIcon, { open }))
   ), open ? /* @__PURE__ */ (0, import_react2.createElement)("div", { id: panelId, className: "dsh-po-disclosure-panel", role: "region", "aria-labelledby": titleId }, children) : null);
 }
@@ -1671,10 +2473,10 @@ function ScenesPanel({
     return message;
   };
   const invalidField = (group, field) => shown(group, field) !== null;
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scenes" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scenes-intro" }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "每个职业是一套专门的改写视角，点击即可编辑；「智能匹配」会根据任务内容与该职业的名称、功能说明自动挑选已启用的职业。停用后不会注入「智能匹配」，也不会出现在默认职业下拉选项中，配置仍会保留，可随时重新启用。最多可保留 ", MAX_PROMPT_GROUPS, " 个职业。"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: onNew, disabled: locked || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, /* @__PURE__ */ (0, import_react2.createElement)(PlusIcon, null), "新建职业")), /* @__PURE__ */ (0, import_react2.createElement)("ul", { className: "dsh-po-scene-list", "aria-label": "职业列表，点击可编辑" }, groups.map((group) => {
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scenes" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scenes-intro" }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "点击编辑；停用后不参与优化，配置仍保留。最多 ", MAX_PROMPT_GROUPS, " 个。"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: onNew, disabled: locked || groups.length >= MAX_PROMPT_GROUPS, "data-dsh-po-action": "new-group" }, /* @__PURE__ */ (0, import_react2.createElement)(PlusIcon, null), "新建改写角色")), /* @__PURE__ */ (0, import_react2.createElement)("ul", { className: "dsh-po-scene-list", "aria-label": "改写角色列表，点击可编辑" }, groups.map((group) => {
     const isEditing = editingId === group.id;
     const enabled = isGroupEnabled(group);
-    const displayLabel = group.label.trim() || "新职业（未完成）";
+    const displayLabel = group.label.trim() || "新改写角色（未完成）";
     return /* @__PURE__ */ (0, import_react2.createElement)("li", { key: group.id, className: `dsh-po-scene-entry${isEditing ? " is-editing" : ""}${enabled ? "" : " is-disabled"}` }, /* @__PURE__ */ (0, import_react2.createElement)(
       "button",
       {
@@ -1697,7 +2499,7 @@ function ScenesPanel({
         type: "button",
         role: "switch",
         "aria-checked": enabled,
-        "aria-label": `启用职业：${displayLabel}`,
+        "aria-label": `启用改写角色：${displayLabel}`,
         title: enabled ? "已启用，点击停用" : "已停用，点击启用",
         className: "dsh-po-switch dsh-po-scene-switch",
         onClick: () => {
@@ -1710,7 +2512,7 @@ function ScenesPanel({
       },
       /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-switch-thumb", "aria-hidden": "true" })
     )));
-  })), editingGroup !== void 0 ? /* @__PURE__ */ (0, import_react2.createElement)("div", { id: "dsh-po-scene-editor", className: "dsh-po-scene-editor" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-head" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-title" }, /* @__PURE__ */ (0, import_react2.createElement)("h5", null, creating ? "新建职业" : "编辑职业"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: `dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? "is-neutral" : "is-quiet"}` }, BUILTIN_IDS.has(editingGroup.id) ? "内置职业" : "自定义职业")), /* @__PURE__ */ (0, import_react2.createElement)(
+  })), editingGroup !== void 0 ? /* @__PURE__ */ (0, import_react2.createElement)("div", { id: "dsh-po-scene-editor", className: "dsh-po-scene-editor" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-head" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-title" }, /* @__PURE__ */ (0, import_react2.createElement)("h5", null, creating ? "新建改写角色" : "编辑改写角色"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: `dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? "is-neutral" : "is-quiet"}` }, BUILTIN_IDS.has(editingGroup.id) ? "内置改写角色" : "自定义改写角色")), /* @__PURE__ */ (0, import_react2.createElement)(
     "button",
     {
       type: "button",
@@ -1720,7 +2522,7 @@ function ScenesPanel({
       "data-dsh-po-action": creating ? "cancel-new-group" : "close-group"
     },
     creating ? "取消新建" : "收起编辑"
-  )), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-form-grid" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-group-label" }, "职业名称"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, editingGroup.label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react2.createElement)(
+  )), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-form-grid" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-group-label" }, "改写角色名称"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, editingGroup.label.length, " / ", MAX_GROUP_LABEL_CHARS)), /* @__PURE__ */ (0, import_react2.createElement)(
     "input",
     {
       id: "dsh-po-group-label",
@@ -1758,7 +2560,7 @@ function ScenesPanel({
       "aria-describedby": shown(editingGroup, "description") === null ? void 0 : "dsh-po-group-description-error",
       "data-dsh-po-field": "groupDescription"
     }
-  ), shown(editingGroup, "description") === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-description-error", role: "alert", className: "dsh-po-error" }, shown(editingGroup, "description")))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-group-prompt" }, "职业改写要求"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, editingGroup.prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react2.createElement)(
+  ), shown(editingGroup, "description") === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-description-error", role: "alert", className: "dsh-po-error" }, shown(editingGroup, "description")))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-group-prompt" }, "角色改写要求"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, editingGroup.prompt.length, " / ", MAX_GROUP_PROMPT_CHARS)), /* @__PURE__ */ (0, import_react2.createElement)(
     "textarea",
     {
       id: "dsh-po-group-prompt",
@@ -1772,21 +2574,21 @@ function ScenesPanel({
       },
       disabled: locked,
       spellCheck: false,
-      placeholder: "选用这个职业时，要额外关注什么、输出成什么样、哪些不要改？",
+      placeholder: "选用这个改写角色时，要额外关注什么、输出成什么样、哪些不要改？",
       "aria-invalid": invalidField(editingGroup, "prompt") ? "true" : "false",
       "aria-describedby": shown(editingGroup, "prompt") === null ? "dsh-po-group-prompt-hint" : "dsh-po-group-prompt-hint dsh-po-group-prompt-error",
       "data-dsh-po-field": "groupPrompt"
     }
-  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-prompt-hint", className: "dsh-po-hint" }, "只在选用这个职业时生效，用来补充上面的通用改写规则。"), shown(editingGroup, "prompt") === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-prompt-error", role: "alert", className: "dsh-po-error" }, shown(editingGroup, "prompt"))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-footer" }, creating ? /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: onCancelNew, disabled: locked, "data-dsh-po-action": "cancel-new-group" }, "取消新建") : /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-danger is-small", onClick: () => {
+  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-prompt-hint", className: "dsh-po-hint" }, "只在选用这个改写角色时生效，用来补充上面的通用规则。"), shown(editingGroup, "prompt") === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-group-prompt-error", role: "alert", className: "dsh-po-error" }, shown(editingGroup, "prompt"))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-scene-editor-footer" }, creating ? /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline is-small", onClick: onCancelNew, disabled: locked, "data-dsh-po-action": "cancel-new-group" }, "取消新建") : /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-danger is-small", onClick: () => {
     onDelete(editingGroup.id);
-  }, disabled: locked || groups.length <= 1, "data-dsh-po-action": "delete-group" }, "删除职业"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint" }, groups.length <= 1 ? "至少保留一个职业。" : creating ? "填写后点页面底部的「保存」创建。" : "修改后点页面底部的「保存」生效。"))) : null);
+  }, disabled: locked || groups.length <= 1, "data-dsh-po-action": "delete-group" }, "删除改写角色"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint" }, groups.length <= 1 ? "至少保留一个改写角色。" : creating ? "填写后点页面底部的「保存」创建。" : "修改后点页面底部的「保存」生效。"))) : null);
 }
 function PreviewPanel({ smartPreview, previewView, onView }) {
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-bar" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-facts" }, /* @__PURE__ */ (0, import_react2.createElement)("strong", { className: "dsh-po-preview-total", "data-dsh-po-preview-total": "" }, "共 ", smartPreview.total, " 字符"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint", "data-dsh-po-preview-breakdown": "" }, "改写规则 ", smartPreview.base, " 字符 + 职业部分 ", smartPreview.scenes, " 字符（", smartPreview.sceneCount, " 个职业）")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-segmented", role: "group", "aria-label": "提示词展示形式" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "readable", onClick: () => {
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-bar" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-facts" }, /* @__PURE__ */ (0, import_react2.createElement)("strong", { className: "dsh-po-preview-total", "data-dsh-po-preview-total": "" }, "共 ", smartPreview.total, " 字符"), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-hint", "data-dsh-po-preview-breakdown": "" }, "改写规则 ", smartPreview.base, " 字符 + 角色部分 ", smartPreview.scenes, " 字符（", smartPreview.sceneCount, " 个改写角色）")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-segmented", role: "group", "aria-label": "提示词展示形式" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "readable", onClick: () => {
     onView("readable");
   }, "data-dsh-po-preview-view": "readable" }, "可读文本"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", "aria-pressed": previewView === "raw", onClick: () => {
     onView("raw");
-  }, "data-dsh-po-preview-view": "raw" }, "原始文本"))), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "仅展示「智能匹配」按已保存设置合并后的提示词；保存新的修改后，这里会同步更新。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-body", role: "region", "aria-label": "智能匹配最终生效提示词", tabIndex: 0, "data-dsh-po-preview-mode": previewView }, previewView === "readable" ? /* @__PURE__ */ (0, import_react2.createElement)(ReadablePrompt, { text: smartPreview.text }) : /* @__PURE__ */ (0, import_react2.createElement)("pre", { className: "dsh-po-preview-raw", "data-dsh-po-preview-raw": "" }, smartPreview.text)));
+  }, "data-dsh-po-preview-view": "raw" }, "原始文本"))), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "仅预览已保存设置生效后的完整提示词。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-preview-body", role: "region", "aria-label": "智能匹配最终生效提示词", tabIndex: 0, "data-dsh-po-preview-mode": previewView }, previewView === "readable" ? /* @__PURE__ */ (0, import_react2.createElement)(ReadablePrompt, { text: smartPreview.text }) : /* @__PURE__ */ (0, import_react2.createElement)("pre", { className: "dsh-po-preview-raw", "data-dsh-po-preview-raw": "" }, smartPreview.text)));
 }
 var HISTORY_FIELDS = Object.freeze([
   { key: "maxRounds", label: "最近轮数", hint: "最多带入最近多少个已完成轮次。", min: HISTORY_CONFIG_LIMITS.maxRounds.min, max: HISTORY_CONFIG_LIMITS.maxRounds.max, unit: "轮" },
@@ -1799,7 +2601,7 @@ var HISTORY_FIELDS = Object.freeze([
   { key: "omissionMark", label: "超长省略标记", hint: "员工回复被截断时加在保留的末尾内容前；留空表示不显示标记。", type: "text" }
 ]);
 function HistorySettingsPanel({ history, errors, locked, onPatch }) {
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-history-panel", "data-dsh-po-history-settings": true }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "控制内联优化带入的最近会话。默认值就是当前生效的规则；修改保存后只影响后续优化。历史中只含已完成的旧对话，当前待优化草稿仍由 ", /* @__PURE__ */ (0, import_react2.createElement)("code", null, "{{input}}"), " 单独注入。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-form-grid" }, HISTORY_FIELDS.map((field) => {
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-history-panel", "data-dsh-po-history-settings": true }, /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "只带入已完成的最近对话；当前草稿始终由 ", /* @__PURE__ */ (0, import_react2.createElement)("code", null, "{{input}}"), " 单独注入。"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-form-grid" }, HISTORY_FIELDS.map((field) => {
     const id = `dsh-po-history-${field.key}`;
     const message = errors?.[field.key];
     return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", key: field.key }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: id }, field.label), /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-count" }, "默认 ", field.type === "text" ? DEFAULT_HISTORY_CONFIG[field.key] || "（空）" : `${DEFAULT_HISTORY_CONFIG[field.key]}${field.unit}`)), /* @__PURE__ */ (0, import_react2.createElement)(
@@ -1824,6 +2626,11 @@ function HistorySettingsPanel({ history, errors, locked, onPatch }) {
 }
 var GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: "set", path: Object.freeze(["optimizeBeforeSend"]), value: false }),
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseButtonsSwapped"]), value: false }),
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseStrategy"]), value: "" }),
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseLeftAction"]), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left }),
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseRightAction"]), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
+  Object.freeze({ op: "set", path: Object.freeze(["optimizeSendDelayMs"]), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
   Object.freeze({ op: "set", path: Object.freeze(["reasoningEffort"]), value: DEFAULT_REASONING_EFFORT }),
   Object.freeze({ op: "set", path: Object.freeze(["selectedGroupId"]), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: "set", path: Object.freeze(["systemPrompt"]), value: "" }),
@@ -1835,11 +2642,16 @@ var GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: "set", path: Object.freeze(["autoIterateWithoutAsking"]), value: false })
 ]);
 var DEFAULT_FIELD_NAMES = Object.freeze({
-  optimizeBeforeSend: "自动优化",
+  optimizeBeforeSend: "旧版自动优化偏好",
+  optimizeMouseButtonsSwapped: "旧版鼠标交换偏好",
+  optimizeMouseStrategy: "旧版鼠标预设",
+  optimizeMouseLeftAction: "左键动作",
+  optimizeMouseRightAction: "右键动作",
+  optimizeSendDelayMs: "发送前等待",
   reasoningEffort: "思考档位",
-  selectedGroupId: "默认职业",
+  selectedGroupId: "兼容的默认改写角色",
   systemPrompt: "改写规则",
-  groupsJson: "优化职业",
+  groupsJson: "改写角色",
   historyConfigJson: "历史消息",
   expertPrompt: "角色与工作规则"
 });
@@ -1848,7 +2660,14 @@ function PromptOptimizerSettings({ controller, form }) {
   const ready = config.status === "ready" && config.value !== void 0;
   const accepted = ready ? config.value : void 0;
   const writable = ready && config.writable === true;
-  const acceptedKey = ready ? [config.revision ?? "", accepted.optimizeBeforeSend, accepted.reasoningEffort, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
+  const acceptedMouseActions = ready ? normalizeOptimizeMouseActions({
+    left: accepted.optimizeMouseLeftAction,
+    right: accepted.optimizeMouseRightAction,
+    legacyStrategy: accepted.optimizeMouseStrategy,
+    legacySwapped: accepted.optimizeMouseButtonsSwapped === true
+  }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS };
+  const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS;
+  const acceptedKey = ready ? [config.revision ?? "", accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
   const [draft, setDraft] = (0, import_react2.useState)(() => createSettingsDraft(accepted));
   const [saveState, setSaveState] = (0, import_react2.useState)("idle");
   const [effortState, setEffortState] = (0, import_react2.useState)({ status: "loading", efforts: [], model: null, error: "" });
@@ -1868,18 +2687,18 @@ function PromptOptimizerSettings({ controller, form }) {
     setTouched({});
   }, [acceptedKey]);
   (0, import_react2.useEffect)(() => {
-    let active = true;
+    let active2 = true;
     const abort = typeof globalThis.AbortController === "function" ? new globalThis.AbortController() : void 0;
     if (typeof controller?.loadReasoningEfforts !== "function") {
       setEffortState({ status: "error", efforts: [], model: null, error: UNAVAILABLE_EFFORTS_MESSAGE });
       return () => {
-        active = false;
+        active2 = false;
         abort?.abort();
       };
     }
     setEffortState((previous) => ({ status: "loading", efforts: previous.efforts, model: previous.model, error: "" }));
     Promise.resolve().then(() => controller.loadReasoningEfforts({ signal: abort?.signal })).then((result) => {
-      if (!active) return;
+      if (!active2) return;
       const seen = /* @__PURE__ */ new Set();
       const efforts = [];
       for (const effort of Array.isArray(result?.efforts) ? result.efforts : []) {
@@ -1894,13 +2713,13 @@ function PromptOptimizerSettings({ controller, form }) {
       const model = result?.model !== null && typeof result?.model === "object" ? result.model : null;
       setEffortState({ status: efforts.length > 0 ? "ready" : "unsupported", efforts, model, error: "" });
     }).catch((error) => {
-      if (!active || abort?.signal.aborted) return;
+      if (!active2 || abort?.signal.aborted) return;
       const message = typeof error?.message === "string" && error.message.trim() !== "" ? error.message.trim() : UNAVAILABLE_EFFORTS_MESSAGE;
       const code = typeof error?.code === "string" && error.code !== "" ? error.code : "";
       setEffortState({ status: "error", efforts: [], model: null, error: message, code });
     });
     return () => {
-      active = false;
+      active2 = false;
       abort?.abort();
     };
   }, [controller, effortReloadKey]);
@@ -1926,7 +2745,6 @@ function PromptOptimizerSettings({ controller, form }) {
   const availableEfforts = effortState.efforts;
   const chosenEffortSupported = availableEfforts.some((effort) => effort.id === chosenEffort);
   const savedEffortUnsupported = effortState.status === "ready" && !chosenEffortSupported;
-  const reasoningModelName = modelDisplayName(effortState.model);
   const markEdited = (0, import_react2.useCallback)(() => {
     setSaveState((previous) => previous === "saving" ? previous : "idle");
     setResetFeedback(null);
@@ -1936,9 +2754,15 @@ function PromptOptimizerSettings({ controller, form }) {
     setDraft((previous) => ({ ...previous, [field]: value }));
     markEdited();
   }, [locked, markEdited]);
-  const handleAuto = (0, import_react2.useCallback)(() => {
+  const handleMouseActionChange = (0, import_react2.useCallback)((side, event) => {
     if (locked) return;
-    setDraft((previous) => ({ ...previous, auto: !previous.auto }));
+    const key = side === "left" ? "leftMouseAction" : "rightMouseAction";
+    setDraft((previous) => ({ ...previous, [key]: event.target.value }));
+    markEdited();
+  }, [locked, markEdited]);
+  const handleSendDelayChange = (0, import_react2.useCallback)((event) => {
+    if (locked) return;
+    setDraft((previous) => ({ ...previous, sendDelayMs: event.target.value }));
     markEdited();
   }, [locked, markEdited]);
   const handleReasoningEffortChange = (0, import_react2.useCallback)((event) => {
@@ -1953,13 +2777,6 @@ function PromptOptimizerSettings({ controller, form }) {
     setDraft((previous) => ({ ...previous, history: { ...previous.history, [field]: value } }));
     markEdited();
   }, [locked, markEdited]);
-  const handleSceneChoice = (0, import_react2.useCallback)((event) => {
-    if (locked) return;
-    const next = event.target.value;
-    if (next !== SMART_GROUP_ID && !draft.groups.some((group) => group.id === next && isGroupEnabled(group))) return;
-    setDraft((previous) => ({ ...previous, selectedGroupId: next }));
-    markEdited();
-  }, [draft.groups, locked, markEdited]);
   const togglePanel = (0, import_react2.useCallback)((key) => {
     setPanels((previous) => {
       const nextOpen = !previous[key];
@@ -2125,7 +2942,7 @@ function PromptOptimizerSettings({ controller, form }) {
       setEditingSceneId(null);
       setTouched({});
       setPanels((previous) => ({ ...previous, standard: false, history: false, scenes: false, expert: false, preview: false }));
-      setResetFeedback({ tone: "success", text: "已恢复默认设置：插件的全部全局配置已还原为默认值，包括关闭自动优化、把思考档位恢复为默认 low（开启低档思考）、默认使用智能匹配，并还原改写规则、历史消息、角色与工作规则和优化职业。" });
+      setResetFeedback({ tone: "success", text: "已恢复默认设置。" });
     } else {
       const consequence = atomic ? "全局配置未确认恢复" : `「${failedField || "配置"}」未能恢复，部分设置可能已改动`;
       setResetFeedback({
@@ -2154,51 +2971,11 @@ function PromptOptimizerSettings({ controller, form }) {
     saveTone = "is-error";
   } else if (dirty && evaluation.invalid) {
     const waitingForNewScene = newSceneId !== null && draft.groups.some((group) => group.id === newSceneId) && evaluation.errors[newSceneId] !== void 0;
-    saveMessage = waitingForNewScene ? "请补全新职业的名称和改写要求，或取消新建。" : "请先修正标出的问题，再保存。";
+    saveMessage = waitingForNewScene ? "请补全新建的改写角色名称和角色要求，或取消新建。" : "请先修正标出的问题，再保存。";
     saveTone = "is-error";
   }
   const groupErrors = evaluation.errors;
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "作用于输入框旁的 ✦ 单次改写和发送前自动优化。常用开关放前面，规则与预览可按需展开。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-fields" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field dsh-po-switch-field" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-label", id: "dsh-po-auto-label" }, "发送前自动优化"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-auto-hint" }, "开启后，发送消息前会先改写，再自动发送；关闭后发送原文，仍可随时点输入框旁的 ✦ 手动优化。")), /* @__PURE__ */ (0, import_react2.createElement)(
-    "button",
-    {
-      id: "dsh-po-auto",
-      type: "button",
-      role: "switch",
-      "aria-checked": draft.auto === true,
-      "aria-labelledby": "dsh-po-auto-label",
-      "aria-describedby": "dsh-po-auto-hint",
-      className: "dsh-po-switch",
-      onClick: handleAuto,
-      disabled: locked,
-      "data-dsh-po-action": "settings-auto"
-    },
-    /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-switch-thumb", "aria-hidden": "true" })
-  )), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-default-scene" }, "默认职业"), /* @__PURE__ */ (0, import_react2.createElement)(
-    "select",
-    {
-      id: "dsh-po-default-scene",
-      className: "dsh-po-select",
-      value: draft.selectedGroupId,
-      onChange: handleSceneChoice,
-      disabled: locked,
-      "aria-describedby": "dsh-po-default-scene-hint",
-      "data-dsh-po-field": "selectedGroupId"
-    },
-    /* @__PURE__ */ (0, import_react2.createElement)("option", { value: SMART_GROUP_ID }, SMART_GROUP_LABEL, "（推荐）"),
-    draft.groups.filter(isGroupEnabled).map((group) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: group.id, value: group.id }, group.label.trim() || "新职业（未填写名称）"))
-  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint", id: "dsh-po-default-scene-hint" }, "「智能匹配」会按每次要优化的内容自动选择最合适的职业，也可以固定为某个已启用的职业。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-reasoning-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-label-row" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-reasoning-effort" }, "思考档位限制"), /* @__PURE__ */ (0, import_react2.createElement)(
-    "button",
-    {
-      type: "button",
-      className: "dsh-po-btn is-text is-small",
-      onClick: () => {
-        setEffortReloadKey((previous) => previous + 1);
-      },
-      disabled: effortState.status === "loading",
-      "data-dsh-po-action": "refresh-reasoning-efforts"
-    },
-    effortState.status === "loading" ? "读取中…" : "刷新档位"
-  )), effortState.status === "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-primary-grid", "data-dsh-po-primary": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-reasoning-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-reasoning-effort" }, "思考档位"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-select-row" }, effortState.status === "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
     "select",
     {
       id: "dsh-po-reasoning-effort",
@@ -2207,12 +2984,24 @@ function PromptOptimizerSettings({ controller, form }) {
       onChange: handleReasoningEffortChange,
       disabled: locked,
       "aria-invalid": savedEffortUnsupported ? "true" : "false",
-      "aria-describedby": "dsh-po-reasoning-efforts-status",
+      "aria-describedby": savedEffortUnsupported ? "dsh-po-reasoning-error" : void 0,
       "data-dsh-po-field": "reasoningEffort"
     },
-    savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("option", { value: chosenEffort, disabled: true }, "已保存：", chosenEffort, "（当前模型不支持）") : null,
+    savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("option", { value: chosenEffort, disabled: true }, "已保存的档位（当前模型不支持）") : null,
     availableEfforts.map((effort) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: effort.id, value: effort.id }, reasoningEffortLabel(effort)))
   ) : null, /* @__PURE__ */ (0, import_react2.createElement)(
+    "button",
+    {
+      type: "button",
+      className: "dsh-po-btn is-text is-small dsh-po-refresh",
+      onClick: () => {
+        setEffortReloadKey((previous) => previous + 1);
+      },
+      disabled: effortState.status === "loading",
+      "data-dsh-po-action": "refresh-reasoning-efforts"
+    },
+    effortState.status === "loading" ? "读取中…" : "刷新"
+  )), effortState.status !== "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
     "p",
     {
       id: "dsh-po-reasoning-efforts-status",
@@ -2221,13 +3010,56 @@ function PromptOptimizerSettings({ controller, form }) {
       "data-dsh-po-reasoning-status": effortState.status,
       "data-dsh-po-reasoning-code": effortState.code || void 0
     },
-    effortState.status === "loading" ? "正在读取当前模型的思考档位…" : effortState.status === "ready" ? `当前模型：${reasoningModelName}。默认 low（开启低档思考），选择「关闭」可关闭思考；档位来自模型实际公布的能力，更换模型或模型配置后可刷新。` : effortState.status === "unsupported" ? "当前模型没有公布可调思考档位，无法指定档位；优化调用沿用默认策略。" : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ""}`
-  ), savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("p", { role: "alert", className: "dsh-po-error", "data-dsh-po-reasoning-error": "unsupported" }, "当前模型不支持已保存的档位「", chosenEffort, "」。请改选当前模型支持的档位；在改选前，后续优化会回退到默认策略。") : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
+    effortState.status === "loading" ? "正在读取思考档位…" : effortState.status === "unsupported" ? "当前模型未公布思考档位，优化将沿用默认策略。" : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ""}`
+  ) : null, savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reasoning-error", role: "alert", className: "dsh-po-error", "data-dsh-po-reasoning-error": "unsupported" }, "当前模型不支持已保存的档位「", reasoningEffortLabel({ id: chosenEffort }), "」，请改选；改选前后续优化会回退到默认策略。") : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-left" }, "左键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
+    "select",
+    {
+      id: "dsh-po-mouse-left",
+      className: "dsh-po-select",
+      value: draft.leftMouseAction,
+      onChange: (event) => {
+        handleMouseActionChange("left", event);
+      },
+      disabled: locked,
+      "data-dsh-po-field": "optimizeMouseLeftAction"
+    },
+    OPTIMIZE_MOUSE_ACTIONS.map((action) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: action.id, value: action.id }, action.label))
+  )), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-right" }, "右键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
+    "select",
+    {
+      id: "dsh-po-mouse-right",
+      className: "dsh-po-select",
+      value: draft.rightMouseAction,
+      onChange: (event) => {
+        handleMouseActionChange("right", event);
+      },
+      disabled: locked,
+      "data-dsh-po-field": "optimizeMouseRightAction"
+    },
+    OPTIMIZE_MOUSE_ACTIONS.map((action) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: action.id, value: action.id }, action.label))
+  )), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-send-delay" }, "发送前等待（毫秒）"), /* @__PURE__ */ (0, import_react2.createElement)(
+    "input",
+    {
+      id: "dsh-po-send-delay",
+      className: "dsh-po-input",
+      type: "number",
+      inputMode: "numeric",
+      min: "0",
+      max: MAX_OPTIMIZE_SEND_DELAY_MS,
+      step: "100",
+      value: draft.sendDelayMs,
+      onChange: handleSendDelayChange,
+      disabled: locked,
+      "aria-invalid": evaluation.sendDelayError ? "true" : "false",
+      "aria-describedby": evaluation.sendDelayError ? "dsh-po-send-delay-error" : void 0,
+      "data-dsh-po-field": "optimizeSendDelayMs"
+    }
+  ), evaluation.sendDelayError ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-send-delay-error", role: "alert", className: "dsh-po-error" }, evaluation.sendDelayError) : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
       section: "standard",
       title: "改写规则",
-      hint: "所有内联优化共用的基础要求，默认由插件提供。",
+      hint: "所有改写角色共用的基础要求",
       tag: systemIsDefault ? "内置默认" : "已自定义",
       tagTone: systemIsDefault ? "neutral" : "info",
       open: panels.standard,
@@ -2258,7 +3090,7 @@ function PromptOptimizerSettings({ controller, form }) {
     {
       section: "history",
       title: "历史消息",
-      hint: "控制内联优化带入多少最近会话、保留多少字数，以及聊天记录里的消息标识。",
+      hint: "带入的最近对话与长度上限",
       tag: historyIsDefault ? "内置默认" : "已自定义",
       tagTone: historyIsDefault ? "neutral" : "info",
       open: panels.history,
@@ -2272,9 +3104,9 @@ function PromptOptimizerSettings({ controller, form }) {
     Disclosure,
     {
       section: "prompt-groups",
-      title: "优化职业",
-      hint: "为不同任务准备不同的职业视角；可启用、停用、新建或编辑职业。",
-      tag: enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个职业` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个职业`,
+      title: "改写角色",
+      hint: "管理内置与自定义改写角色",
+      tag: enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个改写角色` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个改写角色`,
       tagTone: enabledSceneCount === draft.groups.length ? "neutral" : "info",
       open: panels.scenes,
       onToggle: () => {
@@ -2308,7 +3140,7 @@ function PromptOptimizerSettings({ controller, form }) {
     {
       section: "smart-preview",
       title: "提示词预览",
-      hint: "只读查看「智能匹配」下合并后的完整提示词、历史与原文变量、字符统计；固定其他职业时，实际发送的提示词只包含所选职业。",
+      hint: "只读查看当前生效的完整改写提示词",
       tag: "只读",
       tagTone: "quiet",
       open: panels.preview,
@@ -2318,12 +3150,12 @@ function PromptOptimizerSettings({ controller, form }) {
       action: "toggle-preview"
     },
     /* @__PURE__ */ (0, import_react2.createElement)(PreviewPanel, { smartPreview, previewView, onView: setPreviewView })
-  ))), /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "expert", "data-dsh-po-group": "expert", "aria-labelledby": "dsh-po-expert-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-expert-title" }, "提示词专家"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化。这里集中管理它的角色与工作规则。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
+  ))), /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "expert", "data-dsh-po-group": "expert", "aria-labelledby": "dsh-po-expert-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-expert-title" }, "提示词专家"), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint" }, "仅影响「提示词专家」会话模式。")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
       section: "expert-prompt",
       title: "角色与工作规则",
-      hint: "定义提示词专家的身份、工作方式和输出习惯，只影响该模式的后续请求。",
+      hint: "定义该模式的身份、工作方式和输出习惯",
       tag: expertIsDefault ? "内置默认" : "已自定义",
       tagTone: expertIsDefault ? "neutral" : "info",
       open: panels.expert,
@@ -2389,7 +3221,7 @@ function PromptOptimizerSettings({ controller, form }) {
         if (event.key === "Escape") cancelRestoreDefaults();
       }
     },
-    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复插件的全部默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将把插件的全局配置一次恢复为内置默认：关闭「发送前自动优化」，把「思考档位限制」恢复为默认的 low（开启低档思考），并把默认职业切回「智能匹配」；还原改写规则、历史消息参数、优化职业和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。")),
+    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复插件的全部默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好，把「思考档位」恢复为默认低档（开启低档思考），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。")),
     /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-actions" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline", onClick: cancelRestoreDefaults, disabled: resetting, autoFocus: true, "data-dsh-po-action": "cancel-restore-defaults" }, "取消"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-danger", onClick: () => {
       void confirmRestoreDefaults();
     }, disabled: !writable || resetting, "aria-busy": resetting ? "true" : "false", "data-dsh-po-action": "confirm-restore-defaults" }, resetting ? "恢复中…" : "确认恢复全部默认"))
@@ -2408,11 +3240,18 @@ var SETTINGS_CSS = `
 .dsh-po-section{display:flex;flex-direction:column;min-width:0}
 .dsh-po-section+.dsh-po-section{margin-top:20px;padding-top:20px;border-top:0.5px solid var(--dsw-alias-border-l2)}
 .dsh-po-section-title{margin:0;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:1.5}
-.dsh-po-section-heading{display:flex;flex-direction:column;gap:4px}
+.dsh-po-section-heading{display:flex;flex-direction:column;gap:2px}
 .dsh-po-fields{display:flex;flex-direction:column;margin-top:4px}
 .dsh-po-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .dsh-po-fields>.dsh-po-field{padding:12px 0}
 .dsh-po-fields>.dsh-po-field+.dsh-po-field{border-top:0.5px solid var(--dsw-alias-border-l2)}
+/* Primary form follows DSH's native form-grid rhythm: two fields share one row, labels above controls. */
+.dsh-po-primary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 20px;margin-top:14px}
+.dsh-po-primary-grid>.dsh-po-field{gap:7px}
+.dsh-po-control{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dsh-po-select-row{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-po-select-row>.dsh-po-select{flex:1 1 auto}
+.dsh-po-refresh{height:34px;padding:0 7px;color:var(--dsw-alias-label-tertiary)}
 .dsh-po-label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
 .dsh-po-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 .dsh-po-optional{margin-left:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400}
@@ -2452,15 +3291,14 @@ var SETTINGS_CSS = `
 .dsh-po-disclosure{border-bottom:0.5px solid var(--dsw-alias-border-l2);min-width:0}
 .dsh-po-disclosure-head{appearance:none;-webkit-appearance:none;display:flex;align-items:center;justify-content:space-between;gap:16px;width:calc(100% + 20px);margin:0 -10px;padding:12px 10px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .15s ease}
 .dsh-po-disclosure-head:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}
-.dsh-po-disclosure-copy{display:flex;flex:1 1 auto;flex-direction:column;gap:3px;min-width:0}
+.dsh-po-disclosure-copy{display:flex;flex:1 1 auto;min-width:0}
 .dsh-po-disclosure-title{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
-.dsh-po-disclosure-hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .dsh-po-disclosure-meta{display:inline-flex;align-items:center;flex:none;gap:8px}
 .dsh-po-chevron{display:block;flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .16s ease}
 .dsh-po-chevron.is-open{transform:rotate(180deg)}
 .dsh-po-disclosure-panel{display:flex;flex-direction:column;min-width:0;padding:4px 0 18px}
 .dsh-po-tag{display:inline-flex;align-items:center;flex:none;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap}
-.dsh-po-tag.is-neutral{background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary)}
+.dsh-po-tag.is-neutral{padding-left:0;padding-right:0;background:transparent;color:var(--dsw-alias-label-tertiary);font-weight:400}
 .dsh-po-tag.is-quiet{color:var(--dsw-alias-label-tertiary)}
 .dsh-po-tag.is-info{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);color:var(--dsw-alias-state-business-primary)}
 
@@ -2563,8 +3401,12 @@ var SETTINGS_CSS = `
 @media (pointer:coarse){
 .dsh-po-select,.dsh-po-input,.dsh-po-textarea{font-size:16px}
 }
+@media (max-width:960px){
+.dsh-po-primary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:640px){
 .dsh-po-form-grid{grid-template-columns:minmax(0,1fr)}
+.dsh-po-primary-grid{grid-template-columns:minmax(0,1fr)}
 .dsh-po-disclosure-head{gap:10px}
 .dsh-po-editor-meta{flex-direction:column;gap:4px}
 .dsh-po-scenes-intro{flex-direction:column;gap:10px}
@@ -2578,35 +3420,24 @@ var SETTINGS_CSS = `
 
 // src/client/styles.js
 var COMPOSER_CSS = `
-/* Toolbar and shared auto-optimize switch (composer surface stays untouched). */
-.dsh-po-toolbar{display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
-.dsh-po-action,.dsh-po-auto{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 8px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease}
-.dsh-po-action:focus-visible,.dsh-po-auto:focus-visible,.dsh-po-group:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
-@media (hover:hover){
-.dsh-po-action:not(:disabled):hover,.dsh-po-auto:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
-}
-.dsh-po-action:disabled,.dsh-po-auto:disabled{opacity:.45;cursor:not-allowed}
-.dsh-po-action svg,.dsh-po-auto svg{display:block;flex:none}
-.dsh-po-action{width:28px;height:28px;padding:0;flex:none}
-.dsh-po-action.is-retry{color:var(--dsw-alias-state-error-primary,#dc2626)}
-.dsh-po-auto-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-border-l3,rgba(127,127,127,.38));transition:background .16s ease}
-.dsh-po-auto-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:transform .16s ease}
-.dsh-po-auto.is-on{color:var(--dsw-alias-label-primary,inherit)}
-.dsh-po-auto.is-on .dsh-po-auto-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
-.dsh-po-auto.is-on .dsh-po-auto-thumb{transform:translateX(10px)}
-.dsh-po-toolbar-auto{padding:0 6px;flex:none}
-.dsh-po-toolbar-error{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;border-radius:50%;background:var(--dsw-alias-state-error-primary,#dc2626);color:#fff;font-size:11px;font-weight:700;line-height:16px}
-.dsh-po-spinner{display:inline-block;flex:none;width:13px;height:13px;box-sizing:border-box;border:1.8px solid currentColor;border-right-color:transparent;border-radius:50%;animation:dsh-po-spin .8s linear infinite;vertical-align:-2px}
-@keyframes dsh-po-spin{to{transform:rotate(360deg)}}
-.dsh-po-group{appearance:auto;-webkit-appearance:auto;box-sizing:border-box;flex:none;max-width:120px;height:28px;margin:0;padding:0 2px;border:0;border-radius:7px;background-color:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease;color-scheme:inherit}
-.dsh-po-group:disabled{opacity:.45;cursor:not-allowed}
-@media (hover:hover){
-.dsh-po-group:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
-}
-.dsh-po-group option{background-color:var(--dsw-alias-bg-base,#1f1f24);color:var(--dsw-alias-label-primary,#eee)}
+/* Sole composer toolbar action: one optimize button plus its upward slide fan. */
+.dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
+.dsh-po-action{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease,box-shadow .15s ease}
+.dsh-po-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
+.dsh-po-action:disabled{opacity:.45;cursor:not-allowed}
+.dsh-po-action svg{display:block;flex:none}
+.dsh-po-action.dsh-po-optimize{width:auto;min-width:58px;padding:0 10px;flex:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;color:var(--dsw-alias-state-business-primary,#4d6bfe);box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 42%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 9%,transparent)}
+.dsh-po-action.dsh-po-optimize:not(:disabled):hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 16%,transparent);color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="pressing"],.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="revealed"]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary,#4d6bfe) 20%,transparent);color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-action.dsh-po-optimize.is-arming{background:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dsh-po-action.dsh-po-optimize[data-dsh-po-gesture="cancelled"]{opacity:.6}
+.dsh-po-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.dsh-po-mode-fan{position:absolute;z-index:120;pointer-events:none;-webkit-user-select:none;user-select:none}
+.dsh-po-mode-button{appearance:none;-webkit-appearance:none;position:absolute;box-sizing:border-box;width:88px;height:32px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.38));border-radius:999px;background:var(--dsw-alias-bg-layer-3,#1f1f24);color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.28);pointer-events:none;cursor:pointer;animation:dsh-po-mode-pop .12s ease-out both;transition:background .1s ease,color .1s ease,border-color .1s ease,transform .1s ease}
+.dsh-po-mode-button.is-selected{border-color:var(--dsw-alias-state-business-primary,#4d6bfe);background:var(--dsw-alias-state-business-primary,#4d6bfe);color:var(--dsw-alias-label-primary-foreground,#fff);font-weight:600;transform:scale(1.06)}
+@keyframes dsh-po-mode-pop{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){
-.dsh-po-spinner{animation-duration:1.8s}
-.dsh-po-auto-track,.dsh-po-auto-thumb,.dsh-po-action,.dsh-po-auto{transition:none}
+.dsh-po-action,.dsh-po-mode-button{transition:none;animation:none}
 }
 
 /* Automatic-send wait: the overlay lives inside [data-composer-card] and takes over its whole surface. */
@@ -2618,6 +3449,11 @@ var COMPOSER_CSS = `
 .dsh-po-busy-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);white-space:nowrap}
 .dsh-po-busy-meta{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-tertiary,#8b8f98);white-space:nowrap;font-variant-numeric:tabular-nums}
 .dsh-po-busy-dot{opacity:.65}
+.dsh-po-preview-bar{inset:auto 10px 8px auto;gap:8px;min-height:30px;padding:4px 6px 4px 12px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.38));border-radius:999px;background:var(--dsw-alias-bg-layer-3,#1f1f24);box-shadow:0 5px 18px rgba(0,0,0,.26);cursor:default}
+.dsh-po-preview-bar .dsh-po-busy-spinner{width:15px;height:15px;border-width:1.8px}
+.dsh-po-preview-bar .dsh-po-busy-copy{gap:0}
+.dsh-po-preview-bar .dsh-po-busy-title{font-size:12px;line-height:16px}
+.dsh-po-preview-bar .dsh-po-busy-meta{font-size:11px;line-height:15px}
 .dsh-po-busy-cancel{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;height:30px;padding:0 14px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.34));border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12.5px;font-weight:500;line-height:20px;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
 .dsh-po-busy-cancel:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.15));color:var(--dsw-alias-label-primary,inherit)}
 .dsh-po-busy-cancel:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}

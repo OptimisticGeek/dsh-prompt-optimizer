@@ -16,11 +16,19 @@ import {
   copyHistoryConfig, parseHistoryConfig, serializeHistoryConfig, validateHistoryConfig,
 } from '../shared/history-config.js'
 import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
+import {
+  MAX_OPTIMIZE_SEND_DELAY_MS, normalizeOptimizeMouseActions, normalizeSendDelayMs,
+} from '../shared/mouse-strategy.js'
 
 function storedTexts(value) {
   const raw = value !== null && typeof value === 'object' ? value : {}
   return {
-    auto: raw.optimizeBeforeSend === true,
+    // optimizeBeforeSend is retired and deliberately not read into the draft.
+    mouseActions: normalizeOptimizeMouseActions({
+      left: raw.optimizeMouseLeftAction, right: raw.optimizeMouseRightAction,
+      legacyStrategy: raw.optimizeMouseStrategy, legacySwapped: raw.optimizeMouseButtonsSwapped === true,
+    }),
+    sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
     // Missing/empty legacy values follow the default enabled low level.
     reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
     groups: parsePromptGroups(raw.groupsJson),
@@ -49,7 +57,9 @@ function groupForEdit(group) {
 export function createSettingsDraft(value) {
   const accepted = storedTexts(value)
   return {
-    auto: accepted.auto,
+    leftMouseAction: accepted.mouseActions.left,
+    rightMouseAction: accepted.mouseActions.right,
+    sendDelayMs: String(accepted.sendDelayMs),
     reasoningEffort: accepted.reasoningEffort,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === '' ? DEFAULT_SMART_PROMPT : accepted.systemStored,
@@ -105,12 +115,12 @@ export function checkSettingsDraft(value, draft) {
   const errors = {}
   normalizedGroups.forEach((group) => {
     const fieldErrors = {}
-    if (group.label === '') fieldErrors.label = '请填写职业名称。'
-    else if (group.label.length > MAX_GROUP_LABEL_CHARS) fieldErrors.label = `职业名称不能超过 ${MAX_GROUP_LABEL_CHARS} 个字符。`
-    else if ((labelCounts.get(group.label) ?? 0) > 1) fieldErrors.label = '已有同名职业，请换一个名称。'
+    if (group.label === '') fieldErrors.label = '请填写改写角色名称。'
+    else if (group.label.length > MAX_GROUP_LABEL_CHARS) fieldErrors.label = `改写角色名称不能超过 ${MAX_GROUP_LABEL_CHARS} 个字符。`
+    else if ((labelCounts.get(group.label) ?? 0) > 1) fieldErrors.label = '已有同名改写角色，请换一个名称。'
     if (group.description.length > MAX_GROUP_DESCRIPTION_CHARS) fieldErrors.description = `功能说明不能超过 ${MAX_GROUP_DESCRIPTION_CHARS} 个字符。`
-    if (group.prompt === '') fieldErrors.prompt = '请填写这个职业的改写要求。'
-    else if (group.prompt.length > MAX_GROUP_PROMPT_CHARS) fieldErrors.prompt = `职业改写要求不能超过 ${MAX_GROUP_PROMPT_CHARS} 个字符。`
+    if (group.prompt === '') fieldErrors.prompt = '请填写这个改写角色的角色要求。'
+    else if (group.prompt.length > MAX_GROUP_PROMPT_CHARS) fieldErrors.prompt = `角色改写要求不能超过 ${MAX_GROUP_PROMPT_CHARS} 个字符。`
     if (Object.keys(fieldErrors).length > 0) errors[group.id] = fieldErrors
   })
 
@@ -123,13 +133,21 @@ export function checkSettingsDraft(value, draft) {
   const selectedGroupId = validSelection(draft.selectedGroupId, normalizedGroups)
   const historyErrors = historyCheck.errors
   const historyInvalid = !historyCheck.ok
+  const delayRaw = typeof draft.sendDelayMs === 'number' ? String(draft.sendDelayMs) : String(draft.sendDelayMs ?? '').trim()
+  const delayNumber = /^\d+$/.test(delayRaw) ? Number(delayRaw) : Number.NaN
+  const delayValid = Number.isInteger(delayNumber) && delayNumber >= 0 && delayNumber <= MAX_OPTIMIZE_SEND_DELAY_MS
+  const sendDelayMs = delayValid ? delayNumber : accepted.sendDelayMs
+  const sendDelayError = delayValid ? '' : `请输入 0–${MAX_OPTIMIZE_SEND_DELAY_MS} 之间的整数毫秒数。`
   const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS
     || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS
     || Object.keys(errors).length > 0
     || selectedMissing
     || historyInvalid
-  const autoDirty = draft.auto !== accepted.auto
+    || !delayValid
   const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort
+  const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction })
+  const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right
+  const sendDelayDirty = !delayValid || sendDelayMs !== accepted.sendDelayMs
   const systemDirty = normalizedSystem !== baselineSystem
   const expertDirty = normalizedExpert !== baselineExpert
   const groupsDirty = groupsJson !== baselineGroupsJson
@@ -138,8 +156,14 @@ export function checkSettingsDraft(value, draft) {
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected
   const ops = []
 
-  if (autoDirty) ops.push({ op: 'set', path: ['optimizeBeforeSend'], value: Boolean(draft.auto) })
   if (reasoningEffortDirty) ops.push({ op: 'set', path: ['reasoningEffort'], value: reasoningEffort })
+  if (mouseActionsDirty) {
+    ops.push({ op: 'set', path: ['optimizeMouseLeftAction'], value: mouseActions.left })
+    ops.push({ op: 'set', path: ['optimizeMouseRightAction'], value: mouseActions.right })
+    ops.push({ op: 'set', path: ['optimizeMouseStrategy'], value: '' })
+    ops.push({ op: 'set', path: ['optimizeMouseButtonsSwapped'], value: false })
+  }
+  if (delayValid && sendDelayDirty) ops.push({ op: 'set', path: ['optimizeSendDelayMs'], value: sendDelayMs })
   if (systemDirty) ops.push({ op: 'set', path: ['systemPrompt'], value: systemValue })
   if (expertDirty) ops.push({ op: 'set', path: ['expertPrompt'], value: expertValue })
   // Save the catalogue before a selection that may point at a newly created role.
@@ -148,14 +172,17 @@ export function checkSettingsDraft(value, draft) {
   if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
 
   return {
-    dirty: autoDirty || reasoningEffortDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
+    sendDelayError,
     ops,
     baseline: {
-      auto: accepted.auto,
       reasoningEffort: accepted.reasoningEffort,
+      leftMouseAction: accepted.mouseActions.left,
+      rightMouseAction: accepted.mouseActions.right,
+      sendDelayMs: accepted.sendDelayMs,
       selectedGroupId: baselineSelected,
       systemPrompt: baselineSystem,
       expertPrompt: baselineExpert,
@@ -163,8 +190,11 @@ export function checkSettingsDraft(value, draft) {
       history: accepted.history,
     },
     normalized: {
-      auto: Boolean(draft.auto),
       reasoningEffort,
+      leftMouseAction: mouseActions.left,
+      rightMouseAction: mouseActions.right,
+      sendDelayMs,
+      sendDelayValid: delayValid,
       selectedGroupId: selectedMissing ? baselineSelected : selectedGroupId,
       systemPrompt: normalizedSystem,
       systemPromptValue: systemValue,
