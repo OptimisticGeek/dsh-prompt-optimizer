@@ -1,4 +1,5 @@
 import { MAX_OUTPUT_TOKENS, OPTIMIZER_TIMEOUT_MS, buildOptimizationUserPrompt } from './prompt-files.js'
+import { normalizeReasoningEffort } from '../shared/reasoning-config.js'
 
 /** Error whose code and message are safe to return to the browser. */
 export class OptimizerError extends Error {
@@ -151,6 +152,22 @@ export function pickReasoningEffort(info) {
 }
 
 /**
+ * Honor the selected effort only when the currently resolved model actually
+ * advertises it. `off` is a real choice; an unsupported/empty preference,
+ * missing reasoning metadata or a failed metadata lookup falls back to the
+ * low-first default policy. No option is sent when metadata cannot establish
+ * support. Effort ids stay opaque and are forwarded verbatim.
+ */
+export function pickOptimizationReasoningEffort(info, preferredEffort) {
+  const efforts = Array.isArray(info?.reasoning?.efforts)
+    ? info.reasoning.efforts.map(effort => effort?.id).filter(id => typeof id === 'string' && id !== '')
+    : []
+  const wanted = normalizeReasoningEffort(preferredEffort)
+  if (wanted !== '' && efforts.includes(wanted)) return wanted
+  return pickReasoningEffort(info)
+}
+
+/**
  * Select an adapter-supported effort through the public model-info API.
  * Prompt optimization explicitly uses low reasoning when available to keep the
  * single rewrite call fast. Models without reasoning metadata omit the option entirely.
@@ -238,12 +255,14 @@ export function compressBlankLines(value) {
  * No second correction call, no regex rewrite of the result and no placeholder gate is applied.
  * The only output check rejects a model meta-complaint that it received no input.
  */
-export async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort }) {
-  // Resolve model metadata once for both the effort and the output allowance.
+export async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference }) {
+  // Resolve model metadata once for the preferred effort and the output allowance.
   const info = reasoningEffort === undefined || maxTokens === undefined
     ? await resolveOptimizationModelInfo({ llm, route, signal })
     : undefined
-  const effort = reasoningEffort === undefined ? pickReasoningEffort(info) : reasoningEffort
+  const effort = reasoningEffort === undefined
+    ? pickOptimizationReasoningEffort(info, reasoningPreference ?? OPTIMIZATION_REASONING_EFFORT)
+    : reasoningEffort
   const tokenBudget = maxTokens === undefined ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens
   const raw = await streamModelText({
     llm, route, systemPrompt, signal, maxTokens: tokenBudget, reasoningEffort: effort,

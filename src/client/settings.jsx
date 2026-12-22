@@ -11,17 +11,37 @@ import { buildSmartPromptPreview, parseReadablePrompt } from './smart-prompt-pre
 import {
   DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SELECTED_GROUP_ID, DEFAULT_SMART_PROMPT,
   MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS, MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS,
-  MAX_GROUP_TRIGGERS_CHARS, MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
+  MAX_PROMPT_GROUPS, MAX_SYSTEM_PROMPT_CHARS, SMART_GROUP_ID, SMART_GROUP_LABEL,
   isGroupEnabled, normalizeExpertPrompt, normalizeSystemPrompt, resolveGroupSelection,
 } from './prompt-assets.js'
-import { checkSettingsDraft, conditionLength, conditionLines, createSettingsDraft } from './settings-draft.js'
+import { checkSettingsDraft, createSettingsDraft } from './settings-draft.js'
 import { DEFAULT_HISTORY_CONFIG, HISTORY_CONFIG_LIMITS } from '../shared/history-config.js'
+import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
 
 const BUILTIN_IDS = new Set(DEFAULT_PROMPT_GROUPS.map(group => group.id))
 const DEFAULT_SYSTEM_TEXT = normalizeSystemPrompt(DEFAULT_SMART_PROMPT)
 const DEFAULT_EXPERT_TEXT = normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT)
-const SYSTEM_HELP = '用于所有场景的基础要求，只影响之后的优化。请保留 {{scenes}}，插件会在那里填入各场景的规则；清空或改回内置内容并保存，可恢复默认。'
+const SYSTEM_HELP = '用于所有职业的基础要求，只影响之后的优化。请保留 {{scenes}}，插件会在那里填入各职业的规则；清空或改回内置内容并保存，可恢复默认。'
 const EXPERT_HELP = '在这里定义「提示词专家」会话的身份、工作方式和输出习惯。只影响该模式的后续请求；清空或改回内置内容并保存，可恢复默认。'
+const EFFORT_LABELS = Object.freeze({ minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' })
+const UNAVAILABLE_EFFORTS_MESSAGE = '无法读取当前模型的思考档位，优化将沿用默认策略。'
+
+/** Presentation label only; option values always remain the adapter-owned opaque ids. */
+function reasoningEffortLabel(effort) {
+  if (effort.id === 'off') return '关闭'
+  const known = EFFORT_LABELS[effort.id]
+  if (known !== undefined) return `${known}（${effort.id}）`
+  return effort.name && effort.name !== effort.id ? `${effort.name}（${effort.id}）` : effort.id
+}
+
+function modelDisplayName(model) {
+  if (model === null || model === undefined) return ''
+  const provider = typeof model.provider === 'string' ? model.provider : ''
+  const id = typeof model.id === 'string' ? model.id : ''
+  if (id === '') return provider
+  const named = typeof model.name === 'string' && model.name !== '' && model.name !== id
+  return `${provider === '' ? '' : `${provider} / `}${named ? `${model.name}（${id}）` : id}`
+}
 
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === 'function'
@@ -68,7 +88,7 @@ function ReadablePromptBlock({ block, inQuote = false }) {
       ? <ol className="dsh-po-readable-list is-ordered">{items}</ol>
       : <ul className="dsh-po-readable-list">{items}</ul>
   }
-  return <p className={`dsh-po-readable-p${block.text === '触发条件：' || block.text === '侧重点：' ? ' is-label' : ''}`}>{block.text}</p>
+  return <p className="dsh-po-readable-p">{block.text}</p>
 }
 
 function ReadablePrompt({ text }) {
@@ -149,20 +169,19 @@ function ScenesPanel({
     return message
   }
   const invalidField = (group, field) => shown(group, field) !== null
-  const countTriggers = conditionLength(conditionLines(editingGroup?.triggersText))
   return (
     <div className="dsh-po-scenes">
       <div className="dsh-po-scenes-intro">
-        <p className="dsh-po-hint">每个场景是一套专门的改写要求，点击即可编辑；「智能场景」会按适用请求自动挑选已启用的场景。停用后不会注入「智能场景」，也不会出现在场景下拉选项中，配置仍会保留，可随时重新启用。最多可保留 {MAX_PROMPT_GROUPS} 个场景。</p>
+        <p className="dsh-po-hint">每个职业是一套专门的改写视角，点击即可编辑；「智能匹配」会根据任务内容与该职业的名称、功能说明自动挑选已启用的职业。停用后不会注入「智能匹配」，也不会出现在默认职业下拉选项中，配置仍会保留，可随时重新启用。最多可保留 {MAX_PROMPT_GROUPS} 个职业。</p>
         <button type="button" className="dsh-po-btn is-outline is-small" onClick={onNew} disabled={locked || groups.length >= MAX_PROMPT_GROUPS} data-dsh-po-action="new-group">
-          <PlusIcon />新建场景
+          <PlusIcon />新建职业
         </button>
       </div>
-      <ul className="dsh-po-scene-list" aria-label="场景列表，点击可编辑">
+      <ul className="dsh-po-scene-list" aria-label="职业列表，点击可编辑">
         {groups.map(group => {
           const isEditing = editingId === group.id
           const enabled = isGroupEnabled(group)
-          const displayLabel = group.label.trim() || '新场景（未完成）'
+          const displayLabel = group.label.trim() || '新职业（未完成）'
           return (
             <li key={group.id} className={`dsh-po-scene-entry${isEditing ? ' is-editing' : ''}${enabled ? '' : ' is-disabled'}`}>
               <button
@@ -190,7 +209,7 @@ function ScenesPanel({
                   type="button"
                   role="switch"
                   aria-checked={enabled}
-                  aria-label={`启用场景：${displayLabel}`}
+                  aria-label={`启用职业：${displayLabel}`}
                   title={enabled ? '已启用，点击停用' : '已停用，点击启用'}
                   className="dsh-po-switch dsh-po-scene-switch"
                   onClick={() => { onToggleEnabled(group.id) }}
@@ -210,8 +229,8 @@ function ScenesPanel({
         <div id="dsh-po-scene-editor" className="dsh-po-scene-editor">
           <div className="dsh-po-scene-editor-head">
             <div className="dsh-po-scene-editor-title">
-              <h5>{creating ? '新建场景' : '编辑场景'}</h5>
-              <span className={`dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? 'is-neutral' : 'is-quiet'}`}>{BUILTIN_IDS.has(editingGroup.id) ? '内置场景' : '自定义场景'}</span>
+              <h5>{creating ? '新建职业' : '编辑职业'}</h5>
+              <span className={`dsh-po-tag ${BUILTIN_IDS.has(editingGroup.id) ? 'is-neutral' : 'is-quiet'}`}>{BUILTIN_IDS.has(editingGroup.id) ? '内置职业' : '自定义职业'}</span>
             </div>
             <button
               type="button"
@@ -224,7 +243,7 @@ function ScenesPanel({
           <div className="dsh-po-form-grid">
             <div className="dsh-po-field">
               <div className="dsh-po-label-row">
-                <label className="dsh-po-label" htmlFor="dsh-po-group-label">场景名称</label>
+                <label className="dsh-po-label" htmlFor="dsh-po-group-label">职业名称</label>
                 <span className="dsh-po-count">{editingGroup.label.length} / {MAX_GROUP_LABEL_CHARS}</span>
               </div>
               <input
@@ -234,7 +253,7 @@ function ScenesPanel({
                 onChange={event => { onPatch(editingGroup.id, { label: event.target.value }, 'label') }}
                 onBlur={() => { onBlurField(editingGroup.id, 'label') }}
                 disabled={locked}
-                placeholder="例如：学术写作"
+                placeholder="例如：学术润色师"
                 autoComplete="off"
                 aria-invalid={invalidField(editingGroup, 'label') ? 'true' : 'false'}
                 aria-describedby={shown(editingGroup, 'label') === null ? undefined : 'dsh-po-group-label-error'}
@@ -244,7 +263,7 @@ function ScenesPanel({
             </div>
             <div className="dsh-po-field">
               <div className="dsh-po-label-row">
-                <label className="dsh-po-label" htmlFor="dsh-po-group-description">一句话简介 <span className="dsh-po-optional">可选</span></label>
+                <label className="dsh-po-label" htmlFor="dsh-po-group-description">功能说明 <span className="dsh-po-optional">可选</span></label>
                 <span className="dsh-po-count">{editingGroup.description.length} / {MAX_GROUP_DESCRIPTION_CHARS}</span>
               </div>
               <input
@@ -254,7 +273,7 @@ function ScenesPanel({
                 onChange={event => { onPatch(editingGroup.id, { description: event.target.value }, 'description') }}
                 onBlur={() => { onBlurField(editingGroup.id, 'description') }}
                 disabled={locked}
-                placeholder="用一句话说明它适合什么任务"
+                placeholder="用一句话说明它适合什么任务、能帮上什么忙"
                 autoComplete="off"
                 aria-invalid={invalidField(editingGroup, 'description') ? 'true' : 'false'}
                 aria-describedby={shown(editingGroup, 'description') === null ? undefined : 'dsh-po-group-description-error'}
@@ -265,28 +284,7 @@ function ScenesPanel({
           </div>
           <div className="dsh-po-field">
             <div className="dsh-po-label-row">
-              <label className="dsh-po-label" htmlFor="dsh-po-group-triggers">适用请求 <span className="dsh-po-optional">每行一条</span></label>
-              <span className="dsh-po-count">{countTriggers} / {MAX_GROUP_TRIGGERS_CHARS}</span>
-            </div>
-            <textarea
-              id="dsh-po-group-triggers"
-              className="dsh-po-textarea is-triggers"
-              value={editingGroup.triggersText}
-              onChange={event => { onPatch(editingGroup.id, { triggersText: event.target.value }, 'triggers') }}
-              onBlur={() => { onBlurField(editingGroup.id, 'triggers') }}
-              disabled={locked}
-              rows={3}
-              placeholder={'用户会提出什么请求，或想要什么成品？\n例如：总结会议纪要、写周报'}
-              aria-invalid={invalidField(editingGroup, 'triggers') ? 'true' : 'false'}
-              aria-describedby={shown(editingGroup, 'triggers') === null ? 'dsh-po-group-triggers-hint' : 'dsh-po-group-triggers-hint dsh-po-group-triggers-error'}
-              data-dsh-po-field="groupTriggers"
-            />
-            <p id="dsh-po-group-triggers-hint" className="dsh-po-hint">「智能场景」会看这些线索决定是否选用本场景，满足其中一条就会考虑。</p>
-            {shown(editingGroup, 'triggers') === null ? null : <p id="dsh-po-group-triggers-error" role="alert" className="dsh-po-error">{shown(editingGroup, 'triggers')}</p>}
-          </div>
-          <div className="dsh-po-field">
-            <div className="dsh-po-label-row">
-              <label className="dsh-po-label" htmlFor="dsh-po-group-prompt">场景改写要求</label>
+              <label className="dsh-po-label" htmlFor="dsh-po-group-prompt">职业改写要求</label>
               <span className="dsh-po-count">{editingGroup.prompt.length} / {MAX_GROUP_PROMPT_CHARS}</span>
             </div>
             <textarea
@@ -297,21 +295,21 @@ function ScenesPanel({
               onBlur={() => { onBlurField(editingGroup.id, 'prompt') }}
               disabled={locked}
               spellCheck={false}
-              placeholder="选用这个场景时，要额外关注什么、输出成什么样、哪些不要改？"
+              placeholder="选用这个职业时，要额外关注什么、输出成什么样、哪些不要改？"
               aria-invalid={invalidField(editingGroup, 'prompt') ? 'true' : 'false'}
               aria-describedby={shown(editingGroup, 'prompt') === null ? 'dsh-po-group-prompt-hint' : 'dsh-po-group-prompt-hint dsh-po-group-prompt-error'}
               data-dsh-po-field="groupPrompt"
             />
-            <p id="dsh-po-group-prompt-hint" className="dsh-po-hint">只在选用这个场景时生效，用来补充上面的通用改写规则。</p>
+            <p id="dsh-po-group-prompt-hint" className="dsh-po-hint">只在选用这个职业时生效，用来补充上面的通用改写规则。</p>
             {shown(editingGroup, 'prompt') === null ? null : <p id="dsh-po-group-prompt-error" role="alert" className="dsh-po-error">{shown(editingGroup, 'prompt')}</p>}
           </div>
           <div className="dsh-po-scene-editor-footer">
             {creating ? (
               <button type="button" className="dsh-po-btn is-outline is-small" onClick={onCancelNew} disabled={locked} data-dsh-po-action="cancel-new-group">取消新建</button>
             ) : (
-              <button type="button" className="dsh-po-btn is-danger is-small" onClick={() => { onDelete(editingGroup.id) }} disabled={locked || groups.length <= 1} data-dsh-po-action="delete-group">删除场景</button>
+              <button type="button" className="dsh-po-btn is-danger is-small" onClick={() => { onDelete(editingGroup.id) }} disabled={locked || groups.length <= 1} data-dsh-po-action="delete-group">删除职业</button>
             )}
-            <span className="dsh-po-hint">{groups.length <= 1 ? '至少保留一个场景。' : creating ? '填写后点页面底部的「保存」创建。' : '修改后点页面底部的「保存」生效。'}</span>
+            <span className="dsh-po-hint">{groups.length <= 1 ? '至少保留一个职业。' : creating ? '填写后点页面底部的「保存」创建。' : '修改后点页面底部的「保存」生效。'}</span>
           </div>
         </div>
       ) : null}
@@ -325,15 +323,15 @@ function PreviewPanel({ smartPreview, previewView, onView }) {
       <div className="dsh-po-preview-bar">
         <div className="dsh-po-preview-facts">
           <strong className="dsh-po-preview-total" data-dsh-po-preview-total="">共 {smartPreview.total} 字符</strong>
-          <span className="dsh-po-hint" data-dsh-po-preview-breakdown="">改写规则 {smartPreview.base} 字符 + 场景部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个场景）</span>
+          <span className="dsh-po-hint" data-dsh-po-preview-breakdown="">改写规则 {smartPreview.base} 字符 + 职业部分 {smartPreview.scenes} 字符（{smartPreview.sceneCount} 个职业）</span>
         </div>
         <div className="dsh-po-segmented" role="group" aria-label="提示词展示形式">
           <button type="button" aria-pressed={previewView === 'readable'} onClick={() => { onView('readable') }} data-dsh-po-preview-view="readable">可读文本</button>
           <button type="button" aria-pressed={previewView === 'raw'} onClick={() => { onView('raw') }} data-dsh-po-preview-view="raw">原始文本</button>
         </div>
       </div>
-      <p className="dsh-po-hint">仅展示「智能场景」按已保存设置合并后的提示词；保存新的修改后，这里会同步更新。</p>
-      <div className="dsh-po-preview-body" role="region" aria-label="智能场景最终生效提示词" tabIndex={0} data-dsh-po-preview-mode={previewView}>
+      <p className="dsh-po-hint">仅展示「智能匹配」按已保存设置合并后的提示词；保存新的修改后，这里会同步更新。</p>
+      <div className="dsh-po-preview-body" role="region" aria-label="智能匹配最终生效提示词" tabIndex={0} data-dsh-po-preview-mode={previewView}>
         {previewView === 'readable'
           ? <ReadablePrompt text={smartPreview.text} />
           : <pre className="dsh-po-preview-raw" data-dsh-po-preview-raw="">{smartPreview.text}</pre>}
@@ -399,6 +397,7 @@ function HistorySettingsPanel({ history, errors, locked, onPatch }) {
  */
 export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeBeforeSend']), value: false }),
+  Object.freeze({ op: 'set', path: Object.freeze(['reasoningEffort']), value: DEFAULT_REASONING_EFFORT }),
   Object.freeze({ op: 'set', path: Object.freeze(['selectedGroupId']), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: 'set', path: Object.freeze(['systemPrompt']), value: '' }),
   Object.freeze({ op: 'set', path: Object.freeze(['groupsJson']), value: '' }),
@@ -411,9 +410,10 @@ export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
 
 const DEFAULT_FIELD_NAMES = Object.freeze({
   optimizeBeforeSend: '自动优化',
-  selectedGroupId: '默认场景',
+  reasoningEffort: '思考档位',
+  selectedGroupId: '默认职业',
   systemPrompt: '改写规则',
-  groupsJson: '优化场景',
+  groupsJson: '优化职业',
   historyConfigJson: '历史消息',
   expertPrompt: '角色与工作规则',
 })
@@ -424,11 +424,13 @@ export function PromptOptimizerSettings({ controller, form }) {
   const accepted = ready ? config.value : undefined
   const writable = ready && config.writable === true
   const acceptedKey = ready
-    ? [config.revision ?? '', accepted.optimizeBeforeSend, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
+    ? [config.revision ?? '', accepted.optimizeBeforeSend, accepted.reasoningEffort, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
     : ''
 
   const [draft, setDraft] = useState(() => createSettingsDraft(accepted))
   const [saveState, setSaveState] = useState('idle')
+  const [effortState, setEffortState] = useState({ status: 'loading', efforts: [], model: null, error: '' })
+  const [effortReloadKey, setEffortReloadKey] = useState(0)
   const [panels, setPanels] = useState({ standard: false, history: false, scenes: false, expert: false, preview: false })
   const [previewView, setPreviewView] = useState('readable')
   const [editingSceneId, setEditingSceneId] = useState(null)
@@ -446,6 +448,44 @@ export function PromptOptimizerSettings({ controller, form }) {
     setDraft(createSettingsDraft(config.value))
     setTouched({})
   }, [acceptedKey])
+
+  // Read-only metadata lookup. It never calls a model or writes settings. A
+  // failed/empty lookup leaves the restriction unavailable; Host independently
+  // falls back to the default policy on every optimization when needed.
+  useEffect(() => {
+    let active = true
+    const abort = typeof globalThis.AbortController === 'function' ? new globalThis.AbortController() : undefined
+    if (typeof controller?.loadReasoningEfforts !== 'function') {
+      setEffortState({ status: 'error', efforts: [], model: null, error: UNAVAILABLE_EFFORTS_MESSAGE })
+      return () => { active = false; abort?.abort() }
+    }
+    setEffortState(previous => ({ status: 'loading', efforts: previous.efforts, model: previous.model, error: '' }))
+    Promise.resolve()
+      .then(() => controller.loadReasoningEfforts({ signal: abort?.signal }))
+      .then((result) => {
+        if (!active) return
+        const seen = new Set()
+        const efforts = []
+        for (const effort of Array.isArray(result?.efforts) ? result.efforts : []) {
+          if (effort === null || typeof effort !== 'object' || typeof effort.id !== 'string' || effort.id.trim() === '' || seen.has(effort.id)) continue
+          seen.add(effort.id)
+          efforts.push({
+            id: effort.id,
+            name: typeof effort.name === 'string' && effort.name !== '' ? effort.name : effort.id,
+            ...(typeof effort.description === 'string' && effort.description !== '' ? { description: effort.description } : {}),
+          })
+        }
+        const model = result?.model !== null && typeof result?.model === 'object' ? result.model : null
+        setEffortState({ status: efforts.length > 0 ? 'ready' : 'unsupported', efforts, model, error: '' })
+      })
+      .catch((error) => {
+        if (!active || abort?.signal.aborted) return
+        const message = typeof error?.message === 'string' && error.message.trim() !== '' ? error.message.trim() : UNAVAILABLE_EFFORTS_MESSAGE
+        const code = typeof error?.code === 'string' && error.code !== '' ? error.code : ''
+        setEffortState({ status: 'error', efforts: [], model: null, error: message, code })
+      })
+    return () => { active = false; abort?.abort() }
+  }, [controller, effortReloadKey])
 
   const evaluation = useMemo(() => checkSettingsDraft(accepted, draft), [acceptedKey, draft])
   const normalized = evaluation.normalized
@@ -466,6 +506,12 @@ export function PromptOptimizerSettings({ controller, form }) {
     groupsJson: ready ? accepted.groupsJson : '',
   }), [ready, acceptedKey])
 
+  const chosenEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT)
+  const availableEfforts = effortState.efforts
+  const chosenEffortSupported = availableEfforts.some(effort => effort.id === chosenEffort)
+  const savedEffortUnsupported = effortState.status === 'ready' && !chosenEffortSupported
+  const reasoningModelName = modelDisplayName(effortState.model)
+
   const markEdited = useCallback(() => {
     setSaveState(previous => previous === 'saving' ? previous : 'idle')
     setResetFeedback(null)
@@ -482,6 +528,14 @@ export function PromptOptimizerSettings({ controller, form }) {
     setDraft(previous => ({ ...previous, auto: !previous.auto }))
     markEdited()
   }, [locked, markEdited])
+
+  const handleReasoningEffortChange = useCallback((event) => {
+    if (locked) return
+    const next = event.target.value
+    if (!effortState.efforts.some(effort => effort.id === next)) return
+    setDraft(previous => ({ ...previous, reasoningEffort: next }))
+    markEdited()
+  }, [effortState.efforts, locked, markEdited])
 
   const patchHistory = useCallback((field, value) => {
     if (locked) return
@@ -543,7 +597,7 @@ export function PromptOptimizerSettings({ controller, form }) {
     newSceneReturnRef.current = draft.selectedGroupId
     setDraft(previous => ({
       ...previous,
-      groups: [...previous.groups, { id, label: '', description: '', triggersText: '', prompt: '', enabled: true }],
+      groups: [...previous.groups, { id, label: '', description: '', prompt: '', enabled: true }],
       // Creating a scene makes it the default, matching the existing one-step create-and-select flow;
       // both changes are now saved together at the footer.
       selectedGroupId: id,
@@ -674,7 +728,7 @@ export function PromptOptimizerSettings({ controller, form }) {
       setEditingSceneId(null)
       setTouched({})
       setPanels(previous => ({ ...previous, standard: false, history: false, scenes: false, expert: false, preview: false }))
-      setResetFeedback({ tone: 'success', text: '已恢复默认设置：插件的全部全局配置已还原为默认值，包括关闭自动优化、默认使用智能场景，并还原改写规则、历史消息、角色与工作规则和优化场景。' })
+      setResetFeedback({ tone: 'success', text: '已恢复默认设置：插件的全部全局配置已还原为默认值，包括关闭自动优化、把思考档位恢复为默认 low（开启低档思考）、默认使用智能匹配，并还原改写规则、历史消息、角色与工作规则和优化职业。' })
     } else {
       const consequence = atomic ? '全局配置未确认恢复' : `「${failedField || '配置'}」未能恢复，部分设置可能已改动`
       setResetFeedback({
@@ -700,7 +754,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   else if (dirty && evaluation.invalid) {
     const waitingForNewScene = newSceneId !== null && draft.groups.some(group => group.id === newSceneId)
       && evaluation.errors[newSceneId] !== undefined
-    saveMessage = waitingForNewScene ? '请补全新场景的名称和改写要求，或取消新建。' : '请先修正标出的问题，再保存。'
+    saveMessage = waitingForNewScene ? '请补全新职业的名称和改写要求，或取消新建。' : '请先修正标出的问题，再保存。'
     saveTone = 'is-error'
   }
 
@@ -736,7 +790,7 @@ export function PromptOptimizerSettings({ controller, form }) {
             </button>
           </div>
           <div className="dsh-po-field">
-            <label className="dsh-po-label" htmlFor="dsh-po-default-scene">默认场景</label>
+            <label className="dsh-po-label" htmlFor="dsh-po-default-scene">默认职业</label>
             <select
               id="dsh-po-default-scene"
               className="dsh-po-select"
@@ -747,9 +801,51 @@ export function PromptOptimizerSettings({ controller, form }) {
               data-dsh-po-field="selectedGroupId"
             >
               <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}（推荐）</option>
-              {draft.groups.filter(isGroupEnabled).map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新场景（未填写名称）'}</option>)}
+              {draft.groups.filter(isGroupEnabled).map(group => <option key={group.id} value={group.id}>{group.label.trim() || '新职业（未填写名称）'}</option>)}
             </select>
-            <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能场景」会按每次要优化的内容自动选择最合适的场景，也可以固定为某个已启用的场景。</p>
+            <p className="dsh-po-hint" id="dsh-po-default-scene-hint">「智能匹配」会按每次要优化的内容自动选择最合适的职业，也可以固定为某个已启用的职业。</p>
+          </div>
+          <div className="dsh-po-field" data-dsh-po-reasoning-settings="">
+            <div className="dsh-po-label-row">
+              <label className="dsh-po-label" htmlFor="dsh-po-reasoning-effort">思考档位限制</label>
+              <button
+                type="button"
+                className="dsh-po-btn is-text is-small"
+                onClick={() => { setEffortReloadKey(previous => previous + 1) }}
+                disabled={effortState.status === 'loading'}
+                data-dsh-po-action="refresh-reasoning-efforts"
+              >{effortState.status === 'loading' ? '读取中…' : '刷新档位'}</button>
+            </div>
+            {effortState.status === 'ready' ? (
+              <select
+                id="dsh-po-reasoning-effort"
+                className="dsh-po-select"
+                value={chosenEffort}
+                onChange={handleReasoningEffortChange}
+                disabled={locked}
+                aria-invalid={savedEffortUnsupported ? 'true' : 'false'}
+                aria-describedby="dsh-po-reasoning-efforts-status"
+                data-dsh-po-field="reasoningEffort"
+              >
+                {savedEffortUnsupported ? <option value={chosenEffort} disabled>已保存：{chosenEffort}（当前模型不支持）</option> : null}
+                {availableEfforts.map(effort => <option key={effort.id} value={effort.id}>{reasoningEffortLabel(effort)}</option>)}
+              </select>
+            ) : null}
+            <p
+              id="dsh-po-reasoning-efforts-status"
+              className={effortState.status === 'error' ? 'dsh-po-error' : 'dsh-po-hint'}
+              role={effortState.status === 'error' ? 'alert' : 'status'}
+              data-dsh-po-reasoning-status={effortState.status}
+              data-dsh-po-reasoning-code={effortState.code || undefined}
+            >
+              {effortState.status === 'loading' ? '正在读取当前模型的思考档位…'
+                : effortState.status === 'ready' ? `当前模型：${reasoningModelName}。默认 low（开启低档思考），选择「关闭」可关闭思考；档位来自模型实际公布的能力，更换模型或模型配置后可刷新。`
+                  : effortState.status === 'unsupported' ? '当前模型没有公布可调思考档位，无法指定档位；优化调用沿用默认策略。'
+                    : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ''}`}
+            </p>
+            {savedEffortUnsupported ? (
+              <p role="alert" className="dsh-po-error" data-dsh-po-reasoning-error="unsupported">当前模型不支持已保存的档位「{chosenEffort}」。请改选当前模型支持的档位；在改选前，后续优化会回退到默认策略。</p>
+            ) : null}
           </div>
         </div>
         <div className="dsh-po-disclosures">
@@ -792,9 +888,9 @@ export function PromptOptimizerSettings({ controller, form }) {
 
           <Disclosure
             section="prompt-groups"
-            title="优化场景"
-            hint="为不同任务准备不同的改写要求；可启用、停用、新建或编辑场景。"
-            tag={enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个场景` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个场景`}
+            title="优化职业"
+            hint="为不同任务准备不同的职业视角；可启用、停用、新建或编辑职业。"
+            tag={enabledSceneCount === draft.groups.length ? `${draft.groups.length} 个职业` : `${enabledSceneCount} 个已启用 / ${draft.groups.length} 个职业`}
             tagTone={enabledSceneCount === draft.groups.length ? 'neutral' : 'info'}
             open={panels.scenes}
             onToggle={() => { togglePanel('scenes') }}
@@ -821,7 +917,7 @@ export function PromptOptimizerSettings({ controller, form }) {
           <Disclosure
             section="smart-preview"
             title="提示词预览"
-            hint="只读查看「智能场景」下合并后的完整提示词、历史与原文变量、字符统计；固定其他场景时，实际发送的提示词只包含所选场景。"
+            hint="只读查看「智能匹配」下合并后的完整提示词、历史与原文变量、字符统计；固定其他职业时，实际发送的提示词只包含所选职业。"
             tag="只读"
             tagTone="quiet"
             open={panels.preview}
@@ -900,7 +996,7 @@ export function PromptOptimizerSettings({ controller, form }) {
         >
           <div className="dsh-po-reset-copy">
             <h4 id="dsh-po-reset-confirm-title">恢复插件的全部默认设置？</h4>
-            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：关闭「发送前自动优化」并把默认场景切回「智能场景」；还原改写规则、历史消息参数、优化场景和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
+            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：关闭「发送前自动优化」，把「思考档位限制」恢复为默认的 low（开启低档思考），并把默认职业切回「智能匹配」；还原改写规则、历史消息参数、优化职业和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
           </div>
           <div className="dsh-po-reset-actions">
             <button type="button" className="dsh-po-btn is-outline" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>

@@ -1,10 +1,12 @@
 /** Browser-side optimizer state machine, undo history, scene selection, preferences, and pre-submit gate. */
-import { requestOptimization } from './api.js'
+import { requestOptimization, requestReasoningEfforts } from './api.js'
 import {
   DEFAULT_SELECTED_GROUP_ID, isGroupEnabled, parsePromptGroups, resolveSelectedGroup,
 } from './prompt-assets.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
+/** Bounded recovery for a settings read racing a plugin/host reload; manual refresh remains available afterwards. */
+export const REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3000])
 
 function asMessage(error) {
   const message = typeof error?.message === 'string' ? error.message.trim() : ''
@@ -17,10 +19,13 @@ function asMessage(error) {
  * preferences, and the automatic gate. React components only render immutable snapshots.
  */
 export class PromptOptimizerController {
-  constructor({ ctx, form, api = requestOptimization }) {
+  constructor({ ctx, form, api = requestOptimization, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
     this.ctx = ctx
     this.form = form
     this.api = api
+    this.effortsApi = effortsApi
+    this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter(delay => Number.isFinite(delay) && delay >= 0) : []
+    this.sleep = sleep ?? (delay => new Promise(resolve => { setTimeout(resolve, delay) }))
     this.disposed = false
     this.autoEnabled = false
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID
@@ -99,10 +104,54 @@ export class PromptOptimizerController {
   /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
-    if (id === '') throw new Error('请选择有效的场景。')
+    if (id === '') throw new Error('请选择有效的职业。')
     const target = this.groups.find(group => group.id === id)
-    if (target !== undefined && !isGroupEnabled(target)) throw new Error('该场景已停用，请先启用后再选择。')
-    return await this.writeSetting('selectedGroupId', id, '场景保存被拒绝，请检查插件配置权限后重试。', '场景保存失败，请检查与 DSH Host 的连接后重试。')
+    if (target !== undefined && !isGroupEnabled(target)) throw new Error('该职业已停用，请先启用后再选择。')
+    return await this.writeSetting('selectedGroupId', id, '职业保存被拒绝，请检查插件配置权限后重试。', '职业保存失败，请检查与 DSH Host 的连接后重试。')
+  }
+
+  /**
+   * The model whose efforts the settings page presents is the active main
+   * session's model, because that is also the route the optimizer prefers.
+   * Older hosts without uiSession fall back to undefined, letting Host report
+   * the configured default model instead.
+   */
+  getCurrentSessionId() {
+    try {
+      const uiSession = this.ctx?.get?.('uiSession') ?? this.ctx?.uiSession
+      const binding = uiSession?.current?.value ?? uiSession?.current?.getSnapshot?.()
+      const directly = typeof binding?.key === 'string' ? binding.key : undefined
+      const nested = typeof binding?.props?.sessionId === 'string' ? binding.props.sessionId : undefined
+      const id = directly ?? nested
+      return typeof id === 'string' && id !== '' ? id : undefined
+    } catch { return undefined }
+  }
+
+  /**
+   * Read adapter-published reasoning efforts for the current model; never writes
+   * settings or calls a model. A bounded retry covers the short window where a
+   * plugin disable/enable or Host recomposition is still finishing, so an
+   * already-open settings page recovers without needing a manual reload.
+   */
+  async loadReasoningEfforts({ signal } = {}) {
+    if (typeof this.effortsApi !== 'function') throw new Error('无法读取当前模型的思考档位，优化将沿用默认策略。')
+    let attempt = 0
+    for (;;) {
+      try {
+        return await this.effortsApi({ sessionId: this.getCurrentSessionId() }, signal)
+      } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted === true) throw error
+        const delay = this.effortsRetryDelaysMs[attempt]
+        if (delay === undefined) throw error
+        attempt += 1
+        await this.sleep(delay)
+        if (signal?.aborted === true) {
+          const aborted = new Error('aborted')
+          aborted.name = 'AbortError'
+          throw aborted
+        }
+      }
+    }
   }
 
   getShell(sessionId) {

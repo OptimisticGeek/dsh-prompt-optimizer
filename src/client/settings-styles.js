@@ -41,11 +41,10 @@ export const SETTINGS_CSS = `
 .dsh-po-select option{background-color:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary)}
 .dsh-po-textarea{display:block;padding:8px 12px;font-family:inherit;font-size:13px;line-height:1.65;resize:vertical;tab-size:2}
 .dsh-po-textarea.is-rule{min-height:240px}
-.dsh-po-textarea.is-triggers{min-height:88px;line-height:1.6}
 .dsh-po-textarea.is-scene{min-height:150px}
 .dsh-po-input::placeholder,.dsh-po-textarea::placeholder{color:var(--dsw-alias-label-tertiary);opacity:1}
 .dsh-po-select:disabled,.dsh-po-input:disabled,.dsh-po-textarea:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}
-.dsh-po-input[aria-invalid="true"],.dsh-po-textarea[aria-invalid="true"]{border-color:var(--dsw-alias-state-error-primary)}
+.dsh-po-select[aria-invalid="true"],.dsh-po-input[aria-invalid="true"],.dsh-po-textarea[aria-invalid="true"]{border-color:var(--dsw-alias-state-error-primary)}
 .dsh-po-select:focus-visible,.dsh-po-input:focus-visible,.dsh-po-textarea:focus-visible{border-color:var(--dsw-alias-state-business-primary);outline:none}
 
 /* Settings: prompt editors. */

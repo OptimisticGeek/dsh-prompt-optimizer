@@ -33,11 +33,11 @@ test('default page groups settings into two clear feature sections with five col
 
   const copy = textOf(tree)
   for (const required of [
-    '输入框优化', '发送前自动优化', '默认场景', '智能场景（推荐）', '改写规则', '历史消息', '优化场景', '提示词预览',
+    '输入框优化', '发送前自动优化', '默认职业', '智能匹配（推荐）', '改写规则', '历史消息', '优化职业', '提示词预览',
     '提示词专家', '角色与工作规则', '只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化',
-    '关闭后发送原文', '自动选择最合适的场景', '内置默认', '只读',
+    '关闭后发送原文', '自动选择最合适的职业', '内置默认', '只读',
   ]) assert.ok(copy.includes(required), `missing plain-language text: ${required}`)
-  for (const jargon of ['总占用', '智能提示词和所有场景合并后的最终内容', '提示词专家提示词', '触发条件（每行一条', '日常使用', '按需定制']) {
+  for (const jargon of ['总占用', '智能提示词和所有场景合并后的最终内容', '提示词专家提示词', '触发条件', '适用请求', '每行一条', '一句话简介', '智能场景', '优化场景', '默认场景', '日常使用', '按需定制']) {
     assert.equal(copy.includes(jargon), false, `obsolete or ambiguous group copy remains: ${jargon}`)
   }
   for (const retired of ['迭代评测设置', '默认迭代档位', '档位参数', '免打扰自动运行', '最坏调用数', '轻量快筛']) {
@@ -68,14 +68,14 @@ test('default page groups settings into two clear feature sections with five col
   const serialized = JSON.stringify(tree)
   assert.ok(serialized.indexOf('"data-dsh-po-section":"inline"') < serialized.indexOf('"data-dsh-po-section":"expert"'))
 
-  for (const [id, title] of [['standard', '改写规则'], ['history', '历史消息'], ['prompt-groups', '优化场景'], ['expert-prompt', '角色与工作规则'], ['smart-preview', '提示词预览']]) {
+  for (const [id, title] of [['standard', '改写规则'], ['history', '历史消息'], ['prompt-groups', '优化职业'], ['expert-prompt', '角色与工作规则'], ['smart-preview', '提示词预览']]) {
     const section = findAll(tree, node => node.props?.['data-dsh-po-section'] === id)[0]
     const toggle = findAll(section, node => node.type === 'button' && node.props['aria-expanded'] !== undefined)[0]
     assert.ok(toggle, `${id} has a disclosure control`)
     assert.equal(toggle.props['aria-expanded'], false, `${id} starts collapsed`)
     assert.ok(textOf(toggle).includes(title))
   }
-  for (const field of ['systemPrompt', 'expertPrompt', 'history-maxRounds', 'history-userLabel', 'groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt']) {
+  for (const field of ['systemPrompt', 'expertPrompt', 'history-maxRounds', 'history-userLabel', 'groupLabel', 'groupDescription', 'groupPrompt']) {
     assert.equal(byField(tree, field), undefined, `${field} stays out of the initial DOM`)
   }
   for (const field of ['iterationProfileId', 'iterationProfileName', 'casesMax', 'runsPerCase', 'maxIterations']) {
@@ -335,34 +335,33 @@ test('overlong prompt drafts explain the limit, disable saving and never reach t
   ui.dispose()
 })
 
-test('scene editor opens on demand, explains its fields, preserves the last scene and stages edits until save', async () => {
+test('role editor opens on demand, explains its fields, lists every built-in role and stages edits until save', async () => {
   const { ui, tree } = await mount()
   oneByAction(tree, 'toggle-scenes').props.onClick()
   let next = ui.render()
   assert.equal(byField(next, 'groupLabel'), undefined, 'scene fields stay collapsed until a scene is chosen')
   const cards = byAction(next, 'edit-group')
-  assert.equal(cards.length, 1)
-  assert.ok(textOf(cards[0]).includes(DEFAULT_PROMPT_GROUPS[0].label))
+  assert.equal(cards.length, DEFAULT_PROMPT_GROUPS.length)
+  for (const [index, group] of DEFAULT_PROMPT_GROUPS.entries()) assert.ok(textOf(cards[index]).includes(group.label))
   cards[0].props.onClick()
   next = ui.render()
 
   assert.equal(byField(next, 'groupLabel').props.value, DEFAULT_PROMPT_GROUPS[0].label)
   assert.ok(byField(next, 'groupDescription').props.value.length > 0)
-  assert.ok(byField(next, 'groupTriggers').props.value.length > 0)
   assert.ok(byField(next, 'groupPrompt').props.value.length > 0)
+  assert.equal(byField(next, 'groupTriggers'), undefined, 'removed trigger field is not rendered')
   const copy = textOf(next)
-  for (const label of ['场景名称', '一句话简介', '适用请求', '每行一条', '「智能场景」会看这些线索', '场景改写要求', '只在选用这个场景时生效']) {
-    assert.ok(copy.includes(label), `scene editor explains: ${label}`)
+  for (const label of ['职业名称', '功能说明', '可选', '职业改写要求', '「智能匹配」会根据任务内容', '只在选用这个职业时生效']) {
+    assert.ok(copy.includes(label), `role editor explains: ${label}`)
   }
-  assert.equal(oneByAction(next, 'delete-group').props.disabled, true, 'the only remaining scene cannot be deleted')
-  assert.ok(copy.includes('至少保留一个场景'))
+  for (const removed of ['适用请求', '每行一条', '触发条件', '一句话简介', '本场景']) assert.equal(copy.includes(removed), false, `removed trigger-oriented copy stays absent: ${removed}`)
+  assert.equal(oneByAction(next, 'delete-group').props.disabled, false, 'a built-in scene can be removed while other scenes remain')
+  assert.ok(copy.includes('修改后点页面底部的「保存」生效'))
   assert.equal(byField(next, 'groupLabel').props['aria-invalid'], 'false')
 
   byField(next, 'groupLabel').props.onChange({ target: { value: '工程开发' } })
   next = ui.render()
-  byField(next, 'groupDescription').props.onChange({ target: { value: '把模糊开发请求整理成清晰需求。' } })
-  next = ui.render()
-  byField(next, 'groupTriggers').props.onChange({ target: { value: '新增功能或脚本\n\n  排查报错\t与性能问题  ' } })
+  byField(next, 'groupDescription').props.onChange({ target: { value: '把开发想法整理成清晰、能执行的职业要求。' } })
   next = ui.render()
   byField(next, 'groupPrompt').props.onChange({ target: { value: `${byField(next, 'groupPrompt').props.value}\n\n补充：先列风险，再列验收。` } })
   next = ui.render()
@@ -376,8 +375,8 @@ test('scene editor opens on demand, explains its fields, preserves the last scen
   assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['groupsJson'])
   const [group] = parsePromptGroups(ui.snapshot.value.groupsJson)
   assert.equal(group.label, '工程开发')
-  assert.equal(group.description, '把模糊开发请求整理成清晰需求。')
-  assert.deepEqual(group.triggers, ['新增功能或脚本', '排查报错 与性能问题'])
+  assert.equal(group.description, '把开发想法整理成清晰、能执行的职业要求。')
+  assert.equal('triggers' in group, false, 'saved role no longer contains trigger metadata')
   assert.ok(group.prompt.endsWith('补充：先列风险，再列验收。'))
   assert.equal(ui.snapshot.value.selectedGroupId, 'smart', 'editing a scene does not change the default selection')
   assert.equal(saveButton(saved).props.disabled, true)
@@ -385,7 +384,7 @@ test('scene editor opens on demand, explains its fields, preserves the last scen
   ui.dispose()
 })
 
-test('new scene fills the staged draft, starts selected, validates inline and saves catalogue plus selection together', async () => {
+test('new role fills the staged draft, starts selected, validates inline and saves catalogue plus selection together', async () => {
   const { ui, tree } = await mount()
   oneByAction(tree, 'toggle-scenes').props.onClick()
   let next = ui.render()
@@ -397,16 +396,14 @@ test('new scene fills the staged draft, starts selected, validates inline and sa
   assert.equal(byField(next, 'groupPrompt').props.value, '')
   assert.equal(saveButton(next).props.disabled, true, 'an incomplete new scene blocks saving')
   assert.ok(textOf(next).includes('取消新建'))
-  assert.match(textOf(saveFeedback(next)), /补全新场景|取消新建/)
+  assert.match(textOf(saveFeedback(next)), /补全新职业|取消新建/)
   assert.equal(ui.mutateCalls.length, 0)
 
-  byField(next, 'groupLabel').props.onChange({ target: { value: '工作周报' } })
+  byField(next, 'groupLabel').props.onChange({ target: { value: '工作周报策划师' } })
   next = ui.render()
   byField(next, 'groupDescription').props.onChange({ target: { value: '把零散进展整理成周报。' } })
   next = ui.render()
-  byField(next, 'groupTriggers').props.onChange({ target: { value: '写本周周报\n总结项目进展' } })
-  next = ui.render()
-  byField(next, 'groupPrompt').props.onChange({ target: { value: '## 工作周报\n只保留进展、风险和下一步。' } })
+  byField(next, 'groupPrompt').props.onChange({ target: { value: '只保留进展、风险和下一步。' } })
   next = ui.render()
   assert.equal(saveButton(next).props.disabled, false)
   assert.equal(findAll(next, node => node.type === 'p' && node.props.role === 'alert').length, 0)
@@ -418,13 +415,17 @@ test('new scene fills the staged draft, starts selected, validates inline and sa
   assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['groupsJson', 'selectedGroupId'])
   assert.equal(ui.mutateCalls[0].ops[1].value, newId)
   const groups = parsePromptGroups(ui.snapshot.value.groupsJson)
-  assert.equal(groups.length, 2)
-  assert.equal(groups[1].id, newId)
-  assert.equal(groups[1].label, '工作周报')
+  assert.equal(groups.length, DEFAULT_PROMPT_GROUPS.length + 1)
+  assert.deepEqual(groups.slice(0, -1), DEFAULT_PROMPT_GROUPS, 'adding a scene keeps the six built-in scenes intact')
+  assert.equal(groups.at(-1).id, newId)
+  assert.equal(groups.at(-1).label, '工作周报策划师')
+  assert.equal(groups.at(-1).description, '把零散进展整理成周报。')
+  assert.equal(groups.at(-1).prompt, '只保留进展、风险和下一步。')
+  assert.equal('triggers' in groups.at(-1), false)
   assert.equal(ui.snapshot.value.selectedGroupId, newId)
   assert.equal(saveButton(next).props.disabled, true)
   assert.equal(saveFeedback(next).props['data-dsh-po-save-feedback'], 'saved')
-  assert.ok(textOf(next).includes('2 个场景'))
+  assert.ok(textOf(next).includes(`${DEFAULT_PROMPT_GROUPS.length + 1} 个职业`))
   assert.equal(textOf(oneByAction(next, 'edit-group')?.props ? next : next).includes('未保存'), false)
   ui.dispose()
 })
@@ -442,13 +443,28 @@ test('cancelling a new scene restores the previous selection without touching ac
   next = ui.render()
   assert.equal(byField(next, 'selectedGroupId').props.value, 'dev')
   assert.equal(saveButton(next).props.disabled, true)
-  assert.equal(parsePromptGroups(ui.snapshot.value.groupsJson).length, 1)
+  assert.equal(parsePromptGroups(ui.snapshot.value.groupsJson).length, DEFAULT_PROMPT_GROUPS.length)
   assert.equal(ui.snapshot.value.selectedGroupId, 'dev')
   assert.equal(ui.mutateCalls.length, 0)
   ui.dispose()
 })
 
-test('duplicate scene names are flagged inline and block saving until the name is unique', async () => {
+test('the only remaining role cannot be deleted and is kept with its hint visible', async () => {
+  const { ui, tree } = await mount({ groupsJson: JSON.stringify([DEFAULT_PROMPT_GROUPS[0]]) })
+  oneByAction(tree, 'toggle-scenes').props.onClick()
+  let next = ui.render()
+  assert.equal(byAction(next, 'edit-group').length, 1)
+  byAction(next, 'edit-group')[0].props.onClick()
+  next = ui.render()
+  assert.equal(oneByAction(next, 'delete-group').props.disabled, true)
+  assert.ok(textOf(next).includes('至少保留一个职业'))
+  assert.ok(textOf(next).includes('1 个职业'))
+  saveButton(next).props.onClick()
+  assert.equal(ui.mutateCalls.length, 0)
+  ui.dispose()
+})
+
+test('duplicate role names are flagged inline and block saving until the name is unique', async () => {
   const { ui, tree } = await mount()
   oneByAction(tree, 'toggle-scenes').props.onClick()
   let next = ui.render()
@@ -457,7 +473,7 @@ test('duplicate scene names are flagged inline and block saving until the name i
   byField(next, 'groupLabel').props.onChange({ target: { value: DEFAULT_PROMPT_GROUPS[0].label } })
   next = ui.render()
   const alerts = findAll(next, node => node.type === 'p' && node.props.role === 'alert').map(textOf)
-  assert.equal(alerts.filter(message => message.includes('已有同名场景')).length, 1, 'the open new-scene editor flags its duplicate name')
+  assert.equal(alerts.filter(message => message.includes('已有同名职业')).length, 1, 'the open new-scene editor flags its duplicate name')
   assert.equal(saveButton(next).props.disabled, true)
   byField(next, 'groupLabel').props.onChange({ target: { value: '代码评审' } })
   next = ui.render()
@@ -471,8 +487,8 @@ test('duplicate scene names are flagged inline and block saving until the name i
 
 test('deleting an existing selected scene stages the removal and moves selection to a remaining scene in the same save', async () => {
   const groups = [
-    { id: 'weekly', label: '周报', description: '整理周报。', triggers: ['写周报'], prompt: '## 周报\n只写进展。' },
-    { id: 'review', label: '评审', description: '整理评审意见。', triggers: ['评审方案'], prompt: '## 评审\n先说风险。' },
+    { id: 'weekly', label: '周报', description: '整理周报。', prompt: '只写进展。' },
+    { id: 'review', label: '评审', description: '整理评审意见。', prompt: '先说风险。' },
   ]
   const { ui, tree } = await mount({ selectedGroupId: 'weekly', groupsJson: JSON.stringify(groups) })
   assert.equal(byField(tree, 'selectedGroupId').props.value, 'weekly')
@@ -507,9 +523,13 @@ test('preview is read-only, shows saved totals and rules, and switches between r
   const total = findAll(next, node => node.props?.['data-dsh-po-preview-total'] !== undefined)[0]
   const breakdown = findAll(next, node => node.props?.['data-dsh-po-preview-breakdown'] !== undefined)[0]
   assert.match(textOf(total), /^共 \d+ 字符$/)
-  assert.match(textOf(breakdown), /改写规则 \d+ 字符 \+ 场景部分 \d+ 字符（1 个场景）/)
-  assert.ok(textOf(next).includes('仅展示「智能场景」按已保存设置合并后的提示词'))
-  assert.ok(textOf(next).includes('固定其他场景时，实际发送的提示词只包含所选场景'), 'preview scope is explicit when another default scene is selected')
+  assert.match(textOf(breakdown), new RegExp(`改写规则 \\d+ 字符 \\+ 职业部分 \\d+ 字符（${DEFAULT_PROMPT_GROUPS.length} 个职业）`))
+  assert.ok(textOf(next).includes('仅展示「智能匹配」按已保存设置合并后的提示词'))
+  assert.ok(textOf(next).includes('固定其他职业时，实际发送的提示词只包含所选职业'), 'preview scope is explicit when another default role is selected')
+  assert.equal(textOf(next).includes('触发条件：'), false, 'preview no longer shows trigger conditions')
+  assert.equal(textOf(next).includes('侧重点：'), false, 'preview no longer wraps roles in the old focus label')
+  assert.ok(findAll(next, node => node.props?.className === 'dsh-po-readable-quote').length >= DEFAULT_PROMPT_GROUPS.length, 'preview exposes each role description as a blockquote')
+  assert.ok(textOf(next).includes(DEFAULT_PROMPT_GROUPS[0].description), 'readable preview keeps the functional description text')
   assert.equal(findAll(next, node => node.props?.['data-dsh-po-preview-raw'] !== undefined).length, 0)
   const readable = findAll(next, node => node.props?.['data-dsh-po-preview-view'] === 'readable')[0]
   const raw = findAll(next, node => node.props?.['data-dsh-po-preview-view'] === 'raw')[0]

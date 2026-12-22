@@ -41,7 +41,7 @@ function useOptimizerState(controller, sessionId) {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
-/** Compact toolbar: scene selector, auto-optimize switch and icon-only manual action. */
+/** Compact toolbar: role selector, auto-optimize switch and icon-only manual action. */
 export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputActions }) {
   const input = useInput((value) => value)
   const config = useFormSnapshot(form)
@@ -67,7 +67,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const hasReferences = (input?.occurrences?.length ?? 0) > 0
   const isCommand = draft.trimStart().startsWith('/')
   const empty = draft.trim() === ''
-  // A finished optimization stays locked only while its result and scene are both unchanged.
+  // A finished optimization stays locked only while its result and role are both unchanged.
   const optimizedUnchanged = (state.status === 'success' || state.status === 'auto-sent')
     && typeof state.optimized === 'string' && draft === state.optimized && state.groupId === selectedGroup.id
   const canOptimize = ready && !loading && !optimizedUnchanged && !empty && phase === 'plain' && !hasReferences && !isCommand
@@ -75,7 +75,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   let reason = ''
   if (!ready) reason = '配置未就绪'
   else if (loading) reason = '优化中'
-  else if (optimizedUnchanged) reason = '已按当前场景优化，修改内容或切换场景后可再次优化'
+  else if (optimizedUnchanged) reason = '已按当前职业优化，修改内容或切换职业后可再次优化'
   else if (empty) reason = '先输入内容'
   else if (phase !== 'plain') reason = '正在提交'
   else if (hasReferences) reason = '含引用时暂不可优化'
@@ -137,7 +137,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
     try {
       await controller.setGroup(next)
     } catch (error) {
-      setSettingError(typeof error?.message === 'string' ? error.message : '场景保存失败')
+      setSettingError(typeof error?.message === 'string' ? error.message : '职业保存失败')
     } finally {
       setPendingGroup(null)
     }
@@ -171,9 +171,9 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
       : autoEnabled
         ? '自动优化已开启：发送时先优化，再发送优化后的内容'
         : '自动优化已关闭：发送时直接发送原话；手动优化仍只回填、不发送'
-  const sceneTitle = smartSelected
-    ? '场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'
-    : `场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || '未填写说明'}`
+  const roleTitle = smartSelected
+    ? '职业：智能匹配。不用先选，优化器会按主要交付物选最匹配的一个职业。'
+    : `职业：${selectedGroup.label}。功能说明：${selectedGroup.description || '未填写说明'}`
   return (
     <div className="dsh-po-toolbar" data-dsh-prompt-optimizer="toolbar">
       <select
@@ -181,8 +181,8 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
         value={displayedGroupId}
         onChange={(event) => { void handleGroup(event) }}
         disabled={!ready || !writable || loading || pendingGroup !== null}
-        title={sceneTitle}
-        aria-label="场景"
+        title={roleTitle}
+        aria-label="职业"
         data-dsh-po-action="group"
       >
         <option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>

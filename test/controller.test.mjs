@@ -479,7 +479,7 @@ test('manual optimization routes to the group selected through setGroup and retu
   assert.deepEqual(c.src.form.setCalls.at(-1), ['selectedGroupId', 'dev'])
   const pending = c.optimize('s1', { mode: 'manual', text: '帮我写接口文档' })
   assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写接口文档', groupId: 'dev', mode: 'manual' })
-  c.src.api.calls[0].succeed({ optimizedText: '请为登录接口编写文档，说明请求、响应与错误码。', group: { id: 'dev', label: '代码开发' } })
+  c.src.api.calls[0].succeed({ optimizedText: '请为登录接口编写文档，说明请求、响应与错误码。', group: { id: 'dev', label: '代码匠人' } })
   await pending
   assert.equal(shell.state.getSnapshot().draft, '请为登录接口编写文档，说明请求、响应与错误码。')
   assert.equal(c.getSessionState('s1').status, 'success')
@@ -551,7 +551,7 @@ test('group selection syncs while removed notice duration and enhancement level 
 
 test('setGroup rejects empty ids and unwritable or refused writes', async (t) => {
   const c = makeHarness(t)
-  await assert.rejects(() => c.setGroup('   '), /有效的场景/)
+  await assert.rejects(() => c.setGroup('   '), /有效的职业/)
   c.src.form.accept = false
   await assert.rejects(() => c.setGroup('ops'), /保存被拒绝/)
   c.src.form.snapshot = { ...c.src.form.snapshot, writable: false }
@@ -617,7 +617,7 @@ test('a successful state carries only what the UI uses; extra Host fields are dr
   const pending = c.optimize('s1', { mode: 'manual', text: '图片粘贴后上传失败' })
   c.src.api.calls[0].succeed({
     optimizedText: '请修复图片粘贴后的上传失败问题，并补上失败重试。',
-    group: { id: 'dev', label: '代码开发' },
+    group: { id: 'dev', label: '代码匠人' },
     usage: { inputTokens: 12 }, durationMs: 34, ptask: { installed: true },
   })
   await pending
@@ -719,7 +719,7 @@ test('choosing a concrete group after smart mode sends exactly that group and au
   shell.submit('queue', 'enter')
   assert.equal(c.src.api.calls.length, 1)
   assert.deepEqual(c.src.api.calls[0].request, { sessionId: 's1', text: '帮我写一个客户管理功能的需求文档', groupId: 'dev', mode: 'auto' })
-  c.src.api.calls[0].succeed({ optimizedText: '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。', group: { id: 'dev', label: '代码开发' } })
+  c.src.api.calls[0].succeed({ optimizedText: '请梳理客户管理功能的产品需求，说明用户场景、功能范围、优先级和验收标准。', group: { id: 'dev', label: '代码匠人' } })
   await tick()
   assert.equal(c.getSessionState('s1').status, 'auto-sent')
   assert.equal(shell.calls.length, 1)

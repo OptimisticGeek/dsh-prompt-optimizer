@@ -124,24 +124,24 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
   assert.equal(uiSource.includes('原文已保留，可继续编辑'), false)
 })
 
-test('built bundle exposes the built-in dev scene plus smart, the scene selector labels, the auto-optimize switch and single-request behavior', async () => {
+test('built bundle exposes the built-in roles plus smart matching, role selector labels, the auto-optimize switch and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const uiSource = await loadUiSource()
-  for (const text of ['优化提示词', '发送前自动优化', '新建场景', '恢复默认设置', '确认恢复全部默认', '改写规则', '角色与工作规则', '优化场景', '提示词预览']) {
+  for (const text of ['优化提示词', '发送前自动优化', '新建职业', '恢复默认设置', '确认恢复全部默认', '改写规则', '角色与工作规则', '优化职业', '提示词预览', '智能匹配', '职业改写要求', '功能说明', '思考档位限制', '默认 low（开启低档思考）', '选择「关闭」可关闭思考', '刷新档位']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
   assert.equal(uiSource.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
-  for (const scene of DEFAULT_PROMPT_GROUPS.map(group => group.label)) {
-    assert.ok(source.includes(scene), `missing built-in scene in browser bundle: ${scene}`)
+  for (const role of DEFAULT_PROMPT_GROUPS.map(group => group.label)) {
+    assert.ok(source.includes(role), `missing built-in role in browser bundle: ${role}`)
   }
-  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送']) {
+  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送', '新建场景', '编辑场景', '删除场景', '优化场景', '默认场景', '智能场景', '适用请求', '触发条件', 'groupTriggers']) {
     assert.equal(uiSource.includes(stale), false, `old UI text should be removed from client code: ${stale}`)
   }
   for (const unrequested of ['未选择场景', '仅通用规则', '全部场景', '通用场景', 'smart-v2', 'normalizeStoredSceneId']) {
     assert.equal(uiSource.includes(unrequested), false, `unrequested scene mode or suffix must not remain in client code: ${unrequested}`)
   }
   for (const removed of ['groupExclusions', '禁止条件', '命中任一项即不选本场景']) {
-    assert.equal(uiSource.includes(removed), false, `removed exclusion UI must not remain in client code: ${removed}`)
+    assert.equal(uiSource.includes(removed), false, `removed exclusion or trigger UI must not remain in client code: ${removed}`)
   }
   // The manual button is icon-only: no visible label node, while title/aria-label keep the hover text.
   assert.equal(source.includes('dsh-po-action-label'), false)
@@ -160,8 +160,9 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   assert.ok(source.includes('data-dsh-po-state'))
   assert.ok(source.includes('"aria-label": toolbarAction.label'))
   assert.match(source, /className:\s*"dsh-po-group"/)
-  assert.ok(source.includes('"aria-label": "场景"'))
-  assert.ok(source.includes('智能场景'))
+  assert.ok(source.includes('"aria-label": "职业"'))
+  assert.ok(source.includes('智能匹配'))
+  assert.equal(source.includes('"aria-label": "场景"'), false)
   assert.equal(uiSource.includes('（默认）'), false, 'default annotations should not be shown in the client UI')
   assert.ok(source.includes('dsh-po-scene-list'))
   // Enhancement levels and any client-side classifier logic are removed from the shipped bundle.
@@ -182,16 +183,16 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   assert.equal(uiSource.includes('优化后直接发送'), false)
   assert.equal(uiSource.includes('autoSendOptimized'), false)
   // One-shot guard and composer-scoped Ctrl+Z handler are present in the shipped client.
-  assert.ok(source.includes('已按当前场景优化，修改内容或切换场景后可再次优化'))
-  assert.ok(source.includes('场景：智能场景。不用先选，优化器会按主要交付物选最匹配的一个场景。'))
-  assert.ok(source.includes('`场景：${selectedGroup.label}。什么时候选：${selectedGroup.description || "未填写说明"}`'))
-  assert.equal(uiSource.includes('（全部场景）'), false, 'smart scene label must stay plain without an added suffix')
+  assert.ok(source.includes('已按当前职业优化，修改内容或切换职业后可再次优化'))
+  assert.ok(source.includes('职业：智能匹配。不用先选，优化器会按主要交付物选最匹配的一个职业。'))
+  assert.ok(source.includes('`职业：${selectedGroup.label}。功能说明：${selectedGroup.description || "未填写说明"}`'))
+  assert.equal(uiSource.includes('（全部职业）'), false, 'smart role label must stay plain without an added suffix')
   assert.equal(uiSource.includes('（仅通用规则）'), false)
   assert.ok(source.includes('window.addEventListener("keydown", onKeyDown, true)'))
   assert.ok(source.includes('controller.undo(sessionId, readActions())'))
-  // 智能场景 remains the existing virtual routing choice; a concrete scene injects only itself.
-  for (const text of ['智能场景', DEFAULT_PROMPT_GROUPS[0].label, '已恢复默认设置', '关闭自动优化', '切回「智能场景」', '点击即可编辑']) {
-    assert.ok(source.includes(text), `missing original scene UI text: ${text}`)
+  // Smart matching remains the virtual routing choice; a concrete role injects only itself.
+  for (const text of ['智能匹配', DEFAULT_PROMPT_GROUPS[0].label, '已恢复默认设置', '关闭自动优化', '切回「智能匹配」', '点击即可编辑']) {
+    assert.ok(source.includes(text), `missing role UI text: ${text}`)
   }
   for (const oldLabel of ['自动判断（默认）', '场景：自动判断', '恢复为「自动判断」', '当前优化模式仍为「自动判断」']) {
     assert.equal(uiSource.includes(oldLabel), false, `old smart-scene label should be removed from client code: ${oldLabel}`)
@@ -202,10 +203,10 @@ test('built bundle exposes the built-in dev scene plus smart, the scene selector
   const components = await readFile(new URL('../src/client/components.jsx', import.meta.url), 'utf8')
   const smartOption = components.indexOf('<option value={SMART_GROUP_ID}>{SMART_GROUP_LABEL}</option>')
   const realOptions = components.indexOf('{enabledGroups.map(group => <option key={group.id} value={group.id} title={group.description}>{group.label}</option>)}')
-  assert.ok(smartOption > 0 && realOptions > smartOption, 'composer lists only the plain smart choice followed by enabled real scenes')
+  assert.ok(smartOption > 0 && realOptions > smartOption, 'composer lists only the plain smart choice followed by enabled real roles')
   assert.equal(components.includes('<option value={NO_SCENE_GROUP_ID}'), false)
-  assert.equal(components.includes('（全部场景）'), false)
-  assert.equal(components.includes('未选择场景'), false)
+  assert.equal(components.includes('（全部职业）'), false)
+  assert.equal(components.includes('未选择职业'), false)
   assert.ok(source.includes('serializePromptGroups(normalizedGroups)'))
 })
 
@@ -217,11 +218,11 @@ test('redesigned settings ship the plain-language labels, native form structure 
   ])
   const uiSource = await loadUiSource()
   for (const text of [
-    '输入框优化', '发送前自动优化', '默认场景', '改写规则', '历史消息', '最近轮数', '员工回复默认保留字数', '自动放宽阈值', '老板消息标识', '员工消息标识', '优化场景', '提示词预览',
+    '输入框优化', '发送前自动优化', '思考档位限制', '默认 low（开启低档思考）', '选择「关闭」可关闭思考', '刷新档位', '默认职业', '改写规则', '历史消息', '最近轮数', '员工回复默认保留字数', '自动放宽阈值', '老板消息标识', '员工消息标识', '优化职业', '提示词预览',
     '提示词专家', '角色与工作规则', '只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化', '恢复插件的全部默认设置？', '恢复默认设置失败', '内置默认', '已自定义',
   ]) assert.ok(bundle.includes(text), `missing redesigned settings text: ${text}`)
-  assert.ok(settings.includes('{SMART_GROUP_LABEL}（推荐）'), 'smart scene is marked as the recommended default')
-  for (const jargon of ['提示词专家提示词', '「智能场景」融合提示词', '总占用', '原文注入段由程序自动追加', 'dsh-po-settings-hero', 'dsh-po-settings-card', 'dsh-po-section-icon']) {
+  assert.ok(settings.includes('{SMART_GROUP_LABEL}（推荐）'), 'smart matching is marked as the recommended default')
+  for (const jargon of ['提示词专家提示词', '「智能场景」融合提示词', '总占用', '原文注入段由程序自动追加', 'dsh-po-settings-hero', 'dsh-po-settings-card', 'dsh-po-section-icon', '触发条件', '适用请求', 'groupTriggers', 'is-triggers']) {
     assert.equal(uiSource.includes(jargon), false, `obsolete settings design or jargon remains in client code: ${jargon}`)
     assert.equal(settings.includes(jargon), false, `obsolete settings source copy remains: ${jargon}`)
   }
@@ -244,11 +245,14 @@ test('redesigned settings ship the plain-language labels, native form structure 
   }
   assert.ok(settings.includes("from './settings.jsx'") === false)
   assert.ok((await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8')).includes("from './settings.jsx'"))
-  for (const field of ['groupLabel', 'groupDescription', 'groupTriggers', 'groupPrompt', 'selectedGroupId']) {
+  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'selectedGroupId', 'reasoningEffort']) {
     assert.ok(bundle.includes(`"data-dsh-po-field": "${field}"`), `missing editable field: ${field}`)
   }
+  for (const removedField of ['groupTriggers', 'triggersText']) assert.equal(bundle.includes(removedField), false, `removed trigger field must not ship: ${removedField}`)
   assert.ok(settings.includes('data-dsh-po-field={field}') && settings.includes('field="systemPrompt"') && settings.includes('field="expertPrompt"'), 'both prompt editors expose their data field hooks')
-  for (const action of ['settings-auto', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
+  assert.equal(bundle.includes('"data-dsh-po-action": "settings-reasoning-restriction"'), false, 'the effort dropdown is the only control; no independent thinking toggle ships')
+  assert.equal(bundle.includes('reasoningRestrictionEnabled'), false, 'the retired independent toggle flag is absent from the client')
+  for (const action of ['settings-auto', 'refresh-reasoning-efforts', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
     assert.ok(bundle.includes(`"data-dsh-po-action": "${action}"`), `missing interaction hook: ${action}`)
   }
   for (const action of ['toggle-standard', 'toggle-history', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {
@@ -258,7 +262,7 @@ test('redesigned settings ship the plain-language labels, native form structure 
     assert.equal(settings.includes(`action="${action}"`) || settings.includes(`'${action}'`) || bundle.includes(`"${action}"`), false, `withdrawn workflow hook remains: ${action}`)
   }
   assert.ok(bundle.includes('dsh-po-history-settings') && bundle.includes('historyConfigJson'), 'configurable history panel and storage key ship in the browser bundle')
-  assert.ok(settings.includes("'cancel-new-group' : 'close-group'") && bundle.includes('"cancel-new-group"') && bundle.includes('"close-group"'), 'scene editor open/close actions stay addressable')
+  assert.ok(settings.includes("'cancel-new-group' : 'close-group'") && bundle.includes('"cancel-new-group"') && bundle.includes('"close-group"'), 'role editor open/close actions stay addressable')
 })
 
 test('settings CSS is scoped, token-only and mirrors built-in plugin form styling', async () => {
@@ -267,6 +271,7 @@ test('settings CSS is scoped, token-only and mirrors built-in plugin form stylin
   assert.match(css, /\.dsh-po-switch\{[^}]*width:36px;height:20px/m)
   assert.match(css, /\.dsh-po-switch\[aria-checked="true"\]\{background:var\(--dsw-alias-brand-primary\)\}/)
   assert.match(css, /\.dsh-po-select,\.dsh-po-input,\.dsh-po-textarea\{[^}]*background:var\(--dsw-alias-bg-layer-3\)/s)
+  assert.ok(css.includes('.dsh-po-select[aria-invalid="true"]'), 'invalid reasoning selections share the native error border')
   assert.match(css, /\.dsh-po-btn\.is-save\{[^}]*background:var\(--dsw-alias-label-primary\);color:var\(--dsw-alias-bg-layer-3\)/s)
   assert.match(css, /\.dsh-po-disclosure-head\{[^}]*background:transparent/s)
   assert.match(css, /@media \(hover:hover\)/)

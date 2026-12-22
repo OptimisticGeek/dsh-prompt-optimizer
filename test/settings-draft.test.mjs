@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DEFAULT_EXPERT_PROMPT, DEFAULT_PROMPT_GROUPS, DEFAULT_SMART_PROMPT, MAX_EXPERT_PROMPT_CHARS, MAX_GROUP_DESCRIPTION_CHARS,
-  MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_GROUP_TRIGGERS_CHARS, MAX_SYSTEM_PROMPT_CHARS,
+  MAX_GROUP_LABEL_CHARS, MAX_GROUP_PROMPT_CHARS, MAX_SYSTEM_PROMPT_CHARS,
   normalizeExpertPrompt, normalizeSystemPrompt, parsePromptGroups, serializePromptGroups,
 } from '../src/client/prompt-assets.js'
-import { checkSettingsDraft, conditionLength, conditionLines, createSettingsDraft } from '../src/client/settings-draft.js'
+import { checkSettingsDraft, createSettingsDraft } from '../src/client/settings-draft.js'
 
 const freshValue = () => JSON.parse(JSON.stringify({
   optimizeBeforeSend: true,
@@ -24,9 +24,12 @@ test('a fresh draft mirrors the accepted defaults and produces no write', () => 
   assert.equal(draft.selectedGroupId, 'smart')
   assert.equal(draft.systemPrompt, normalizeSystemPrompt(DEFAULT_SMART_PROMPT))
   assert.equal(draft.expertPrompt, normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT))
-  assert.equal(draft.groups.length, 1)
+  assert.equal(draft.groups.length, DEFAULT_PROMPT_GROUPS.length)
+  assert.deepEqual(draft.groups.map(group => group.id), DEFAULT_PROMPT_GROUPS.map(group => group.id))
   assert.equal(draft.groups[0].id, 'dev')
-  assert.equal(draft.groups[0].triggersText, DEFAULT_PROMPT_GROUPS[0].triggers.join('\n'))
+  assert.equal(draft.groups[0].prompt, DEFAULT_PROMPT_GROUPS[0].prompt)
+  assert.equal('triggersText' in draft.groups[0], false)
+  assert.equal('triggers' in draft.groups[0], false)
   assert.deepEqual(draft.history, {
     maxRounds: 2, agentTailChars: 300, relaxThresholdChars: 1000, relaxedAgentTailChars: 500, maxTotalChars: 1500,
     userLabel: '老板(用户)：', agentLabel: '员工(Agent)：', omissionMark: '…[前文已省略]',
@@ -62,7 +65,6 @@ test('whitespace-only differences do not dirty the form, and clearing or restori
   draft.systemPrompt = `  ${normalizeSystemPrompt(DEFAULT_SMART_PROMPT)}\n\n  `
   draft.expertPrompt = `${normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT)}\n  `
   draft.groups[0].label += '   '
-  draft.groups[0].triggersText += '\n\n'
   const same = checkSettingsDraft(value, draft)
   assert.equal(same.dirty, false)
   assert.deepEqual(same.ops, [])
@@ -94,20 +96,20 @@ test('overlong prompts are invalid and never produce a save', () => {
   assert.equal(checked.invalid, true)
 })
 
-test('scene drafts normalize names, summaries and trigger lines, and restore the built-in catalogue when unchanged', () => {
+test('role drafts normalize names, functional descriptions and guidance, and restore the built-in catalogue when unchanged', () => {
   const value = freshValue()
   const draft = createSettingsDraft(value)
-  draft.groups[0].label = '  代码开发  '
+  draft.groups[0].label = '  代码匠人  '
   draft.groups[0].description = '  把开发想法整理成清晰需求。  '
-  draft.groups[0].triggersText = '  新增一个功能  或脚本  \n\n  排查报错\t与性能问题  \n'
   draft.groups[0].prompt = `  ${draft.groups[0].prompt}  `
   const checked = checkSettingsDraft(value, draft)
   assert.equal(checked.invalid, false)
   assert.equal(checked.dirty, true)
   const [group] = checked.normalized.groups
-  assert.equal(group.label, '代码开发')
+  assert.equal(group.label, '代码匠人')
   assert.equal(group.description, '把开发想法整理成清晰需求。')
-  assert.deepEqual(group.triggers, ['新增一个功能 或脚本', '排查报错 与性能问题'])
+  assert.equal('triggers' in group, false, 'saved roles no longer contain trigger metadata')
+  assert.deepEqual(Object.keys(group), ['id', 'label', 'description', 'prompt', 'enabled'])
   assert.equal(checked.ops[0].path[0], 'groupsJson')
   assert.deepEqual(JSON.parse(checked.ops[0].value)[0], group)
 
@@ -122,30 +124,29 @@ test('required fields, duplicate names and every length limit are explained per 
   const value = freshValue()
   const draft = createSettingsDraft(value)
   const blankId = 'custom-new'
-  draft.groups.push({ id: blankId, label: '', description: '', triggersText: '', prompt: '' })
+  draft.groups.push({ id: blankId, label: '', description: '', prompt: '' })
   const blank = checkSettingsDraft(value, draft)
   assert.equal(blank.dirty, true)
   assert.equal(blank.invalid, true)
-  assert.equal(blank.errors[blankId].label, '请填写场景名称。')
-  assert.equal(blank.errors[blankId].prompt, '请填写这个场景的改写要求。')
+  assert.equal(blank.errors[blankId].label, '请填写职业名称。')
+  assert.equal(blank.errors[blankId].prompt, '请填写这个职业的改写要求。')
 
   const duplicate = createSettingsDraft(value)
-  duplicate.groups.push({ id: 'custom-two', label: DEFAULT_PROMPT_GROUPS[0].label, description: '', triggersText: '', prompt: '一套要求' })
+  duplicate.groups.push({ id: 'custom-two', label: DEFAULT_PROMPT_GROUPS[0].label, description: '', prompt: '一套要求' })
   const duplicated = checkSettingsDraft(value, duplicate)
   assert.equal(duplicated.invalid, true)
-  assert.equal(duplicated.errors.dev.label, '已有同名场景，请换一个名称。')
-  assert.equal(duplicated.errors['custom-two'].label, '已有同名场景，请换一个名称。')
+  assert.equal(duplicated.errors.dev.label, '已有同名职业，请换一个名称。')
+  assert.equal(duplicated.errors['custom-two'].label, '已有同名职业，请换一个名称。')
 
   const long = createSettingsDraft(value)
   long.groups[0].label = '长'.repeat(MAX_GROUP_LABEL_CHARS + 1)
   long.groups[0].description = '长'.repeat(MAX_GROUP_DESCRIPTION_CHARS + 1)
   long.groups[0].prompt = '长'.repeat(MAX_GROUP_PROMPT_CHARS + 1)
-  long.groups[0].triggersText = `${'长'.repeat(MAX_GROUP_TRIGGERS_CHARS)}\n第二行`
   const limited = checkSettingsDraft(value, long)
   assert.equal(limited.invalid, true)
   assert.match(limited.errors.dev.label, /不能超过/)
-  assert.match(limited.errors.dev.description, /不能超过/)
-  assert.match(limited.errors.dev.triggers, /不能超过/)
+  assert.match(limited.errors.dev.description, /功能说明不能超过/)
+  assert.equal('triggers' in limited.errors.dev, false, 'removed trigger field has no validation')
   assert.match(limited.errors.dev.prompt, /不能超过/)
 })
 
@@ -153,7 +154,7 @@ test('a new valid scene saves the catalogue before selecting it, and selection a
   const value = freshValue()
   const draft = createSettingsDraft(value)
   const id = 'custom-weekly'
-  draft.groups.push({ id, label: '工作周报', description: '把零散进展整理成周报。', triggersText: '写本周周报\n总结项目进展', prompt: '## 工作周报\n只保留进展、风险和下一步。' })
+  draft.groups.push({ id, label: '工作周报', description: '把零散进展整理成周报。', prompt: '只保留进展、风险和下一步。' })
   draft.selectedGroupId = id
   const checked = checkSettingsDraft(value, draft)
   assert.equal(checked.invalid, false)
@@ -201,10 +202,4 @@ test('history settings are validated per field, serialized as one setting, and r
   const reset = checkSettingsDraft(customAccepted, resetDraft)
   assert.equal(reset.invalid, false)
   assert.deepEqual(reset.ops, [{ op: 'set', path: ['historyConfigJson'], value: '' }], 'returning every field to defaults stores blank')
-})
-
-test('trigger whitespace helpers agree with the stored scene format', () => {
-  assert.deepEqual(conditionLines('  a   b \r\n\n c\t d '), ['a b', 'c d'])
-  assert.equal(conditionLength(['a b', 'c d']), 7)
-  assert.equal(conditionLength([]), 0)
 })

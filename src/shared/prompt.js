@@ -1,5 +1,5 @@
 /**
- * Pure prompt-domain logic. The model-facing smart prompt and scene files are
+ * Pure prompt-domain logic. The model-facing smart prompt and role files are
  * NOT embedded here: they live as independent Markdown files under prompt/ and
  * are supplied to createPromptKit by the Node loader or the browser build.
  * User customizations stay in plugin settings, separate from built-in files.
@@ -8,7 +8,7 @@ export const PLUGIN_ID = 'dsh-prompt-optimizer'
 export const SETTINGS_ENTRY_ID = 'dsh-prompt-optimizer'
 export const API_PREFIX = '/api/dsh-prompt-optimizer'
 export const SMART_GROUP_ID = 'smart'
-export const SMART_GROUP_LABEL = '智能场景'
+export const SMART_GROUP_LABEL = '智能匹配'
 export const DEFAULT_SELECTED_GROUP_ID = SMART_GROUP_ID
 export const MAX_INPUT_CHARS = 20000
 export const MAX_SYSTEM_PROMPT_CHARS = 20000
@@ -17,7 +17,6 @@ export const OPTIMIZER_TIMEOUT_MS = 60000
 export const MAX_PROMPT_GROUPS = 30
 export const MAX_GROUP_LABEL_CHARS = 24
 export const MAX_GROUP_DESCRIPTION_CHARS = 120
-export const MAX_GROUP_TRIGGERS_CHARS = 360
 export const MAX_GROUP_PROMPT_CHARS = 8000
 
 export const SMART_PROMPT_FILENAME = 'smart_default.md'
@@ -32,10 +31,13 @@ export const HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + '\n\n' + 
 /** Full user-message template when history exists; {{input}} stays a separate final section. */
 export const USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + '\n\n' + INPUT_SECTION_TEMPLATE
 
-/** Built-in scene order/codes. All display metadata and prompt text come from each ${id}_default.md file. */
-export const BUILTIN_SCENE_IDS = Object.freeze(['dev'])
+/**
+ * Built-in role order/codes. The code comes from the filename; display label,
+ * description and guidance all come from the pure Markdown role file itself.
+ */
+export const BUILTIN_SCENE_IDS = Object.freeze(['dev', 'expression', 'report', 'product', 'ui', 'bug-fix'])
 
-/** Only an explicit stored `false` disables a scene; legacy records without the field stay enabled. */
+/** Only an explicit stored `false` disables a role; legacy records without the field stay enabled. */
 export function isGroupEnabled(group) {
   return group?.enabled !== false
 }
@@ -87,7 +89,7 @@ function headingLevelOf(line) {
 }
 
 /**
- * Reusable scene section extracted from the built-in smart prompt: the nearest
+ * Reusable role section extracted from the built-in smart prompt: the nearest
  * heading above {{scenes}} through the placeholder. Custom prompts without the
  * placeholder keep receiving this section, without duplicating unrelated rules
  * that precede it.
@@ -108,111 +110,76 @@ function extractSceneBlock(systemTemplate) {
   return lines.slice(sceneHeading, blockEnd).join('\n').trim()
 }
 
-function parseFrontMatterScalar(raw) {
-  const value = String(raw ?? '').trim()
-  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-    const parsed = JSON.parse(value)
-    if (typeof parsed === 'string') return parsed
-  }
-  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) return value.slice(1, -1).replace(/''/gu, "'")
-  return value
-}
-
-const SCENE_FRONT_MATTER_KEYS = Object.freeze(['id', 'label', 'description'])
-
 /**
- * Parse one self-contained scene Markdown file:
- *   ---
- *   id: dev
- *   label: 代码开发
- *   description: 界面摘要
- *   triggers:
- *     - 一行触发条件
- *   ---
- *   ## 代码开发
- *   ...scene prompt...
- * The front matter is a deliberately small YAML subset: plain or quoted
- * single-line scalars for id/label/description and a block list for triggers.
+ * Parse one self-contained built-in role file. It is pure Markdown with no
+ * front matter:
+ *   ## 职业名
+ *   > 一句话功能说明
+ *
+ *   职业提示词正文……
+ * The id comes from the filename, the label from the level-two heading and the
+ * description from the blockquote directly beneath it. No trigger metadata is
+ * stored or sent to the model; the small description doubles as routing context.
  */
 export function parseScenePromptFile(id, raw) {
   const filename = id + '_default.md'
   const normalized = normalizePromptAsset(raw)
-  if (normalized === '') throw new Error(filename + ': scene file is empty or missing')
+  if (normalized === '') throw new Error(filename + ': role file is empty or missing')
   const lines = normalized.split('\n')
-  if (lines[0] !== '---') throw new Error(filename + ': expected YAML front matter starting with --- on line 1')
-  let closing = -1
-  for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index] === '---') { closing = index; break }
+  const heading = lines[0]?.match(/^##[ \t]+(.+?)[ \t]*$/u)
+  if (heading === null || heading === undefined) throw new Error(filename + ': expected a "## 职业名" heading on line 1')
+  const label = heading[1].trim()
+  if (label === '') throw new Error(filename + ': role heading must not be empty')
+  let index = 1
+  if (!/^>/u.test(lines[index] ?? '')) throw new Error(filename + ': expected a "> 功能说明" blockquote directly below "## ' + label + '"')
+  const quote = []
+  while (index < lines.length && /^>/u.test(lines[index])) {
+    quote.push(lines[index].replace(/^>[ \t]?/u, '').trim())
+    index += 1
   }
-  if (closing < 0) throw new Error(filename + ': front matter is missing its closing --- line')
-  const prompt = lines.slice(closing + 1).join('\n').trim()
-  if (prompt === '') throw new Error(filename + ': scene prompt body after front matter is empty')
-  const meta = {}
-  let listKey = null
-  for (let index = 1; index < closing; index += 1) {
-    const line = lines[index]
-    if (line.trim() === '') continue
-    const item = line.match(/^[ \t]+-[ \t]+(.*)$/u)
-    if (item) {
-      if (listKey !== 'triggers') throw new Error(filename + ': list item on line ' + (index + 1) + ' is only allowed under triggers')
-      const value = parseFrontMatterScalar(item[1])
-      if (value === '') throw new Error(filename + ': trigger on line ' + (index + 1) + ' is empty')
-      meta.triggers.push(value)
-      continue
-    }
-    if (/^[ \t]/u.test(line)) throw new Error(filename + ': unexpected indentation on line ' + (index + 1))
-    listKey = null
-    const field = line.match(/^([a-z][a-z0-9]*):(?:[ \t]+(.*))?$/u)
-    if (!field) throw new Error(filename + ': expected a key: value entry on line ' + (index + 1))
-    const key = field[1]
-    const value = (field[2] ?? '').trim()
-    if (Object.hasOwn(meta, key)) throw new Error(filename + ': duplicate field ' + key)
-    if (key === 'triggers') {
-      if (value !== '') throw new Error(filename + ': triggers must be a YAML block list (put each - item on its own indented line)')
-      meta.triggers = []
-      listKey = 'triggers'
-      continue
-    }
-    if (!SCENE_FRONT_MATTER_KEYS.includes(key)) throw new Error(filename + ': unknown front matter field ' + key)
-    meta[key] = parseFrontMatterScalar(value)
-  }
-  if (!Object.hasOwn(meta, 'id') || meta.id === '') throw new Error(filename + ': front matter field id is required')
-  if (meta.id !== id) throw new Error(filename + ': front matter id "' + meta.id + '" must match filename code "' + id + '"')
-  if (!Object.hasOwn(meta, 'label') || meta.label.trim() === '') throw new Error(filename + ': front matter field label is required')
-  if (!Object.hasOwn(meta, 'description')) throw new Error(filename + ': front matter field description is required (use an empty value if optional)')
-  if (!Array.isArray(meta.triggers)) throw new Error(filename + ': front matter field triggers is required')
-  const label = meta.label.trim()
-  const description = meta.description.trim()
-  if (lines[closing + 1] !== undefined && lines[closing + 1].trim() !== '') throw new Error(filename + ': leave one blank line between front matter and the scene heading')
-  if (prompt.split('\n')[0] !== '## ' + label) throw new Error(filename + ': scene prompt must start with its heading "## ' + label + '" matching label')
-  return { id, label, description, triggers: meta.triggers, prompt }
+  const description = quote.join(' ').replace(/\s+/gu, ' ').trim()
+  if (description === '') throw new Error(filename + ': blockquote description must not be empty')
+  if (index < lines.length && lines[index].trim() !== '') throw new Error(filename + ': leave one blank line after the blockquote description')
+  while (index < lines.length && lines[index].trim() === '') index += 1
+  const prompt = lines.slice(index).join('\n').trim()
+  if (prompt === '') throw new Error(filename + ': role guidance after the blockquote description is empty')
+  return { id, label, description, prompt }
 }
+
 /**
- * Bind pure policy logic to loaded Markdown assets. Host passes runtime file
- * contents; the browser build passes text modules bundled from the same files.
+ * Stored records from older builds kept the authored title inside `prompt` and
+ * carried a triggers array. New records store guidance only. Strip a legacy
+ * leading title for compatibility; deeper headings stay as part of the body.
  */
+function normalizeStoredPrompt(raw, label, legacy = false) {
+  const normalized = String(raw ?? '').replace(/\r\n?/g, '\n').trim()
+  const lines = normalized.split('\n')
+  const heading = lines[0]?.match(/^#{1,2}[ \t]+(.+?)[ \t]*$/u)
+  if (heading !== null && heading !== undefined && (legacy || heading[1].trim() === label)) {
+    return lines.slice(1).join('\n').trim()
+  }
+  return normalized
+}
+
+/** Bind pure policy logic to loaded Markdown assets. */
 export function createPromptKit({ smartDefault, sceneFiles } = {}) {
   const smartRules = compileSmartRules(SMART_PROMPT_FILENAME, smartDefault)
   const scenes = []
   for (const id of BUILTIN_SCENE_IDS) {
     const filename = id + '_default.md'
-    let scene
+    let role
     try {
-      scene = parseScenePromptFile(id, sceneFiles?.[id])
+      role = parseScenePromptFile(id, sceneFiles?.[id])
     } catch (error) {
       if (error instanceof Error && error.message.startsWith(filename + ':')) throw error
-      throw new Error(filename + ': ' + (error?.message || 'invalid scene file'))
+      throw new Error(filename + ': ' + (error?.message || 'invalid role file'))
     }
-    if (scene.label.length > MAX_GROUP_LABEL_CHARS) throw new Error(filename + ': label exceeds ' + MAX_GROUP_LABEL_CHARS + ' characters')
-    if (scene.description.length > MAX_GROUP_DESCRIPTION_CHARS) throw new Error(filename + ': description exceeds ' + MAX_GROUP_DESCRIPTION_CHARS + ' characters')
-    if (scene.prompt.length > MAX_GROUP_PROMPT_CHARS) throw new Error(filename + ': prompt exceeds ' + MAX_GROUP_PROMPT_CHARS + ' characters')
-    const triggers = normalizeConditionList(scene.triggers, Number.MAX_SAFE_INTEGER)
-    if (triggers.length === 0) throw new Error(filename + ': triggers must contain at least one list item')
-    if (triggers.join('\n').length > MAX_GROUP_TRIGGERS_CHARS) throw new Error(filename + ': triggers exceed ' + MAX_GROUP_TRIGGERS_CHARS + ' characters in total')
-    if (triggers.length !== scene.triggers.length) throw new Error(filename + ': triggers must not be empty')
-    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }))
+    if (role.label.length > MAX_GROUP_LABEL_CHARS) throw new Error(filename + ': label exceeds ' + MAX_GROUP_LABEL_CHARS + ' characters')
+    if (role.description.length > MAX_GROUP_DESCRIPTION_CHARS) throw new Error(filename + ': description exceeds ' + MAX_GROUP_DESCRIPTION_CHARS + ' characters')
+    if (role.prompt.length > MAX_GROUP_PROMPT_CHARS) throw new Error(filename + ': prompt exceeds ' + MAX_GROUP_PROMPT_CHARS + ' characters')
+    scenes.push(Object.freeze({ id, label: role.label, description: role.description, prompt: role.prompt, enabled: true }))
   }
-  // system is the editable rules/scenes only; user is the immutable code-owned input suffix.
+  // system is the editable rules/roles only; user is the immutable code-owned input suffix.
   const templates = Object.freeze({
     system: smartRules,
     user: INPUT_SECTION_TEMPLATE,
@@ -233,9 +200,7 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return json === DEFAULT_PROMPT_GROUPS_JSON ? '' : json
   }
 
-  function copyGroup(group) {
-    return { ...group, ...(Array.isArray(group.triggers) ? { triggers: [...group.triggers] } : {}) }
-  }
+  function copyGroup(group) { return { ...group } }
 
   function getBuiltinPromptGroups() { return DEFAULT_PROMPT_GROUPS.map(copyGroup) }
 
@@ -249,25 +214,11 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return rules === '' ? DEFAULT_SMART_PROMPT : rules
   }
 
-  function normalizeConditionList(value, maxChars) {
-    const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\r?\n/u) : []
-    const result = []
-    let used = 0
-    for (const item of items) {
-      if (typeof item !== 'string') continue
-      const line = item.replace(/\s+/gu, ' ').trim()
-      if (line === '') continue
-      const separator = result.length === 0 ? 0 : 1
-      const remaining = maxChars - used - separator
-      if (remaining <= 0) break
-      const bounded = line.slice(0, remaining)
-      result.push(bounded)
-      used += separator + bounded.length
-    }
-    return result
-  }
-
-  /** Parse saved custom scenes; empty, invalid or empty-result input follows the built-in catalogue. */
+  /**
+   * Parse saved custom roles. Empty, invalid or empty-result input follows the
+   * built-in catalogue. Legacy triggers/exclusions are ignored rather than kept
+   * as hidden state, so saving an old custom catalogue naturally drops them.
+   */
   function parsePromptGroups(raw) {
     let value = raw
     if (typeof raw === 'string') {
@@ -280,20 +231,20 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
       if (item === null || typeof item !== 'object') continue
       const id = typeof item.id === 'string' ? item.id.trim() : ''
       const label = typeof item.label === 'string' ? item.label.trim() : ''
-      const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : ''
-      const description = typeof item.description === 'string' ? item.description.trim().slice(0, MAX_GROUP_DESCRIPTION_CHARS) : ''
-      if (id === '' || label === '' || prompt === '' || seen.has(id) || isSmartGroupId(id)) continue
-      if (id.length > 80 || label.length > MAX_GROUP_LABEL_CHARS || prompt.length > MAX_GROUP_PROMPT_CHARS) continue
-      let triggers = normalizeConditionList(item.triggers, MAX_GROUP_TRIGGERS_CHARS)
-      if (triggers.length === 0 && description !== '') triggers = [description]
+      const rawPrompt = typeof item.prompt === 'string' ? item.prompt.trim() : ''
+      const description = typeof item.description === 'string' ? item.description.replace(/\s+/gu, ' ').trim().slice(0, MAX_GROUP_DESCRIPTION_CHARS) : ''
+      if (id === '' || label === '' || rawPrompt === '' || seen.has(id) || isSmartGroupId(id)) continue
+      if (id.length > 80 || label.length > MAX_GROUP_LABEL_CHARS) continue
+      const prompt = normalizeStoredPrompt(rawPrompt, label, Object.hasOwn(item, 'triggers'))
+      if (prompt === '' || prompt.length > MAX_GROUP_PROMPT_CHARS) continue
       seen.add(id)
-      parsed.push({ id, label, description, triggers, prompt, enabled: item.enabled !== false })
+      parsed.push({ id, label, description, prompt, enabled: item.enabled !== false })
       if (parsed.length >= MAX_PROMPT_GROUPS) break
     }
     return parsed.length === 0 ? getBuiltinPromptGroups() : parsed
   }
 
-  /** Enabled scenes only; disabled scenes stay in settings but never enter prompts or selection menus. */
+  /** Enabled roles only; disabled roles stay in settings but never enter prompts or selection menus. */
   function enabledPromptGroups(groupsOrRaw) {
     const groups = Array.isArray(groupsOrRaw) ? groupsOrRaw : parsePromptGroups(groupsOrRaw)
     return groups.filter(isGroupEnabled)
@@ -305,7 +256,7 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
   }
 
   /**
-   * Resolve a saved or requested scene id to the id that may actually be used.
+   * Resolve a saved or requested role id to the id that may actually be used.
    * Smart is always selectable; a concrete choice that is disabled falls back to
    * smart, while an unknown legacy id keeps the old first-enabled fallback.
    */
@@ -323,45 +274,30 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return findPromptGroup(groups, id)
   }
 
-  /**
-   * A scene prompt owns its Markdown heading. Built-in files start with
-   * "## 场景名"; older/custom prompts with another heading are preserved, and
-   * heading-less custom prompts get one generated "## label" heading. The
-   * builder never prepends a second title.
-   */
-  function sceneParts(group) {
-    const normalized = String(group.prompt ?? '').replace(/\r\n?/g, '\n').trim()
-    const lines = normalized.split('\n')
-    const heading = lines[0]?.match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u)
-    if (heading !== null && heading !== undefined) {
-      return { heading: lines[0].trimEnd(), body: lines.slice(1).join('\n').trim() }
-    }
-    return { heading: '## ' + String(group.label ?? '').trim(), body: normalized }
-  }
-
-  /**
-   * Every scene is nested under "## 支持场景", so its own title is rendered as
-   * "### 场景名称". The title is taken from the scene's own heading instead of
-   * being printed a second time, and body headings are kept strictly below it
-   * so the injected hierarchy stays unambiguous.
-   */
+  /** Keep any nested authored headings strictly below the generated ### role title. */
   function demoteHeading(line, level) {
     const match = String(line ?? '').match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u)
     return match === null ? String(line ?? '') : '#'.repeat(level) + ' ' + match[1]
   }
 
+  /**
+   * Render one professional lens as the final prompt block:
+   *   ### 职业名
+   *   > 功能说明
+   *
+   *   职业提示词正文（不再注入触发条件，也不额外套“侧重点：”）
+   */
   function smartSceneProfile(group) {
-    const { heading, body } = sceneParts(group)
-    const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS)
-    const legacy = triggers.length === 0 ? String(group.description ?? '').trim() : ''
-    const triggerLines = triggers.length > 0 ? triggers : legacy === '' ? [] : [legacy]
+    const label = String(group?.label ?? '').trim()
+    const description = String(group?.description ?? '').replace(/\s+/gu, ' ').trim()
+    const body = normalizeStoredPrompt(group?.prompt, label)
     const nested = body.split('\n').map(line => {
       const match = line.match(/^(#{1,6})[ \t]+/u)
       return match !== null && match[1].length <= 3 ? demoteHeading(line, 4) : line
     }).join('\n')
-    const profile = [demoteHeading(heading, 3), '']
-    if (triggerLines.length > 0) profile.push('触发条件：', ...triggerLines.map(line => '- ' + line), '')
-    profile.push('侧重点：', '', nested)
+    const profile = ['### ' + label]
+    if (description !== '') profile.push('> ' + description)
+    if (nested !== '') profile.push('', nested)
     return profile.join('\n')
   }
 

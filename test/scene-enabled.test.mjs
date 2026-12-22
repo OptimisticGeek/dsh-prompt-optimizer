@@ -17,7 +17,7 @@ import {
 
 function scene(id, label, enabled = true) {
   return {
-    id, label, description: `${label}简介`, triggers: [`${label}触发`], prompt: `## ${label}\n${label}规则。`, enabled,
+    id, label, description: `${label}简介`, prompt: `${label}规则。`, enabled,
   }
 }
 
@@ -79,7 +79,7 @@ test('smart selection and prompt assembly stay empty-safe when every scene is di
   for (const label of ['开发规则', '测试规则', '运维规则']) assert.equal(allDisabled.includes(label), false)
   assert.equal(resolveGroupSelection(groups, 'ops'), SMART_GROUP_ID)
   assert.equal(resolveGroupSelection(groups, 'missing'), SMART_GROUP_ID)
-  assert.deepEqual(resolveSelectedGroup(groups, 'ops'), { id: SMART_GROUP_ID, label: '智能场景' })
+  assert.deepEqual(resolveSelectedGroup(groups, 'ops'), { id: SMART_GROUP_ID, label: '智能匹配' })
   const concrete = buildOptimizationSystemPrompt({ smartPrompt: DEFAULT_SMART_PROMPT, groups: parsePromptGroups(raw), groupId: 'ops' })
   assert.equal(concrete, allDisabled)
 })
@@ -99,7 +99,7 @@ test('Host optimization profile excludes disabled scenes for smart and falls bac
   const raw = groupsJsonOf(threeScenes())
   const smart = currentOptimizationProfile(configWith('smart', raw), undefined)
   assert.equal(smart.smart, true)
-  assert.deepEqual(smart.group, { id: 'smart', label: '智能场景' })
+  assert.deepEqual(smart.group, { id: 'smart', label: '智能匹配' })
   assert.deepEqual(smart.enabledGroups.map(group => group.id), ['dev', 'ops'])
   assert.ok(smart.systemPrompt.includes('### 开发'))
   assert.ok(smart.systemPrompt.includes('### 运维'))
@@ -108,7 +108,7 @@ test('Host optimization profile excludes disabled scenes for smart and falls bac
 
   const savedDisabled = currentOptimizationProfile(configWith('qa', raw), undefined)
   assert.equal(savedDisabled.smart, true)
-  assert.deepEqual(savedDisabled.group, { id: 'smart', label: '智能场景' })
+  assert.deepEqual(savedDisabled.group, { id: 'smart', label: '智能匹配' })
   assert.equal(savedDisabled.systemPrompt, smart.systemPrompt)
   assert.equal(savedDisabled.systemPrompt.includes('测试规则'), false)
 
@@ -196,7 +196,7 @@ test('controller never optimizes with a disabled scene and refuses to select one
     form,
     api: async (request) => {
       calls.push(request)
-      return { optimizedText: '优化后的文本', group: { id: request.groupId, label: request.groupId === 'smart' ? '智能场景' : '运维' } }
+      return { optimizedText: '优化后的文本', group: { id: request.groupId, label: request.groupId === 'smart' ? '智能匹配' : '运维' } }
     },
   })
   t.after(() => { controller.dispose() })
@@ -244,7 +244,7 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   assert.equal(toggle.props.disabled, false)
   assert.ok(toggle.props['aria-label'].includes(getBuiltinPromptGroups()[0].label))
   assert.ok(textOf(sceneEntry(next, 'dev')).includes('已启用'))
-  assert.ok(textOf(next).includes('停用后不会注入「智能场景」'))
+  assert.ok(textOf(next).includes('停用后不会注入「智能匹配」'))
   assert.equal(saveButton(next).props.disabled, true)
 
   toggle.props.onClick()
@@ -256,7 +256,7 @@ test('each scene exposes a visible, labelled enable switch whose changes stay st
   assert.equal(saveButton(next).props.disabled, false, 'a staged disable enables the single Save')
   assert.equal(ui.mutateCalls.length, 0, 'clicking a scene switch does not write immediately')
   assert.equal(ui.snapshot.value.groupsJson, '')
-  assert.ok(textOf(oneByAction(next, 'toggle-scenes')).includes('0 个已启用 / 1 个场景'))
+  assert.ok(textOf(oneByAction(next, 'toggle-scenes')).includes(`${getBuiltinPromptGroups().length - 1} 个已启用 / ${getBuiltinPromptGroups().length} 个职业`))
 
   saveButton(next).props.onClick()
   await flush()

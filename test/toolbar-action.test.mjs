@@ -7,7 +7,7 @@ test('an undoable optimized draft shows the undo icon even though optimizing is 
     loading: false,
     canUndo: true,
     canOptimize: false,
-    reason: '已按当前场景优化，修改内容或切换场景后可再次优化',
+    reason: '已按当前职业优化，修改内容或切换职业后可再次优化',
   })
   assert.deepEqual(action, {
     kind: 'undo',

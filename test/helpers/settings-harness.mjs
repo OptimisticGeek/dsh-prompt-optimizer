@@ -101,6 +101,14 @@ export function mountSettings(definition, initialSnapshot, options = {}) {
     },
     subscribe: () => () => {},
     getSessionState: () => options.sessionState ?? { status: 'idle' },
+    async loadReasoningEfforts() {
+      if (typeof options.loadReasoningEfforts === 'function') return await options.loadReasoningEfforts()
+      return options.reasoningEfforts ?? {
+        model: { provider: 'test-provider', id: 'test-model', name: 'Test Model' },
+        efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort: 'high',
+      }
+    },
     ...(options.controller ?? {}),
   }
 

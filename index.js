@@ -875,7 +875,7 @@ import { fileURLToPath } from "node:url";
 var PLUGIN_ID = "dsh-prompt-optimizer";
 var API_PREFIX = "/api/dsh-prompt-optimizer";
 var SMART_GROUP_ID = "smart";
-var SMART_GROUP_LABEL = "智能场景";
+var SMART_GROUP_LABEL = "智能匹配";
 var DEFAULT_SELECTED_GROUP_ID = SMART_GROUP_ID;
 var MAX_INPUT_CHARS = 2e4;
 var MAX_SYSTEM_PROMPT_CHARS = 2e4;
@@ -884,7 +884,6 @@ var OPTIMIZER_TIMEOUT_MS = 6e4;
 var MAX_PROMPT_GROUPS = 30;
 var MAX_GROUP_LABEL_CHARS = 24;
 var MAX_GROUP_DESCRIPTION_CHARS = 120;
-var MAX_GROUP_TRIGGERS_CHARS = 360;
 var MAX_GROUP_PROMPT_CHARS = 8e3;
 var SMART_PROMPT_FILENAME = "smart_default.md";
 var INPUT_SECTION_HEADING = "## 待优化原文";
@@ -894,7 +893,7 @@ var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n" + INPUT_VARIABLE;
 var CONVERSATION_CONTEXT_HEADING = "## 最近会话";
 var HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + "\n\n" + HISTORY_VARIABLE;
 var USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + "\n\n" + INPUT_SECTION_TEMPLATE;
-var BUILTIN_SCENE_IDS = Object.freeze(["dev"]);
+var BUILTIN_SCENE_IDS = Object.freeze(["dev", "expression", "report", "product", "ui", "bug-fix"]);
 function isGroupEnabled(group) {
   return group?.enabled !== false;
 }
@@ -953,92 +952,55 @@ function extractSceneBlock(systemTemplate) {
   }
   return lines.slice(sceneHeading, blockEnd).join("\n").trim();
 }
-function parseFrontMatterScalar(raw) {
-  const value = String(raw ?? "").trim();
-  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-    const parsed = JSON.parse(value);
-    if (typeof parsed === "string") return parsed;
-  }
-  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) return value.slice(1, -1).replace(/''/gu, "'");
-  return value;
-}
-var SCENE_FRONT_MATTER_KEYS = Object.freeze(["id", "label", "description"]);
 function parseScenePromptFile(id, raw) {
   const filename = id + "_default.md";
   const normalized = normalizePromptAsset(raw);
-  if (normalized === "") throw new Error(filename + ": scene file is empty or missing");
+  if (normalized === "") throw new Error(filename + ": role file is empty or missing");
   const lines = normalized.split("\n");
-  if (lines[0] !== "---") throw new Error(filename + ": expected YAML front matter starting with --- on line 1");
-  let closing = -1;
-  for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index] === "---") {
-      closing = index;
-      break;
-    }
+  const heading = lines[0]?.match(/^##[ \t]+(.+?)[ \t]*$/u);
+  if (heading === null || heading === void 0) throw new Error(filename + ': expected a "## 职业名" heading on line 1');
+  const label = heading[1].trim();
+  if (label === "") throw new Error(filename + ": role heading must not be empty");
+  let index = 1;
+  if (!/^>/u.test(lines[index] ?? "")) throw new Error(filename + ': expected a "> 功能说明" blockquote directly below "## ' + label + '"');
+  const quote = [];
+  while (index < lines.length && /^>/u.test(lines[index])) {
+    quote.push(lines[index].replace(/^>[ \t]?/u, "").trim());
+    index += 1;
   }
-  if (closing < 0) throw new Error(filename + ": front matter is missing its closing --- line");
-  const prompt = lines.slice(closing + 1).join("\n").trim();
-  if (prompt === "") throw new Error(filename + ": scene prompt body after front matter is empty");
-  const meta = {};
-  let listKey = null;
-  for (let index = 1; index < closing; index += 1) {
-    const line = lines[index];
-    if (line.trim() === "") continue;
-    const item = line.match(/^[ \t]+-[ \t]+(.*)$/u);
-    if (item) {
-      if (listKey !== "triggers") throw new Error(filename + ": list item on line " + (index + 1) + " is only allowed under triggers");
-      const value2 = parseFrontMatterScalar(item[1]);
-      if (value2 === "") throw new Error(filename + ": trigger on line " + (index + 1) + " is empty");
-      meta.triggers.push(value2);
-      continue;
-    }
-    if (/^[ \t]/u.test(line)) throw new Error(filename + ": unexpected indentation on line " + (index + 1));
-    listKey = null;
-    const field = line.match(/^([a-z][a-z0-9]*):(?:[ \t]+(.*))?$/u);
-    if (!field) throw new Error(filename + ": expected a key: value entry on line " + (index + 1));
-    const key = field[1];
-    const value = (field[2] ?? "").trim();
-    if (Object.hasOwn(meta, key)) throw new Error(filename + ": duplicate field " + key);
-    if (key === "triggers") {
-      if (value !== "") throw new Error(filename + ": triggers must be a YAML block list (put each - item on its own indented line)");
-      meta.triggers = [];
-      listKey = "triggers";
-      continue;
-    }
-    if (!SCENE_FRONT_MATTER_KEYS.includes(key)) throw new Error(filename + ": unknown front matter field " + key);
-    meta[key] = parseFrontMatterScalar(value);
+  const description = quote.join(" ").replace(/\s+/gu, " ").trim();
+  if (description === "") throw new Error(filename + ": blockquote description must not be empty");
+  if (index < lines.length && lines[index].trim() !== "") throw new Error(filename + ": leave one blank line after the blockquote description");
+  while (index < lines.length && lines[index].trim() === "") index += 1;
+  const prompt = lines.slice(index).join("\n").trim();
+  if (prompt === "") throw new Error(filename + ": role guidance after the blockquote description is empty");
+  return { id, label, description, prompt };
+}
+function normalizeStoredPrompt(raw, label, legacy = false) {
+  const normalized = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
+  const lines = normalized.split("\n");
+  const heading = lines[0]?.match(/^#{1,2}[ \t]+(.+?)[ \t]*$/u);
+  if (heading !== null && heading !== void 0 && (legacy || heading[1].trim() === label)) {
+    return lines.slice(1).join("\n").trim();
   }
-  if (!Object.hasOwn(meta, "id") || meta.id === "") throw new Error(filename + ": front matter field id is required");
-  if (meta.id !== id) throw new Error(filename + ': front matter id "' + meta.id + '" must match filename code "' + id + '"');
-  if (!Object.hasOwn(meta, "label") || meta.label.trim() === "") throw new Error(filename + ": front matter field label is required");
-  if (!Object.hasOwn(meta, "description")) throw new Error(filename + ": front matter field description is required (use an empty value if optional)");
-  if (!Array.isArray(meta.triggers)) throw new Error(filename + ": front matter field triggers is required");
-  const label = meta.label.trim();
-  const description = meta.description.trim();
-  if (lines[closing + 1] !== void 0 && lines[closing + 1].trim() !== "") throw new Error(filename + ": leave one blank line between front matter and the scene heading");
-  if (prompt.split("\n")[0] !== "## " + label) throw new Error(filename + ': scene prompt must start with its heading "## ' + label + '" matching label');
-  return { id, label, description, triggers: meta.triggers, prompt };
+  return normalized;
 }
 function createPromptKit({ smartDefault, sceneFiles } = {}) {
   const smartRules = compileSmartRules(SMART_PROMPT_FILENAME, smartDefault);
   const scenes = [];
   for (const id of BUILTIN_SCENE_IDS) {
     const filename = id + "_default.md";
-    let scene;
+    let role2;
     try {
-      scene = parseScenePromptFile(id, sceneFiles?.[id]);
+      role2 = parseScenePromptFile(id, sceneFiles?.[id]);
     } catch (error) {
       if (error instanceof Error && error.message.startsWith(filename + ":")) throw error;
-      throw new Error(filename + ": " + (error?.message || "invalid scene file"));
+      throw new Error(filename + ": " + (error?.message || "invalid role file"));
     }
-    if (scene.label.length > MAX_GROUP_LABEL_CHARS) throw new Error(filename + ": label exceeds " + MAX_GROUP_LABEL_CHARS + " characters");
-    if (scene.description.length > MAX_GROUP_DESCRIPTION_CHARS) throw new Error(filename + ": description exceeds " + MAX_GROUP_DESCRIPTION_CHARS + " characters");
-    if (scene.prompt.length > MAX_GROUP_PROMPT_CHARS) throw new Error(filename + ": prompt exceeds " + MAX_GROUP_PROMPT_CHARS + " characters");
-    const triggers = normalizeConditionList(scene.triggers, Number.MAX_SAFE_INTEGER);
-    if (triggers.length === 0) throw new Error(filename + ": triggers must contain at least one list item");
-    if (triggers.join("\n").length > MAX_GROUP_TRIGGERS_CHARS) throw new Error(filename + ": triggers exceed " + MAX_GROUP_TRIGGERS_CHARS + " characters in total");
-    if (triggers.length !== scene.triggers.length) throw new Error(filename + ": triggers must not be empty");
-    scenes.push(Object.freeze({ id, label: scene.label, description: scene.description, triggers: Object.freeze(triggers), prompt: scene.prompt, enabled: true }));
+    if (role2.label.length > MAX_GROUP_LABEL_CHARS) throw new Error(filename + ": label exceeds " + MAX_GROUP_LABEL_CHARS + " characters");
+    if (role2.description.length > MAX_GROUP_DESCRIPTION_CHARS) throw new Error(filename + ": description exceeds " + MAX_GROUP_DESCRIPTION_CHARS + " characters");
+    if (role2.prompt.length > MAX_GROUP_PROMPT_CHARS) throw new Error(filename + ": prompt exceeds " + MAX_GROUP_PROMPT_CHARS + " characters");
+    scenes.push(Object.freeze({ id, label: role2.label, description: role2.description, prompt: role2.prompt, enabled: true }));
   }
   const templates2 = Object.freeze({
     system: smartRules,
@@ -1058,7 +1020,7 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return json2 === DEFAULT_PROMPT_GROUPS_JSON2 ? "" : json2;
   }
   function copyGroup(group) {
-    return { ...group, ...Array.isArray(group.triggers) ? { triggers: [...group.triggers] } : {} };
+    return { ...group };
   }
   function getBuiltinPromptGroups2() {
     return DEFAULT_PROMPT_GROUPS2.map(copyGroup);
@@ -1071,23 +1033,6 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (normalized === "") return DEFAULT_SMART_PROMPT2;
     const rules = stripLegacyInputSection(normalized);
     return rules === "" ? DEFAULT_SMART_PROMPT2 : rules;
-  }
-  function normalizeConditionList(value, maxChars) {
-    const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(/\r?\n/u) : [];
-    const result = [];
-    let used = 0;
-    for (const item of items) {
-      if (typeof item !== "string") continue;
-      const line = item.replace(/\s+/gu, " ").trim();
-      if (line === "") continue;
-      const separator = result.length === 0 ? 0 : 1;
-      const remaining = maxChars - used - separator;
-      if (remaining <= 0) break;
-      const bounded = line.slice(0, remaining);
-      result.push(bounded);
-      used += separator + bounded.length;
-    }
-    return result;
   }
   function parsePromptGroups2(raw) {
     let value = raw;
@@ -1105,14 +1050,14 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
       if (item === null || typeof item !== "object") continue;
       const id = typeof item.id === "string" ? item.id.trim() : "";
       const label = typeof item.label === "string" ? item.label.trim() : "";
-      const prompt = typeof item.prompt === "string" ? item.prompt.trim() : "";
-      const description = typeof item.description === "string" ? item.description.trim().slice(0, MAX_GROUP_DESCRIPTION_CHARS) : "";
-      if (id === "" || label === "" || prompt === "" || seen.has(id) || isSmartGroupId2(id)) continue;
-      if (id.length > 80 || label.length > MAX_GROUP_LABEL_CHARS || prompt.length > MAX_GROUP_PROMPT_CHARS) continue;
-      let triggers = normalizeConditionList(item.triggers, MAX_GROUP_TRIGGERS_CHARS);
-      if (triggers.length === 0 && description !== "") triggers = [description];
+      const rawPrompt = typeof item.prompt === "string" ? item.prompt.trim() : "";
+      const description = typeof item.description === "string" ? item.description.replace(/\s+/gu, " ").trim().slice(0, MAX_GROUP_DESCRIPTION_CHARS) : "";
+      if (id === "" || label === "" || rawPrompt === "" || seen.has(id) || isSmartGroupId2(id)) continue;
+      if (id.length > 80 || label.length > MAX_GROUP_LABEL_CHARS) continue;
+      const prompt = normalizeStoredPrompt(rawPrompt, label, Object.hasOwn(item, "triggers"));
+      if (prompt === "" || prompt.length > MAX_GROUP_PROMPT_CHARS) continue;
       seen.add(id);
-      parsed.push({ id, label, description, triggers, prompt, enabled: item.enabled !== false });
+      parsed.push({ id, label, description, prompt, enabled: item.enabled !== false });
       if (parsed.length >= MAX_PROMPT_GROUPS) break;
     }
     return parsed.length === 0 ? getBuiltinPromptGroups2() : parsed;
@@ -1137,31 +1082,21 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (isSmartGroupId2(id)) return { id: SMART_GROUP_ID, label: SMART_GROUP_LABEL };
     return findPromptGroup2(groups, id);
   }
-  function sceneParts(group) {
-    const normalized = String(group.prompt ?? "").replace(/\r\n?/g, "\n").trim();
-    const lines = normalized.split("\n");
-    const heading = lines[0]?.match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u);
-    if (heading !== null && heading !== void 0) {
-      return { heading: lines[0].trimEnd(), body: lines.slice(1).join("\n").trim() };
-    }
-    return { heading: "## " + String(group.label ?? "").trim(), body: normalized };
-  }
   function demoteHeading(line, level) {
     const match = String(line ?? "").match(/^#{1,6}[ \t]+(.+?)[ \t]*$/u);
     return match === null ? String(line ?? "") : "#".repeat(level) + " " + match[1];
   }
   function smartSceneProfile(group) {
-    const { heading, body } = sceneParts(group);
-    const triggers = normalizeConditionList(group.triggers, MAX_GROUP_TRIGGERS_CHARS);
-    const legacy = triggers.length === 0 ? String(group.description ?? "").trim() : "";
-    const triggerLines = triggers.length > 0 ? triggers : legacy === "" ? [] : [legacy];
+    const label = String(group?.label ?? "").trim();
+    const description = String(group?.description ?? "").replace(/\s+/gu, " ").trim();
+    const body = normalizeStoredPrompt(group?.prompt, label);
     const nested = body.split("\n").map((line) => {
       const match = line.match(/^(#{1,6})[ \t]+/u);
       return match !== null && match[1].length <= 3 ? demoteHeading(line, 4) : line;
     }).join("\n");
-    const profile = [demoteHeading(heading, 3), ""];
-    if (triggerLines.length > 0) profile.push("触发条件：", ...triggerLines.map((line) => "- " + line), "");
-    profile.push("侧重点：", "", nested);
+    const profile = ["### " + label];
+    if (description !== "") profile.push("> " + description);
+    if (nested !== "") profile.push("", nested);
     return profile.join("\n");
   }
   function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
@@ -1276,6 +1211,13 @@ var {
   templates
 } = promptKit;
 
+// src/shared/reasoning-config.js
+var DEFAULT_REASONING_EFFORT = "low";
+function normalizeReasoningEffort(value, fallback = "") {
+  const effort = typeof value === "string" ? value.trim() : "";
+  return effort === "" ? fallback : effort;
+}
+
 // src/host/optimizer.js
 var OptimizerError = class extends Error {
   constructor(code, message, status = 502, cause) {
@@ -1388,6 +1330,12 @@ function pickReasoningEffort(info) {
   const nonOff = efforts.filter((effort) => effort !== "off");
   return nonOff.length > 0 ? nonOff[nonOff.length - 1] : efforts[efforts.length - 1];
 }
+function pickOptimizationReasoningEffort(info, preferredEffort) {
+  const efforts = Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts.map((effort) => effort?.id).filter((id) => typeof id === "string" && id !== "") : [];
+  const wanted = normalizeReasoningEffort(preferredEffort);
+  if (wanted !== "" && efforts.includes(wanted)) return wanted;
+  return pickReasoningEffort(info);
+}
 async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort }) {
   if (!llm || typeof llm.stream !== "function") throw publicError("LLM_UNAVAILABLE");
   if (!route || typeof route.provider !== "string" || typeof route.model !== "string") throw publicError("NO_MODEL");
@@ -1451,9 +1399,9 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
 function compressBlankLines(value) {
   return String(value ?? "").replace(/\r\n?/g, "\n").split("\n").filter((line) => line.trim() !== "").join("\n");
 }
-async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort }) {
+async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversationContext, text, signal, maxTokens, reasoningEffort, reasoningPreference }) {
   const info = reasoningEffort === void 0 || maxTokens === void 0 ? await resolveOptimizationModelInfo({ llm, route, signal }) : void 0;
-  const effort = reasoningEffort === void 0 ? pickReasoningEffort(info) : reasoningEffort;
+  const effort = reasoningEffort === void 0 ? pickOptimizationReasoningEffort(info, reasoningPreference ?? OPTIMIZATION_REASONING_EFFORT) : reasoningEffort;
   const tokenBudget = maxTokens === void 0 ? outputTokenBudgetFor(text, info?.defaultMaxTokens) : maxTokens;
   const raw = await streamModelText({
     llm,
@@ -1769,6 +1717,8 @@ var Config = Schema.object({
   expertPrompt: Schema.string().default("").volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: Schema.boolean().default(false).volatile(),
+  /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
+  reasoningEffort: Schema.string().default(DEFAULT_REASONING_EFFORT).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: Schema.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
@@ -1795,6 +1745,54 @@ function writeOptimizationLog(ctx, record) {
   } catch (error) {
     ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to write optimization log`);
   }
+}
+function currentReasoningEffort(config) {
+  return normalizeReasoningEffort(readConfigValue(config?.reasoningEffort, DEFAULT_REASONING_EFFORT), DEFAULT_REASONING_EFFORT);
+}
+async function handleReasoningEffortsRequest(ctx, request) {
+  let sessionId;
+  try {
+    sessionId = new URL(request.url).searchParams.get("sessionId")?.trim() || void 0;
+  } catch {
+  }
+  const route = resolveModelRoute(ctx, sessionId);
+  if (route === void 0) {
+    return json({ ok: false, error: { code: "NO_MODEL", message: "未找到当前会话或默认模型，无法读取思考档位。" } }, 503);
+  }
+  const llm = ctx?.llm ?? ctx?.get?.("llm");
+  if (!llm || typeof llm.resolveModelInfo !== "function") {
+    return json({ ok: false, error: { code: "MODEL_EFFORTS_UNAVAILABLE", message: "无法读取当前模型的思考档位，优化将沿用默认策略。" } }, 502);
+  }
+  let info;
+  try {
+    info = await llm.resolveModelInfo(route.provider, route.model);
+  } catch {
+    ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to read model reasoning efforts`);
+    return json({ ok: false, error: { code: "MODEL_EFFORTS_UNAVAILABLE", message: "无法读取当前模型的思考档位，优化将沿用默认策略。" } }, 502);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const efforts = [];
+  for (const effort of Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []) {
+    if (effort === null || typeof effort !== "object" || typeof effort.id !== "string" || effort.id.trim() === "" || seen.has(effort.id)) continue;
+    seen.add(effort.id);
+    const name2 = typeof effort.name === "string" && effort.name.trim() !== "" ? effort.name : effort.id;
+    efforts.push({
+      id: effort.id,
+      name: name2,
+      ...typeof effort.description === "string" && effort.description !== "" ? { description: effort.description } : {}
+    });
+  }
+  const defaultEffort = typeof info?.reasoning?.defaultEffort === "string" && seen.has(info.reasoning.defaultEffort) ? info.reasoning.defaultEffort : void 0;
+  return json({
+    ok: true,
+    model: {
+      provider: route.provider,
+      id: route.model,
+      name: typeof info?.name === "string" && info.name.trim() !== "" ? info.name : route.model
+    },
+    efforts,
+    ...defaultEffort === void 0 ? {} : { defaultEffort }
+  });
 }
 function currentSystemPrompt(config) {
   const prompt = resolveSmartPrompt(migrateLegacySystemPrompt(readConfigValue(config?.systemPrompt, "")));
@@ -1865,7 +1863,8 @@ async function handleOptimizeRequest(ctx, config, request) {
       signal: controller.signal,
       smartPrompt,
       systemPrompt,
-      conversationContext
+      conversationContext,
+      reasoningPreference: currentReasoningEffort(config)
     });
     writeOptimizationLog(ctx, {
       timestamp: new Date(startedAt).toISOString(),
@@ -1928,6 +1927,12 @@ function apply(ctx, config) {
       requestBody: "buffered",
       fetch: (request) => handleOptimizeRequest(ctx, config, request)
     }));
+    scoped.effect(() => scoped.connection.fetch.register({
+      path: `${API_PREFIX}/reasoning-efforts`,
+      methods: ["GET"],
+      requestBody: "buffered",
+      fetch: (request) => handleReasoningEffortsRequest(ctx, request)
+    }));
   });
 }
 export {
@@ -1935,8 +1940,10 @@ export {
   apply,
   currentExpertPrompt,
   currentOptimizationProfile,
+  currentReasoningEffort,
   currentSystemPrompt,
   handleOptimizeRequest,
+  handleReasoningEffortsRequest,
   inject,
   name
 };

@@ -6,13 +6,25 @@ import { createPromptKit } from '../shared/prompt.js'
 import { normalizeExpertPrompt } from '../shared/expert-prompt.js'
 import smartDefault from '../../prompt/smart_default.md'
 import devDefault from '../../prompt/dev_default.md'
+import expressionDefault from '../../prompt/expression_default.md'
+import reportDefault from '../../prompt/report_default.md'
+import productDefault from '../../prompt/product_default.md'
+import uiDefault from '../../prompt/ui_default.md'
+import bugFixDefault from '../../prompt/bug-fix_default.md'
 import expertDefault from '../../prompt/expert_default.md'
 
 export * from '../shared/prompt.js'
 
 export const promptKit = createPromptKit({
   smartDefault,
-  sceneFiles: { dev: devDefault },
+  sceneFiles: {
+    dev: devDefault,
+    expression: expressionDefault,
+    report: reportDefault,
+    product: productDefault,
+    ui: uiDefault,
+    'bug-fix': bugFixDefault,
+  },
 })
 export const DEFAULT_EXPERT_PROMPT = normalizeExpertPrompt(expertDefault)
 export * from '../shared/expert-prompt.js'

@@ -16,7 +16,9 @@ test('rules-only smart prompt plus the code-forced original suffix sends a non-e
   assert.equal(user.includes('{{input}}'), false)
   assert.equal(system.includes('## 待优化'), false, 'the input section belongs only to the user message')
   assert.equal(DEFAULT_SMART_PROMPT.includes('## 待优化') || DEFAULT_SMART_PROMPT.includes('{{input}}'), false, 'editable rules no longer carry the injection template')
-  assert.equal(system.includes('## 场景'), true)
+  assert.equal(system.includes('## 职业'), true)
+  assert.equal(system.includes('触发条件：'), false, 'role routing cues are no longer sent as a trigger list')
+  assert.equal(system.includes('> ' + groups[0].description), true, 'role descriptions are sent as blockquotes below the role title')
   let captured
   const llm = { stream(options) { captured = options; return (async function* () { yield { type: 'text-delta', index: 0, text: '请排查这个接口的报错并给出原因与修复建议。' }; yield { type: 'finish', reason: { kind: 'stop' } } })() } }
   const result = await runOptimization({ llm, route: { provider: 'test', model: 'test' }, systemPrompt: system, smartPrompt: DEFAULT_SMART_PROMPT, text: draft, reasoningEffort: 'off' })
@@ -54,7 +56,7 @@ test('legacy custom prompts cannot override or duplicate the code-owned suffix; 
     '自定义规则 {{scenes}}\n\n## 待优化原文\n\n旧包装二：{{input}}',
   ]) {
     const system = buildOptimizationSystemPrompt({ smartPrompt: legacy, groups })
-    assert.ok(system.startsWith(`自定义规则 ### ${groups[0].label}`), 'custom rules and the current scene stay intact')
+    assert.ok(system.startsWith(`自定义规则 ### ${groups[0].label}`), 'custom rules and the current role stay intact')
     assert.equal(system.includes('## 待优化') || system.includes('{{input}}') || system.includes('旧包装'), false)
     assert.equal(buildOptimizationUserPrompt(draft, { smartPrompt: legacy }), '## 待优化原文\n\n' + draft)
   }

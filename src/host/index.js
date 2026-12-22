@@ -13,6 +13,7 @@ import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 import { appendOptimizationLog } from './optimization-log.js'
 import { readConversationContext } from './conversation-context.js'
 import { parseHistoryConfig } from '../shared/history-config.js'
+import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
 
 export const name = PLUGIN_ID
 export const inject = ['llm']
@@ -29,6 +30,8 @@ export const Config = z.object({
   expertPrompt: z.string().default('').volatile(),
   /** Composer 自动优化 switch: off sends the raw draft, on optimizes before sending. */
   optimizeBeforeSend: z.boolean().default(false).volatile(),
+  /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
+  reasoningEffort: z.string().default(DEFAULT_REASONING_EFFORT).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
@@ -58,6 +61,59 @@ function writeOptimizationLog(ctx, record) {
   } catch (error) {
     ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to write optimization log`)
   }
+}
+
+/** Read the saved reasoning effort live; an empty/malformed stored value falls back to low. */
+export function currentReasoningEffort(config) {
+  return normalizeReasoningEffort(readConfigValue(config?.reasoningEffort, DEFAULT_REASONING_EFFORT), DEFAULT_REASONING_EFFORT)
+}
+
+/**
+ * Report the selectable reasoning efforts of the model the optimizer would use
+ * for this session (or the deployment default when there is no session/model).
+ * DSH's exact-model metadata is the authority for both native and third-party
+ * adapters; configured pi-ai reasoningEfforts are already reflected there.
+ * Adapter errors stay private: the browser receives only a stable safe error.
+ */
+export async function handleReasoningEffortsRequest(ctx, request) {
+  let sessionId
+  try { sessionId = new URL(request.url).searchParams.get('sessionId')?.trim() || undefined } catch { /* treat as no session */ }
+  const route = resolveModelRoute(ctx, sessionId)
+  if (route === undefined) {
+    return json({ ok: false, error: { code: 'NO_MODEL', message: '未找到当前会话或默认模型，无法读取思考档位。' } }, 503)
+  }
+  const llm = ctx?.llm ?? ctx?.get?.('llm')
+  if (!llm || typeof llm.resolveModelInfo !== 'function') {
+    return json({ ok: false, error: { code: 'MODEL_EFFORTS_UNAVAILABLE', message: '无法读取当前模型的思考档位，优化将沿用默认策略。' } }, 502)
+  }
+  let info
+  try { info = await llm.resolveModelInfo(route.provider, route.model) } catch {
+    ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to read model reasoning efforts`)
+    return json({ ok: false, error: { code: 'MODEL_EFFORTS_UNAVAILABLE', message: '无法读取当前模型的思考档位，优化将沿用默认策略。' } }, 502)
+  }
+  const seen = new Set()
+  const efforts = []
+  for (const effort of Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []) {
+    if (effort === null || typeof effort !== 'object' || typeof effort.id !== 'string' || effort.id.trim() === '' || seen.has(effort.id)) continue
+    seen.add(effort.id)
+    const name = typeof effort.name === 'string' && effort.name.trim() !== '' ? effort.name : effort.id
+    efforts.push({
+      id: effort.id,
+      name,
+      ...(typeof effort.description === 'string' && effort.description !== '' ? { description: effort.description } : {}),
+    })
+  }
+  const defaultEffort = typeof info?.reasoning?.defaultEffort === 'string' && seen.has(info.reasoning.defaultEffort) ? info.reasoning.defaultEffort : undefined
+  return json({
+    ok: true,
+    model: {
+      provider: route.provider,
+      id: route.model,
+      name: typeof info?.name === 'string' && info.name.trim() !== '' ? info.name : route.model,
+    },
+    efforts,
+    ...(defaultEffort === undefined ? {} : { defaultEffort }),
+  })
 }
 
 /** Read the accepted smart prompt at request time so unsaved drafts never leak into calls. */
@@ -135,6 +191,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
     const conversationContext = readConversationContext(ctx, sessionId, historyConfig)
     const { optimizedText } = await runOptimization({
       llm, route, text, signal: controller.signal, smartPrompt, systemPrompt, conversationContext,
+      reasoningPreference: currentReasoningEffort(config),
     })
     writeOptimizationLog(ctx, {
       timestamp: new Date(startedAt).toISOString(),
@@ -202,6 +259,12 @@ export function apply(ctx, config) {
       methods: ['POST'],
       requestBody: 'buffered',
       fetch: (request) => handleOptimizeRequest(ctx, config, request),
+    }))
+    scoped.effect(() => scoped.connection.fetch.register({
+      path: `${API_PREFIX}/reasoning-efforts`,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: (request) => handleReasoningEffortsRequest(ctx, request),
     }))
   })
 }
