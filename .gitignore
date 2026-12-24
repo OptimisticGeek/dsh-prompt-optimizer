@@ -3,3 +3,9 @@
 /.verify-home/
 /_*.png
 /logs/
+# Local artifacts and unrelated content that must never enter the plugin repo.
+/.workbuddy/
+/prompt-runs/
+/AI年度趋势情报简报/
+/pelican.svg
+/acceptance-report.SKILL.optimized.md

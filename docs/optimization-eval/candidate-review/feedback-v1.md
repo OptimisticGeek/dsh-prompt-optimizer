@@ -2,7 +2,7 @@
 
 日期：2026-12-21  
 被测稿：用户提供的 `## R 角色 / ## I 指令 / ## S 步骤 / ## E 目标 / ## N 限制 / ## 场景选择与融合` 版本  
-原始记录：[raw-results.json](raw-results.json)
+原始记录：[raw-results-v1.json](raw-results-v1.json)
 
 ## 1. 结论
 

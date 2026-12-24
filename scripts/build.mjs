@@ -5,13 +5,14 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const workspace = path.dirname(root)
+// DSH_BUILD_OUTDIR lets scripts/check-build-sync.mjs build into a scratch
+// directory and compare the result with the committed bundles byte for byte.
+const outDir = process.env.DSH_BUILD_OUTDIR ?? root
 
 async function loadEsbuild() {
-  const candidates = [
-    process.env.DSH_ESBUILD_PATH,
-    path.join(workspace, 'web', 'node_modules', '.pnpm', 'esbuild@0.21.5', 'node_modules', 'esbuild', 'lib', 'main.js'),
-  ].filter(Boolean)
+  // The devDependency (esbuild ^0.21.5) is the normal source. The former hardcoded
+  // workspace/web candidate never matched this layout and only masked version drift.
+  const candidates = [process.env.DSH_ESBUILD_PATH].filter(Boolean)
   for (const candidate of candidates) {
     try { return await import(pathToFileURL(candidate).href) } catch { /* try the next candidate */ }
   }
@@ -38,7 +39,7 @@ await esbuild.build({
   format: 'esm',
   charset: 'utf8',
   target: 'node20',
-  outfile: path.join(root, 'index.js'),
+  outfile: path.join(outDir, 'index.js'),
   nodePaths: [vendoredNodeModules],
   legalComments: 'none',
   banner: { js: '/* Generated from src/host/index.js by scripts/build.mjs. */' },
@@ -77,6 +78,6 @@ const wrapped = [
   '});',
   '',
 ].join('\n')
-await writeFile(path.join(root, 'client.js'), wrapped, 'utf8')
-const hostSize = (await readFile(path.join(root, 'index.js'))).length
+await writeFile(path.join(outDir, 'client.js'), wrapped, 'utf8')
+const hostSize = (await readFile(path.join(outDir, 'index.js'))).length
 console.log(`built index.js (${hostSize} bytes) and client.js (${wrapped.length} bytes)`)

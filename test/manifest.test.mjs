@@ -39,3 +39,19 @@ test('developer guide is not a root README, so the host does not render long mai
   assert.ok(guide.includes('## 可调整的设置') && guide.includes('**提示词预览**'))
   assert.ok(guide.includes('(../prompt/README.md)') && guide.includes('(../presets/prompt-expert/README.md)'), 'moved guide links stay valid from docs/')
 })
+
+test('every relative markdown link in the shipped docs resolves to a file in the repository', async () => {
+  for (const doc of ['docs/GUIDE.md', 'prompt/README.md', 'presets/prompt-expert/README.md']) {
+    const source = await readFile(new URL(doc, root), 'utf8')
+    const targets = [...source.matchAll(/\]\(([^)\s#][^)\s]*)\)/g)]
+      .map(match => match[1])
+      .filter(target => !/^[a-z][a-z0-9+.-]*:/i.test(target))
+    for (const target of targets) {
+      try {
+        await access(new URL(target, new URL(doc, root)))
+      } catch {
+        assert.fail(`broken link in ${doc}: ${target}`)
+      }
+    }
+  }
+})
