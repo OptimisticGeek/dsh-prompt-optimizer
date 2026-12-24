@@ -183,6 +183,30 @@ test('a failed optimization surfaces its message beside the optimize button and 
   idle.ui.dispose()
 })
 
+test('with both mouse actions off, an undoable result still keeps the recall control available', async () => {
+  const definition = await loadClientDefinition()
+  const offConfig = { optimizeMouseLeftAction: 'off', optimizeMouseRightAction: 'off' }
+  const off = makeUi(definition, '优化稿', offConfig, { state: { status: 'success', mode: 'manual', original: '原文', optimized: '优化稿', changed: true, groupId: 'smart' } })
+  const tree = off.ui.render()
+  // The pre-send switch stays available (independent setting); the optimize
+  // control itself becomes the undo recall while both actions are off.
+  assert.equal(findAll(tree, node => node.type === 'button').length, 2, 'pre-send switch plus the undo recall remain with both actions off')
+  const button = oneByAction(tree, 'optimize-gesture')
+  assert.equal(button.props['data-dsh-po-mode'], 'undo')
+  assert.equal(button.props.disabled, false)
+  button.props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.equal(off.calls.undo.length, 1)
+  off.ui.dispose()
+
+  // Idle with both actions off keeps the pre-existing contract: the toolbar
+  // renders nothing at all (the switch lives inside the toolbar).
+  const idleOff = makeUi(definition, '原文', offConfig)
+  const idleTree = idleOff.ui.render()
+  const idleButtons = idleTree === null || idleTree === undefined ? [] : findAll(idleTree, node => node.type === 'button')
+  assert.equal(idleButtons.length, 0, 'idle with both actions off still renders nothing')
+  idleOff.ui.dispose()
+})
+
 test('the composer pre-send switch mirrors the accepted config and writes through the controller', async () => {
   const definition = await loadClientDefinition()
   const on = makeUi(definition, '原文', { preSendOptimize: true })

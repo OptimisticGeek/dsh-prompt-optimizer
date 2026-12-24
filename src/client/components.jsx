@@ -89,7 +89,9 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   const isCommand = draft.trimStart().startsWith('/')
   const empty = draft.trim() === ''
   // Only a completed, unchanged, unsent optimization can be recalled. Sent messages are never undoable here.
-  const canUndo = ready && mouseStrategyEnabled && state.status === 'success' && state.changed === true
+  // Undo recall is a safety net, not a mouse action: it stays available even
+  // when both configured actions are off (product decision, review item C-7).
+  const canUndo = ready && state.status === 'success' && state.changed === true
     && phase === 'plain' && typeof state.optimized === 'string' && draft === state.optimized
   canUndoRef.current = canUndo
   // A finished smart-mode optimization stays locked only while its result and draft are unchanged.
@@ -411,7 +413,7 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [canUndo, controller, readActions, sessionId])
 
-  if (!mouseStrategyEnabled) return null
+  if (!mouseStrategyEnabled && !canUndo) return null
   const buttonHint = describeOptimizeButton(mouseActions, sendDelayMs)
   const gestureAction = gestureView.button === 0 || gestureView.button === 2 ? mouseButtonAction(mouseActions, gestureView.button) : null
   const actionOutcome = gestureAction === 'send'
