@@ -1618,7 +1618,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   const hasReferences = (input?.occurrences?.length ?? 0) > 0;
   const isCommand = draft.trimStart().startsWith("/");
   const empty = draft.trim() === "";
-  const canUndo = ready && mouseStrategyEnabled && state.status === "success" && state.changed === true && phase === "plain" && typeof state.optimized === "string" && draft === state.optimized;
+  const canUndo = ready && state.status === "success" && state.changed === true && phase === "plain" && typeof state.optimized === "string" && draft === state.optimized;
   canUndoRef.current = canUndo;
   const optimizedUnchanged = (state.status === "success" || state.status === "sent") && typeof state.optimized === "string" && draft === state.optimized && state.groupId === SMART_GROUP_ID;
   const canOptimize = ready && mouseStrategyEnabled && !loading && !canUndo && !optimizedUnchanged && !empty && phase === "plain" && !hasReferences && !isCommand;
@@ -1917,7 +1917,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [canUndo, controller, readActions, sessionId]);
-  if (!mouseStrategyEnabled) return null;
+  if (!mouseStrategyEnabled && !canUndo) return null;
   const buttonHint = describeOptimizeButton(mouseActions, sendDelayMs);
   const gestureAction = gestureView.button === 0 || gestureView.button === 2 ? mouseButtonAction(mouseActions, gestureView.button) : null;
   const actionOutcome = gestureAction === "send" ? `优化并发送，发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒` : "仅优化";

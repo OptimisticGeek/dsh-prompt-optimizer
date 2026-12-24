@@ -1767,7 +1767,8 @@ function optionalService(ctx, name2) {
     return void 0;
   }
 }
-function readSessionEvents(ctx, sessionId) {
+var HISTORY_EVENT_TAIL_WINDOW = 2e3;
+async function readSessionEvents(ctx, sessionId) {
   if (typeof sessionId !== "string" || sessionId === "") return [];
   let session;
   try {
@@ -1782,14 +1783,19 @@ function readSessionEvents(ctx, sessionId) {
     }
   }
   try {
+    if (typeof session?.readEvents === "function") {
+      const total = typeof session.seq === "number" ? session.seq : void 0;
+      const fromSeq = total !== void 0 && total > HISTORY_EVENT_TAIL_WINDOW ? Math.max(0, total - HISTORY_EVENT_TAIL_WINDOW) : void 0;
+      return await session.readEvents(fromSeq);
+    }
     return typeof session?.snapshotEvents === "function" ? session.snapshotEvents() : [];
   } catch {
     return [];
   }
 }
-function readConversationContext(ctx, sessionId, options) {
+async function readConversationContext(ctx, sessionId, options) {
   try {
-    return buildConversationContext(extractConversationRounds(readSessionEvents(ctx, sessionId)), options);
+    return buildConversationContext(extractConversationRounds(await readSessionEvents(ctx, sessionId)), options);
   } catch {
     return "";
   }
@@ -1977,8 +1983,7 @@ async function handleOptimizeRequest(ctx, config, request) {
   if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text));
-  timeout.unref?.();
+  let timeout;
   const clientSignal = request.signal;
   const abortOnClientCancel = () => {
     controller.abort();
@@ -1993,7 +1998,9 @@ async function handleOptimizeRequest(ctx, config, request) {
     const llm = ctx?.llm ?? ctx?.get?.("llm");
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
     const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ""));
-    const conversationContext = readConversationContext(ctx, sessionId, historyConfig);
+    const conversationContext = await readConversationContext(ctx, sessionId, historyConfig);
+    timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text));
+    timeout.unref?.();
     const { optimizedText } = await runOptimization({
       llm,
       route,
@@ -2059,6 +2066,7 @@ data: ${JSON.stringify(payload)}
 
 `;
 }
+var DELTA_PREVIEW_THROTTLE_MS = 60;
 async function handleOptimizeStreamRequest(ctx, config, request) {
   const startedAt = Date.now();
   let body;
@@ -2073,8 +2081,8 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
   if (typeof text !== "string" || text.trim() === "") return errorResponse(publicError("EMPTY_INPUT"));
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError("INPUT_TOO_LONG"));
   const runtime = new AbortController();
-  const timeout = setTimeout(() => runtime.abort(), optimizationTimeoutMsFor(text));
-  timeout.unref?.();
+  let timeout;
+  let lastDeltaSentAt = 0;
   const clientSignal = request.signal;
   const encoder = new TextEncoder();
   let closed = false;
@@ -2119,7 +2127,9 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
           const llm = ctx?.llm ?? ctx?.get?.("llm");
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
           const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ""));
-          const conversationContext = readConversationContext(ctx, sessionId, historyConfig);
+          const conversationContext = await readConversationContext(ctx, sessionId, historyConfig);
+          timeout = setTimeout(() => runtime.abort(), optimizationTimeoutMsFor(text));
+          timeout.unref?.();
           const { optimizedText } = await runOptimization({
             llm,
             route,
@@ -2132,7 +2142,11 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
             onDelta(raw) {
               if (closed || runtime.signal.aborted) return;
               const preview = compressBlankLines(String(raw ?? "").trim());
-              if (preview !== "") send("delta", { text: preview });
+              if (preview === "") return;
+              const now = Date.now();
+              if (lastDeltaSentAt !== 0 && now - lastDeltaSentAt < DELTA_PREVIEW_THROTTLE_MS) return;
+              lastDeltaSentAt = now;
+              send("delta", { text: preview });
             }
           });
           if (closed || runtime.signal.aborted) return;
