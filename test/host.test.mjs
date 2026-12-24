@@ -340,11 +340,19 @@ function parseSSE(text) {
 }
 
 test('SSE optimize route emits progressive cleaned preview deltas and a final done with resolved group in one model call', async () => {
-  const chunks = [
-    { type: 'text-delta', index: 0, text: '请先复现' }, { type: 'text-delta', index: 0, text: '问题\n\n再' }, { type: 'text-delta', index: 0, text: '修复' },
-    { type: 'finish', reason: { kind: 'stop' } },
-  ]
-  const { ctx, seen } = harness(chunks)
+  const { ctx, seen } = harness([])
+  // Paced past the preview send gate so each accumulated frame is observable.
+  ctx.llm.stream = (options) => {
+    seen.push(options)
+    return { async *[Symbol.asyncIterator]() {
+      yield { type: 'text-delta', index: 0, text: '请先复现' }
+      await new Promise(resolve => setTimeout(resolve, 70))
+      yield { type: 'text-delta', index: 0, text: '问题\n\n再' }
+      await new Promise(resolve => setTimeout(resolve, 70))
+      yield { type: 'text-delta', index: 0, text: '修复' }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    } }
+  }
   const response = await handleOptimizeStreamRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: '报错了', groupId: 'dev', mode: 'send' }))
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type'), /^text\/event-stream/)
@@ -354,6 +362,19 @@ test('SSE optimize route emits progressive cleaned preview deltas and a final do
   assert.deepEqual(events.slice(0, 3).map(entry => entry.data.text), ['请先复现', '请先复现问题\n再', '请先复现问题\n再修复'])
   assert.deepEqual(events[3].data, { ok: true, optimizedText: '请先复现问题\n再修复', group: { id: 'dev', label: '代码匠人' } })
   assert.equal(seen.length, 1, 'all preview deltas and final come from the same single model call')
+})
+
+test('bursty SSE preview deltas collapse to the first frame while done still carries the full text', async () => {
+  const chunks = [
+    { type: 'text-delta', index: 0, text: '一' }, { type: 'text-delta', index: 0, text: '二' }, { type: 'text-delta', index: 0, text: '三' },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+  const { ctx } = harness(chunks)
+  const response = await handleOptimizeStreamRequest(ctx, plainConfig({ selectedGroupId: SMART_GROUP_ID }), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'smart' }))
+  const events = parseSSE(await response.text())
+  assert.deepEqual(events.map(entry => entry.event), ['delta', 'done'], 'a synchronous burst collapses to the first preview frame')
+  assert.equal(events[0].data.text, '一')
+  assert.equal(events[1].data.optimizedText, '一二三')
 })
 
 test('SSE route sends an error event after partial preview and never a done event when the model fails or returns truncation', async () => {

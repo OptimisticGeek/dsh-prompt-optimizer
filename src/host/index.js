@@ -205,8 +205,10 @@ export async function handleOptimizeRequest(ctx, config, request) {
   if (typeof text !== 'string' || text.trim() === '') return errorResponse(publicError('EMPTY_INPUT'))
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError('INPUT_TOO_LONG'))
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text))
-  timeout.unref?.()
+  // The generation budget starts only after provider-independent preparation
+  // (route resolution, profile parsing, session reads), so slow catalog probes
+  // are not charged to the rewrite window. Client cancellation stays wired first.
+  let timeout
   const clientSignal = request.signal
   const abortOnClientCancel = () => { controller.abort() }
   if (clientSignal !== undefined) {
@@ -219,7 +221,9 @@ export async function handleOptimizeRequest(ctx, config, request) {
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
     const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ''))
-    const conversationContext = readConversationContext(ctx, sessionId, historyConfig)
+    const conversationContext = await readConversationContext(ctx, sessionId, historyConfig)
+    timeout = setTimeout(() => controller.abort(), optimizationTimeoutMsFor(text))
+    timeout.unref?.()
     const { optimizedText } = await runOptimization({
       llm, route, text, signal: controller.signal, smartPrompt, systemPrompt, conversationContext,
       reasoningPreference: currentReasoningEffort(config),
@@ -281,6 +285,13 @@ function serverSentEvent(event, payload) {
 }
 
 /**
+ * Preview deltas carry the whole accumulated text, so emitting every chunk is
+ * quadratic in output length. A short send gate collapses bursty frames; the
+ * `done` event remains the commit point with the final text either way.
+ */
+const DELTA_PREVIEW_THROTTLE_MS = 60
+
+/**
  * Same single-call optimizer, delivered as Server-Sent Events. `delta` carries
  * the cleaned accumulated visible text for live composer preview; `done` is the
  * commit point with the final text and resolved career; failures use `error`.
@@ -302,8 +313,10 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
   if (text.length > MAX_INPUT_CHARS) return errorResponse(publicError('INPUT_TOO_LONG'))
 
   const runtime = new AbortController()
-  const timeout = setTimeout(() => runtime.abort(), optimizationTimeoutMsFor(text))
-  timeout.unref?.()
+  // Same budget placement as the buffered route: start it once preparation is
+  // done, so catalog probes never consume the rewrite window.
+  let timeout
+  let lastDeltaSentAt = 0
   const clientSignal = request.signal
   const encoder = new TextEncoder()
   let closed = false
@@ -346,14 +359,20 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
           const llm = ctx?.llm ?? ctx?.get?.('llm')
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
           const historyConfig = parseHistoryConfig(readConfigValue(config?.historyConfigJson, ''))
-          const conversationContext = readConversationContext(ctx, sessionId, historyConfig)
+          const conversationContext = await readConversationContext(ctx, sessionId, historyConfig)
+          timeout = setTimeout(() => runtime.abort(), optimizationTimeoutMsFor(text))
+          timeout.unref?.()
           const { optimizedText } = await runOptimization({
             llm, route, text, signal: runtime.signal, smartPrompt, systemPrompt, conversationContext,
             reasoningPreference: currentReasoningEffort(config),
             onDelta(raw) {
               if (closed || runtime.signal.aborted) return
               const preview = compressBlankLines(String(raw ?? '').trim())
-              if (preview !== '') send('delta', { text: preview })
+              if (preview === '') return
+              const now = Date.now()
+              if (lastDeltaSentAt !== 0 && now - lastDeltaSentAt < DELTA_PREVIEW_THROTTLE_MS) return
+              lastDeltaSentAt = now
+              send('delta', { text: preview })
             },
           })
           if (closed || runtime.signal.aborted) return

@@ -137,8 +137,16 @@ function optionalService(ctx, name) {
   try { return ctx?.get?.(name) ?? ctx?.[name] } catch { return undefined }
 }
 
-/** Read the live Session behind the chat composer, or an empty list when unavailable. */
-export function readSessionEvents(ctx, sessionId) {
+/**
+ * Upper bound on trailing events read for history extraction. Completed rounds
+ * are atomic and few (maxRounds), so a generous fixed tail keeps memory bounded
+ * even on very long sessions; a tail that cuts the oldest round in the window
+ * simply omits that round rather than corrupting the transcript.
+ */
+export const HISTORY_EVENT_TAIL_WINDOW = 2000
+
+/** Read the live Session behind the chat composer with a bounded read, or an empty list when unavailable. */
+export async function readSessionEvents(ctx, sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') return []
   let session
   try {
@@ -149,6 +157,16 @@ export function readSessionEvents(ctx, sessionId) {
     try { session = optionalService(ctx, 'sessions')?.get?.(sessionId) } catch { /* no readable session */ }
   }
   try {
+    if (typeof session?.readEvents === 'function') {
+      // Preferred API: half-open range snapshots. Long logs read only the tail window.
+      const total = typeof session.seq === 'number' ? session.seq : undefined
+      const fromSeq = total !== undefined && total > HISTORY_EVENT_TAIL_WINDOW
+        ? Math.max(0, total - HISTORY_EVENT_TAIL_WINDOW)
+        : undefined
+      return await session.readEvents(fromSeq)
+    }
+    // Legacy synchronous surface (deprecated upstream for new calls): kept only
+    // for hosts that do not expose readEvents.
     return typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
   } catch {
     return []
@@ -156,9 +174,9 @@ export function readSessionEvents(ctx, sessionId) {
 }
 
 /** Build the injected transcript for one optimization request. History failures never block optimization. */
-export function readConversationContext(ctx, sessionId, options) {
+export async function readConversationContext(ctx, sessionId, options) {
   try {
-    return buildConversationContext(extractConversationRounds(readSessionEvents(ctx, sessionId)), options)
+    return buildConversationContext(extractConversationRounds(await readSessionEvents(ctx, sessionId)), options)
   } catch {
     return ''
   }

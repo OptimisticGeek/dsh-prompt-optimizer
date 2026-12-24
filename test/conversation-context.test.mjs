@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   CONTEXT_AGENT_LABEL, CONTEXT_TRUNCATION_MARK, CONTEXT_USER_LABEL,
   MAX_AGENT_MESSAGE_CHARS, MAX_CONTEXT_CHARS, MAX_CONTEXT_ROUNDS, MAX_RELAXED_AGENT_MESSAGE_CHARS, RELAXED_AGENT_THRESHOLD_CHARS,
-  buildConversationContext, extractConversationRounds, readConversationContext,
+  HISTORY_EVENT_TAIL_WINDOW, buildConversationContext, extractConversationRounds, readConversationContext, readSessionEvents,
   truncateAgentMessage, visibleMessageText,
 } from '../src/host/conversation-context.js'
 import { CONVERSATION_CONTEXT_HEADING, INPUT_SECTION_HEADING, buildOptimizationUserPrompt, templates as TEMPLATES } from '../src/host/prompt-files.js'
@@ -166,7 +166,7 @@ test('1500-character total is counted on rendered history including labels, newl
     'an unsplittable newest user message is not silently truncated and the total limit still holds')
 })
 
-test('readConversationContext reads the live agent session without invoking a model and degrades safely when unavailable', () => {
+test('readConversationContext reads the live agent session without invoking a model and degrades safely when unavailable', async () => {
   const events = [start(1), user('历史问题'), assistant(1, [text('历史最终回复')]), end(1)]
   const reads = []
   const ctx = {
@@ -178,13 +178,33 @@ test('readConversationContext reads the live agent session without invoking a mo
   const historyOnly = `${CONTEXT_USER_LABEL}历史问题\n${CONTEXT_AGENT_LABEL}历史最终回复`
   assert.equal(CONTEXT_USER_LABEL, '老板(用户)：')
   assert.equal(CONTEXT_AGENT_LABEL, '员工(Agent)：')
-  assert.equal(readConversationContext(ctx, 's1'), historyOnly)
+  assert.equal(await readConversationContext(ctx, 's1'), historyOnly)
   assert.deepEqual(reads, ['s1'])
-  assert.equal(readConversationContext(ctx, 'other'), '')
-  assert.equal(readConversationContext({
+  assert.equal(await readConversationContext(ctx, 'other'), '')
+  assert.equal(await readConversationContext({
     get(name) { return name === 'agents' ? { get() { throw new Error('gone') } } : undefined },
   }, 's1'), '')
-  assert.equal(readConversationContext({ get(name) { return name === 'sessions' ? { get: () => ({ snapshotEvents: () => events }) } : undefined } }, 's1'), historyOnly)
+  assert.equal(await readConversationContext({ get(name) { return name === 'sessions' ? { get: () => ({ snapshotEvents: () => events }) } : undefined } }, 's1'), historyOnly)
+})
+
+test('readSessionEvents prefers the async readEvents API and bounds long logs to the trailing window', async () => {
+  const total = HISTORY_EVENT_TAIL_WINDOW + 50
+  const events = Array.from({ length: total }, (_, index) => ({ seq: index }))
+  const ranges = []
+  const longSession = { seq: total, readEvents: async (fromSeq) => { ranges.push(fromSeq); return events.slice(fromSeq ?? 0) } }
+  const ctxFor = session => ({ get(name) { return name === 'agents' ? { get: () => ({ session }) } : undefined } })
+  const bounded = await readSessionEvents(ctxFor(longSession), 's1')
+  assert.deepEqual(ranges, [total - HISTORY_EVENT_TAIL_WINDOW])
+  assert.equal(bounded.length, HISTORY_EVENT_TAIL_WINDOW)
+
+  const shortRanges = []
+  const shortSession = { seq: 4, readEvents: async (fromSeq) => { shortRanges.push(fromSeq); return events.slice(0, 4) } }
+  assert.equal((await readSessionEvents(ctxFor(shortSession), 's1')).length, 4)
+  assert.deepEqual(shortRanges, [undefined], 'short logs read the full range')
+
+  const legacy = { snapshotEvents: () => events.slice(0, 2) }
+  assert.equal((await readSessionEvents(ctxFor(legacy), 's1')).length, 2, 'hosts without readEvents keep the legacy synchronous surface')
+  assert.deepEqual(await readSessionEvents({ get() { throw new Error('nope') } }, 's1'), [])
 })
 
 test('{{history}} carries only prior rounds and {{input}} is injected separately under 待优化原文, never inside history', () => {
