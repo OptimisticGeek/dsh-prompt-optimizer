@@ -337,7 +337,7 @@ test('read-only settings keep scene switches visible but non-toggleable', async 
   ui.dispose()
 })
 
-test('composer renders only the optimize button: the old role dropdown and recovery sparkle icon are removed regardless of saved fixed scene', async () => {
+test('composer renders the optimize button and the pre-send switch: the old role dropdown and recovery sparkle icon are removed regardless of saved fixed scene', async () => {
   const definition = await loadClientDefinition()
   const raw = groupsJsonOf(threeScenes())
   const ui = mountToolbar(definition, {
@@ -348,8 +348,12 @@ test('composer renders only the optimize button: the old role dropdown and recov
   assert.equal(findAll(tree, node => node.type === 'select').length, 0, 'no role/scene dropdown in the composer')
   assert.equal(findAll(tree, node => node.props?.['data-dsh-po-action'] === 'group').length, 0)
   const buttons = findAll(tree, node => node.type === 'button')
-  assert.equal(buttons.length, 1, 'only the unified optimize button remains')
-  assert.equal(buttons[0].props['data-dsh-po-action'], 'optimize-gesture')
+  // Product decision 2026-12-24: the pre-send switch joins the unified button,
+  // placed to its left (same-day follow-up).
+  assert.equal(buttons.length, 2, 'the pre-send switch plus the unified optimize button remain')
+  assert.equal(buttons[0].props['data-dsh-po-action'], 'pre-send-optimize')
+  assert.equal(buttons[0].props.role, 'switch')
+  assert.equal(buttons[1].props['data-dsh-po-action'], 'optimize-gesture')
   assert.equal(findAll(tree, node => ['manual', 'retry', 'undo', 'cancel'].includes(node.props?.['data-dsh-po-action'])).length, 0, 'old sparkle/recovery icon actions are not rendered')
   assert.ok(textOf(buttons[0]).includes('优化'))
   ui.dispose()

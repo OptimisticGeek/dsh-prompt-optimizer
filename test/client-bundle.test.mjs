@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { DEFAULT_PROMPT_GROUPS } from '../src/host/prompt-files.js'
 
 async function loadUiSource() {
-  const names = ['api.js', 'components.jsx', 'composer-busy.js', 'controller.js', 'index.jsx', 'prompt-assets.browser.js', 'prompt-assets.js', 'settings-draft.js', 'settings-styles.js', 'settings.jsx', 'smart-prompt-preview.js', 'styles.js', 'toolbar-action.js', 'undo-shortcut.js']
+  const names = ['api.js', 'components.jsx', 'composer-busy.js', 'controller.js', 'index.jsx', 'prompt-assets.browser.js', 'prompt-assets.js', 'settings-draft.js', 'settings-styles.js', 'settings.jsx', 'smart-prompt-preview.js', 'styles.js', 'undo-shortcut.js']
   return (await Promise.all(names.map(name => readFile(new URL(`../src/client/${name}`, import.meta.url), 'utf8')))).join('\n')
 }
 
@@ -80,7 +80,9 @@ test('apply registers toolbar, in-composer busy overlay and Plugins-page setting
     assert.ok(toolbarDump.includes(hook), `toolbar exposes unified optimize control with hold-slide wiring: ${hook}`)
   }
   assert.equal(toolbarDump.includes('"type":"select"'), false, 'composer role dropdown is removed')
-  assert.equal((toolbarDump.match(/"type":"button"/g) ?? []).length, 2, 'one optimize button element contributes its element type and type="button" prop; no second icon button')
+  // Product decision 2026-12-24: optimize button plus the pre-send switch each
+  // contribute their element type and type="button" prop; nothing else icons in.
+  assert.equal((toolbarDump.match(/"type":"button"/g) ?? []).length, 4, 'optimize button and pre-send switch only; no further icon buttons')
   assert.equal(toolbarDump.includes('"data-dsh-po-action":"auto"'), false, 'automatic optimization switch is removed from composer toolbar')
   const busyTree = registrations[1].component({ sessionId: 's1' })
   assert.equal(busyTree.type.name, 'PromptOptimizeBusyOverlay')
@@ -105,7 +107,7 @@ test('apply registers toolbar, in-composer busy overlay and Plugins-page setting
   // After a successful stream, send mode waits in a visible review countdown before native submit.
   busyTree.props.controller.setState('s1', { status: 'waiting-send', mode: 'send', original: '原文', optimized: '优化稿', changed: true, groupId: 'smart', delayMs: 3000, sendAt: Date.now() + 3000 })
   const waitingDump = JSON.stringify(busyTree.type({ ...busyTree.props, sessionId: 's1' }))
-  for (const text of ['dsh-po-preview-bar is-waiting', 'data-dsh-po-busy":"waiting-send"', '秒后自动发送', '请确认优化稿', '取消后保留优化稿', '取消发送']) {
+  for (const text of ['dsh-po-preview-bar is-waiting', 'data-dsh-po-busy":"waiting-send"', '秒后自动发送', '请确认优化稿', '取消后保留优化稿', '取消发送', 'dsh-po-wait-track', 'dsh-po-wait-fill']) {
     assert.ok(waitingDump.includes(text), `missing review countdown content: ${text}`)
   }
   busyTree.props.controller.setState('s1', { status: 'loading', mode: 'send', streaming: true, preview: '正在生成的优化稿', original: '原文' })

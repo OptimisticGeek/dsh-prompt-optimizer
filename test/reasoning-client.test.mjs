@@ -175,6 +175,24 @@ test('controller retry wait is cancellable and never retries an abort', async ()
   } finally { direct.dispose() }
 })
 
+test('cancellation during a bounded retry backoff rejects immediately instead of waiting out the interval', async () => {
+  const controller = new PromptOptimizerController({
+    ctx: {},
+    effortsApi: async () => { throw Object.assign(new Error('down'), { code: 'NETWORK' }) },
+    effortsRetryDelaysMs: [30000],
+  })
+  const abort = new AbortController()
+  const started = Date.now()
+  const timer = setTimeout(() => abort.abort(), 20)
+  try {
+    await assert.rejects(() => controller.loadReasoningEfforts({ signal: abort.signal }), error => error.name === 'AbortError')
+    assert.ok(Date.now() - started < 5000, 'cancellation rejects as soon as the signal aborts instead of waiting 30s')
+  } finally {
+    clearTimeout(timer)
+    controller.dispose()
+  }
+})
+
 const freshValue = () => ({ optimizeBeforeSend: false })
 
 test('settings draft defaults to enabled low thinking and canonicalizes missing or empty stored values to low', () => {

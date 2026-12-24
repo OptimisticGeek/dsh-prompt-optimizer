@@ -75,6 +75,9 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
   mouseActionsRef.current = mouseActions
   const mouseStrategyEnabled = mouseActionsEnabled(mouseActions)
   const sendDelayMs = config.status === 'ready' ? normalizeSendDelayMs(config.value?.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS
+  // The composer switch mirrors the accepted config; writes go back through the
+  // controller so the settings form and the submit gate observe one value.
+  const preSendEnabled = config.status === 'ready' && config.value?.preSendOptimize === true
   const groupsJson = config.status === 'ready' ? config.value?.groupsJson : undefined
   const groups = useMemo(() => parsePromptGroups(groupsJson), [groupsJson])
   const enabledGroups = useMemo(() => groups.filter(isGroupEnabled), [groups])
@@ -418,7 +421,23 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
     <div className="dsh-po-toolbar" data-dsh-prompt-optimizer="toolbar">
       <button
         type="button"
-        className={`dsh-po-action dsh-po-optimize${gestureView.overTrigger || gestureView.selectedIndex !== null ? ' is-arming' : ''}`}
+        className={`dsh-po-action dsh-po-presend${preSendEnabled ? ' is-on' : ''}`}
+        role="switch"
+        aria-checked={preSendEnabled ? 'true' : 'false'}
+        disabled={!ready}
+        title={preSendEnabled
+          ? '发送前优化：开启。未优化的草稿在发送前先优化一次，已优化的草稿原样发送。点击关闭。'
+          : '发送前优化：关闭。原生发送原样直发。点击开启。'}
+        aria-label="发送前优化"
+        data-dsh-po-action="pre-send-optimize"
+        onClick={() => { void controller.setPreSendOptimize(sessionId, !preSendEnabled) }}
+      >
+        <span className="dsh-po-presend-track" aria-hidden="true"><span className="dsh-po-presend-thumb" /></span>
+        <span className="dsh-po-presend-label">发送前优化</span>
+      </button>
+      <button
+        type="button"
+        className={`dsh-po-action dsh-po-optimize${gestureView.overTrigger || gestureView.selectedIndex !== null ? ' is-arming' : ''}${state.status === 'loading' ? ' is-loading' : ''}`}
         onClick={handleOptimizeClick}
         onPointerDown={handleOptimizePointerDown}
         onPointerMove={handleOptimizePointerMove}
@@ -439,6 +458,9 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
       >
         {canUndo ? <UndoIcon /> : <SparklesIcon />}<span className="dsh-po-optimize-label">{canUndo ? '撤回' : '优化'}</span>
       </button>
+      {state?.status === 'error' && typeof state.message === 'string' && state.message !== '' ? (
+        <span className="dsh-po-error-note" role="status" data-dsh-po-error-note>{state.message}</span>
+      ) : null}
       <span id={`dsh-po-optimize-gesture-hint-${sessionId}`} className="dsh-po-visually-hidden">{canUndo ? '撤回本次优化，恢复原文。' : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`}</span>
       {gestureView.phase === 'revealed' && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? (
         <div
@@ -494,6 +516,10 @@ export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   const occupying = shouldOccupyComposer(state)
   const rootRef = useRef(null)
   const [elapsed, setElapsed] = useState(0)
+  // The review countdown re-renders through its own tick; it must never depend
+  // on the streaming elapsed timer that happens to re-render this component.
+  const [, setCountdownTick] = useState(0)
+  const waitingSend = state?.status === 'waiting-send'
 
   useEffect(() => {
     if (!occupying || typeof window === 'undefined' || typeof document === 'undefined') return undefined
@@ -521,6 +547,12 @@ export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
     return () => { window.clearInterval(timer) }
   }, [occupying, sessionId])
 
+  useEffect(() => {
+    if (!waitingSend || typeof window === 'undefined') return undefined
+    const timer = window.setInterval(() => { setCountdownTick(value => value + 1) }, 250)
+    return () => { window.clearInterval(timer) }
+  }, [waitingSend])
+
   if (!occupying) return null
   const previewing = state?.streaming === true
   const autoSend = state?.mode === 'send'
@@ -536,6 +568,11 @@ export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   }
   if (state?.status === 'waiting-send') {
     const remainingSeconds = Math.max(0, Math.ceil(((state.sendAt ?? Date.now()) - Date.now()) / 1000))
+    // Thin remaining-time track: the review countdown stays readable as both a
+    // number and a shrinking bar; the 250ms tick above re-renders it smoothly.
+    const waitTotalMs = typeof state.delayMs === 'number' && state.delayMs > 0 ? state.delayMs : 0
+    const waitRemainingMs = Math.max(0, (state.sendAt ?? Date.now()) - Date.now())
+    const waitProgressPercent = waitTotalMs > 0 ? Math.round(Math.max(0, Math.min(1, waitRemainingMs / waitTotalMs)) * 100) : 0
     return (
       <div
         ref={rootRef}
@@ -555,6 +592,9 @@ export function PromptOptimizeBusyOverlay({ controller, sessionId }) {
         <div className="dsh-po-busy-copy" aria-hidden="true">
           <span className="dsh-po-busy-title">{remainingSeconds} 秒后自动发送</span>
           <span className="dsh-po-busy-meta">请确认优化稿<span className="dsh-po-busy-dot">·</span>取消后保留优化稿</span>
+        </div>
+        <div className="dsh-po-wait-track" aria-hidden="true">
+          <div className="dsh-po-wait-fill" style={{ width: `${waitProgressPercent}%` }} />
         </div>
         <button
           type="button"

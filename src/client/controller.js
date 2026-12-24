@@ -14,6 +14,12 @@ function asMessage(error) {
   return message === '' ? '优化失败，原文未改动。' : message
 }
 
+function abortError() {
+  const error = new Error('aborted')
+  error.name = 'AbortError'
+  return error
+}
+
 /**
  * Owns everything that must stay consistent across the toolbar and submit
  * wrapper: per-session states, cancellation, refill and undo, scene selection
@@ -85,6 +91,11 @@ export class PromptOptimizerController {
     this.preSendOptimize = value.preSendOptimize === true
   }
 
+  /**
+   * Programmatic settings writer shared by controller-level flows. The shipped
+   * UI edits settings through the settings-page draft instead; this method stays
+   * covered by tests for controller-level callers.
+   */
   async writeSetting(field, value, rejectionMessage, failureMessage) {
     const snapshot = this.form?.getSnapshot?.()
     if (snapshot?.status !== 'ready' || snapshot?.writable !== true) {
@@ -98,7 +109,33 @@ export class PromptOptimizerController {
     return true
   }
 
-  /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
+  /**
+   * Toggle the pre-send optimization switch from the composer. The write goes
+   * through the same accepted-config path as the settings page, so the submit
+   * gate, the toolbar and the settings form observe one value in both
+   * directions; a rejected write surfaces as the session error note instead of
+   * silently flipping the switch back.
+   */
+  async setPreSendOptimize(sessionId, enabled) {
+    const next = enabled === true
+    if (this.disposed || this.preSendOptimize === next) return true
+    try {
+      await this.writeSetting('preSendOptimize', next, '发送前优化开关保存被拒绝，请检查插件配置权限后重试。', '发送前优化开关保存失败，请检查与 DSH Host 的连接后重试。')
+      return true
+    } catch (error) {
+      const current = this.getSessionState(sessionId)
+      if (current.status === 'idle' || current.status === 'error') {
+        this.setState(sessionId, { status: 'error', mode: 'manual', original: this.readDraft(sessionId) ?? '', message: asMessage(error) })
+      }
+      return false
+    }
+  }
+
+  /**
+   * Persist the composer selection: 'smart' for all scenes or a real group id for
+   * one fixed scene. Reserved for programmatic callers; the shipped toolbar picks
+   * roles through the hold-slide gesture, which performs no settings write.
+   */
   async setGroup(groupId) {
     const id = typeof groupId === 'string' ? groupId.trim() : ''
     if (id === '') throw new Error('请选择有效的改写角色。')
@@ -141,13 +178,31 @@ export class PromptOptimizerController {
         const delay = this.effortsRetryDelaysMs[attempt]
         if (delay === undefined) throw error
         attempt += 1
-        await this.sleep(delay)
-        if (signal?.aborted === true) {
-          const aborted = new Error('aborted')
-          aborted.name = 'AbortError'
-          throw aborted
-        }
+        await this.sleepWithAbort(delay, signal)
+        if (signal?.aborted === true) throw abortError()
       }
+    }
+  }
+
+  /**
+   * Wait one bounded-retry interval, but reject with an AbortError the moment
+   * the signal aborts, so cancellation never waits out a full retry interval.
+   */
+  async sleepWithAbort(delay, signal) {
+    if (signal?.aborted === true) throw abortError()
+    if (signal === undefined) {
+      await this.sleep(delay)
+      return
+    }
+    let onAbort
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(abortError())
+      signal.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      await Promise.race([this.sleep(delay), aborted])
+    } finally {
+      signal.removeEventListener('abort', onAbort)
     }
   }
 
@@ -300,6 +355,8 @@ export class PromptOptimizerController {
         }
         return
       }
+      // Send-mode resumes are intentionally kept here (bounded, per session):
+      // the next explicit send preserves the intent; dispose() clears them.
       this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
       return
     }
@@ -402,6 +459,8 @@ export class PromptOptimizerController {
         this.setState(sessionId, IDLE_STATE)
         return
       }
+      // Send-mode resumes are intentionally kept here (bounded, per session):
+      // the next explicit send preserves the intent; dispose() clears them.
       this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
       return
     }
@@ -434,21 +493,28 @@ export class PromptOptimizerController {
         return
       }
     }
-    this.ops.delete(sessionId)
     const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId }
     // Only an explicit optimize-and-send gesture owns a native submit callback.
     if (mode === 'send' && typeof op.resume === 'function') {
-      try {
-        op.resume()
-        this.pendingResumes.delete(sessionId)
-        this.setState(sessionId, { ...baseState, status: 'sent' })
-        return
-      } catch {
-        this.pendingResumes.delete(sessionId)
-        this.setState(sessionId, { ...baseState, status: 'success' })
+      // The buffered transport honors the same cancellable review window as the
+      // streamed path: no submit until the configured wait elapses or is cancelled.
+      const delayMs = normalizeSendDelayMs(this.optimizeSendDelayMs)
+      op.expectedDraft = optimized
+      op.previewActive = true
+      op.sendBaseState = baseState
+      op.waitingSend = true
+      if (delayMs <= 0) {
+        this.completePendingSend(sessionId, op)
         return
       }
+      const sendAt = Date.now() + delayMs
+      op.sendAt = sendAt
+      op.timer = setTimeout(() => { this.completePendingSend(sessionId, op) }, delayMs)
+      // Keep the operation owned during the review window; native submit is not called yet.
+      this.setState(sessionId, { ...baseState, status: 'waiting-send', delayMs, sendAt })
+      return
     }
+    this.ops.delete(sessionId)
     this.pendingResumes.delete(sessionId)
     this.setState(sessionId, { ...baseState, status: 'success' })
   }
@@ -479,7 +545,11 @@ export class PromptOptimizerController {
     return true
   }
 
-  /** Retry the failed optimization for the current draft, preserving an explicit send intent. */
+  /**
+   * Retry the failed optimization for the current draft, preserving an explicit
+   * send intent. Reserved for programmatic/test callers: the shipped toolbar no
+   * longer surfaces a retry control (see the client-bundle guards).
+   */
   async retry(sessionId, actions) {
     const state = this.states.get(sessionId)
     if (this.disposed || state?.status !== 'error' || this.ops.has(sessionId)) return

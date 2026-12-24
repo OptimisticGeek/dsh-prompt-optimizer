@@ -19,12 +19,13 @@ const center = index => ({ x: (fan.rects[index].left + fan.rects[index].right) /
 const START = { clientX: 1394, clientY: 914 }
 
 function makeUi(definition, draft = '帮我写周报', config = {}, runtime = {}) {
-  const calls = { optimize: [], send: [], undo: [], setDraft: [], setAuto: [] }
+  const calls = { optimize: [], send: [], undo: [], setDraft: [], setAuto: [], setPreSend: [] }
   const controller = {
     optimize(sessionId, options) { calls.optimize.push({ sessionId, ...options }); return Promise.resolve() },
     optimizeAndSend(sessionId, options) { calls.send.push({ sessionId, ...options }); return Promise.resolve() },
     undo(sessionId, actions) { calls.undo.push({ sessionId, actions }); return runtime.undoResult ?? true },
     setAuto(value) { calls.setAuto.push(value) },
+    setPreSendOptimize(sessionId, value) { calls.setPreSend.push({ sessionId, value }); return Promise.resolve(true) },
   }
   const ui = mountToolbar(definition, {
     status: 'ready', writable: true, revision: 1,
@@ -74,13 +75,17 @@ const gesture = ui => byAction(ui.render(), 'optimize-gesture')[0].props['data-d
 const picker = ui => findAll(ui.render(), node => node.props?.['data-dsh-po-mode-fan'] !== undefined)[0]
 const modeButtons = tree => findAll(tree, node => node.type === 'button' && node.props?.['data-dsh-po-mode-id'] !== undefined)
 
-test('composer ships one optimize button; no dropdown, sparkle icon, automatic switch or streaming leftovers are shown at rest', async () => {
+test('composer ships the optimize button plus the requested pre-send switch; no dropdown, sparkle icon or streaming leftovers at rest', async () => {
   const definition = await loadClientDefinition()
   const { ui, calls } = makeUi(definition)
   const tree = ui.render()
   assert.equal(findAll(tree, node => node.type === 'select').length, 0)
-  assert.equal(findAll(tree, node => node.type === 'button').length, 1)
-  assert.equal(findAll(tree, node => node.type === 'button' && node.props.role === 'switch').length, 0)
+  // Product decision 2026-12-24: the composer now carries the pre-send switch
+  // beside the optimize button; the retired auto-send switch stays gone.
+  assert.equal(findAll(tree, node => node.type === 'button').length, 2)
+  const switches = findAll(tree, node => node.type === 'button' && node.props.role === 'switch')
+  assert.equal(switches.length, 1, 'the only switch is the requested pre-send toggle')
+  assert.equal(switches[0].props['data-dsh-po-action'], 'pre-send-optimize')
   const button = oneByAction(tree, 'optimize-gesture')
   assert.equal(button.props['aria-label'], '优化')
   assert.equal(button.props['data-dsh-po-gesture'], 'idle')
@@ -136,7 +141,7 @@ test('after optimize-only or a cancelled pending send, the same sole button beco
   ]) {
     const { ui, calls } = makeUi(definition, '优化稿', {}, { state })
     const tree = ui.render()
-    assert.equal(findAll(tree, node => node.type === 'button').length, 1, 'still only the one optimize control, now showing undo')
+    assert.equal(findAll(tree, node => node.type === 'button').length, 2, 'the optimize control (now showing undo) plus the pre-send switch')
     const button = oneByAction(tree, 'optimize-gesture')
     assert.equal(button.props['data-dsh-po-mode'], 'undo')
     assert.equal(button.props['aria-label'], '撤回优化')
@@ -160,6 +165,40 @@ test('after optimize-only or a cancelled pending send, the same sole button beco
   assert.deepEqual([prevented, stopped], [true, true], 'native menu remains suppressed on the undo button')
   assert.equal(viaRight.calls.undo.length, 1, 'right click on undo button also recalls instead of opening a gesture')
   viaRight.ui.dispose()
+})
+
+test('a failed optimization surfaces its message beside the optimize button and disappears with the next state', async () => {
+  const definition = await loadClientDefinition()
+  const failed = makeUi(definition, '原文', {}, { state: { status: 'error', mode: 'manual', original: '原文', message: '模型未返回结果，原文已恢复。' } })
+  const failedTree = failed.ui.render()
+  const notes = findAll(failedTree, node => node.props?.['data-dsh-po-error-note'] !== undefined)
+  assert.equal(notes.length, 1, 'the error state message is rendered as a live-region note')
+  assert.equal(textOf(notes[0]), '模型未返回结果，原文已恢复。')
+  assert.equal(notes[0].props.role, 'status')
+  failed.ui.dispose()
+
+  const idle = makeUi(definition, '原文', {}, { state: { status: 'idle' } })
+  const idleNotes = findAll(idle.ui.render(), node => node.props?.['data-dsh-po-error-note'] !== undefined)
+  assert.equal(idleNotes.length, 0, 'no error note outside the error state')
+  idle.ui.dispose()
+})
+
+test('the composer pre-send switch mirrors the accepted config and writes through the controller', async () => {
+  const definition = await loadClientDefinition()
+  const on = makeUi(definition, '原文', { preSendOptimize: true })
+  const onSwitch = byAction(on.ui.render(), 'pre-send-optimize')[0]
+  assert.equal(onSwitch.props['aria-checked'], 'true')
+  assert.equal(onSwitch.props['data-dsh-po-action'], 'pre-send-optimize')
+  onSwitch.props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.deepEqual(on.calls.setPreSend, [{ sessionId: 's1', value: false }], 'clicking the on-switch turns the setting off through the controller')
+  on.ui.dispose()
+
+  const off = makeUi(definition, '原文', {})
+  const offSwitch = byAction(off.ui.render(), 'pre-send-optimize')[0]
+  assert.equal(offSwitch.props['aria-checked'], 'false')
+  offSwitch.props.onClick({ preventDefault() {}, stopPropagation() {} })
+  assert.deepEqual(off.calls.setPreSend, [{ sessionId: 's1', value: true }])
+  off.ui.dispose()
 })
 
 test('sent messages, unchanged results and manually edited drafts are not undoable; sent state never exposes recall', async () => {

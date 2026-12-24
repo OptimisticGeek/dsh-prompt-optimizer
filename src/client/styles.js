@@ -8,6 +8,21 @@ import { SETTINGS_CSS } from './settings-styles.js'
 const COMPOSER_CSS = `
 /* Sole composer toolbar action: one optimize button plus its upward slide fan. */
 .dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
+.dsh-po-error-note{max-width:260px;font-size:12px;line-height:20px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
+.dsh-po-presend{gap:6px;padding:0 8px;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-presend.is-on{color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-presend:disabled{opacity:.5;cursor:not-allowed}
+.dsh-po-presend-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.35));transition:background .15s ease}
+.dsh-po-presend.is-on .dsh-po-presend-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-presend-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform .15s ease}
+.dsh-po-presend.is-on .dsh-po-presend-thumb{transform:translateX(10px)}
+.dsh-po-presend-label{font-size:12px;line-height:20px;white-space:nowrap}
+.dsh-po-busy{animation:dsh-po-bar-in .18s ease-out}
+.dsh-po-wait-track{position:absolute;left:12px;right:12px;bottom:3px;height:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#8b8f98) 26%,transparent);overflow:hidden}
+.dsh-po-wait-fill{height:100%;border-radius:999px;background:var(--dsw-alias-state-business-primary,#4d6bfe);transition:width .25s linear}
+.dsh-po-action.dsh-po-optimize.is-loading{animation:dsh-po-pulse 1.2s ease-in-out infinite}
+@keyframes dsh-po-bar-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes dsh-po-pulse{0%,100%{opacity:1}50%{opacity:.72}}
 .dsh-po-action{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease,box-shadow .15s ease}
 .dsh-po-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
 .dsh-po-action:disabled{opacity:.45;cursor:not-allowed}
@@ -52,6 +67,9 @@ const COMPOSER_CSS = `
 @media (prefers-reduced-motion:reduce){
 .dsh-po-busy-spinner{animation-duration:2.4s}
 .dsh-po-busy-cancel{transition:none}
+.dsh-po-busy{animation:none}
+.dsh-po-action.dsh-po-optimize.is-loading{animation:none}
+.dsh-po-wait-fill{transition:none}
 }
 `
 

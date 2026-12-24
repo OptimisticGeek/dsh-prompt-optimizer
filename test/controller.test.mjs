@@ -231,7 +231,7 @@ test('ordinary native send after undo sends the restored original raw; manual mo
 })
 
 test('optimizeAndSend optimizes with the saved group and sends the optimized draft exactly once on success', async (t) => {
-  const c = makeHarness(t, { config: { selectedGroupId: 'smart' } })
+  const c = makeHarness(t, { config: { selectedGroupId: 'smart', optimizeSendDelayMs: 0 } })
   const shell = c.shellForTest('s1')
   shell.setDraft('写一个发布计划')
   const pending = c.optimizeAndSend('s1', {})
@@ -255,8 +255,44 @@ test('optimizeAndSend optimizes with the saved group and sends the optimized dra
   assert.deepEqual(shell.calls[0], { mode: 'queue', source: 'click', allowEmpty: false, draft: '请制定包含目标、时间表和责任人的发布计划。' })
 })
 
+test('the buffered transport opens the same cancellable review window before sending', async (t) => {
+  const c = makeHarness(t, { config: { optimizeSendDelayMs: 40 } })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('写一个发布计划')
+  const pending = c.optimizeAndSend('s1', {})
+  c.src.api.calls[0].succeed({ optimizedText: '请制定包含目标、时间表和责任人的发布计划。', group: { id: 'smart', label: '智能匹配' } })
+  await pending
+  assert.equal(c.getSessionState('s1').status, 'waiting-send', 'the buffered path no longer submits immediately')
+  assert.equal(shell.calls.length, 0, 'no submit during the review window')
+  assert.equal(shell.state.getSnapshot().draft, '请制定包含目标、时间表和责任人的发布计划。')
+  shell.submit('queue', 'enter')
+  assert.equal(shell.calls.length, 0, 'native submit stays blocked while the review window is open')
+  await new Promise(resolve => setTimeout(resolve, 90))
+  assert.equal(c.getSessionState('s1').status, 'sent')
+  assert.equal(shell.calls.length, 1)
+  assert.equal(shell.calls[0].draft, '请制定包含目标、时间表和责任人的发布计划。')
+})
+
+test('the composer pre-send switch writes the accepted config and surfaces a rejected write as the error note', async (t) => {
+  const c = makeHarness(t, { config: { preSendOptimize: false } })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('原文')
+  assert.equal(await c.setPreSendOptimize('s1', true), true)
+  assert.deepEqual(c.src.form.setCalls.at(-1), ['preSendOptimize', true])
+  assert.equal(c.preSendOptimize, true, 'the submit gate observes the new value immediately')
+  assert.equal(c.getSessionState('s1').status, 'idle', 'a successful toggle leaves no error note')
+
+  const rejecting = makeHarness(t, { config: { preSendOptimize: true }, formOptions: { accept: false } })
+  rejecting.shellForTest('s1')
+  assert.equal(await rejecting.setPreSendOptimize('s1', false), false)
+  const failed = rejecting.getSessionState('s1')
+  assert.equal(failed.status, 'error')
+  assert.ok(failed.message.includes('发送前优化开关保存被拒绝'), failed.message)
+  rejecting.dispose()
+})
+
 test('optimizeAndSend failure keeps the original and sends nothing; retry preserves the explicit send intent', async (t) => {
-  const c = makeHarness(t)
+  const c = makeHarness(t, { config: { optimizeSendDelayMs: 0 } })
   const shell = c.shellForTest('s1')
   shell.setDraft('帮我写邮件')
   const first = c.optimizeAndSend('s1', {})
@@ -300,7 +336,7 @@ test('the gesture career override applies only to that optimize-and-send operati
     { id: 'ops', label: '运维保障', prompt: '运维规则', enabled: false },
     { id: 'dev', label: '代码开发', prompt: '代码规则' },
   ]
-  const c = makeHarness(t, { config: { groupsJson: JSON.stringify(groups), selectedGroupId: 'dev' } })
+  const c = makeHarness(t, { config: { groupsJson: JSON.stringify(groups), selectedGroupId: 'dev', optimizeSendDelayMs: 0 } })
   const shell = c.shellForTest('s1')
   shell.setDraft('整理会议纪要')
   const setCallsBefore = c.src.form.setCalls.length
@@ -329,7 +365,7 @@ test('the gesture career override applies only to that optimize-and-send operati
 })
 
 test('a native submit exception after successful optimization keeps the optimized draft and never retries or re-sends automatically', async (t) => {
-  const c = makeHarness(t, { nativeThrows: true })
+  const c = makeHarness(t, { nativeThrows: true, config: { optimizeSendDelayMs: 0 } })
   const shell = c.shellForTest('s1')
   shell.setDraft('原文')
   const pending = c.optimizeAndSend('s1', {})
