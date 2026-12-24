@@ -230,8 +230,11 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (signal?.aborted === true) throw publicError('TIMEOUT')
   if (finish === undefined) throw publicError('EMPTY_RESPONSE')
   if (finish.kind === 'error' || finish.kind === 'aborted') throw publicError(finish.failure?.code)
-  if (finish.kind === 'max-tokens') throw publicError('OUTPUT_TRUNCATED')
-  if (finish.kind !== 'stop') throw publicError('UNEXPECTED_OUTPUT')
+  // A max-tokens finish no longer discards the whole run: those output tokens are
+  // already spent, so the generated text is returned for the user to review and
+  // decide whether to adopt, exactly like a normal stop. An empty result is still
+  // rejected below. The output budget itself (desiredOutputTokens) is unchanged.
+  if (finish.kind !== 'stop' && finish.kind !== 'max-tokens') throw publicError('UNEXPECTED_OUTPUT')
   if (order.filter(index => partials.get(index).type === 'text').length === 0) throw publicError('EMPTY_RESPONSE')
   return visibleText()
 }

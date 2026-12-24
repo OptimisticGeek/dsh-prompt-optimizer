@@ -1409,8 +1409,7 @@ async function streamModelText({ llm, route, systemPrompt, messages, signal, max
   if (signal?.aborted === true) throw publicError("TIMEOUT");
   if (finish === void 0) throw publicError("EMPTY_RESPONSE");
   if (finish.kind === "error" || finish.kind === "aborted") throw publicError(finish.failure?.code);
-  if (finish.kind === "max-tokens") throw publicError("OUTPUT_TRUNCATED");
-  if (finish.kind !== "stop") throw publicError("UNEXPECTED_OUTPUT");
+  if (finish.kind !== "stop" && finish.kind !== "max-tokens") throw publicError("UNEXPECTED_OUTPUT");
   if (order.filter((index) => partials.get(index).type === "text").length === 0) throw publicError("EMPTY_RESPONSE");
   return visibleText();
 }

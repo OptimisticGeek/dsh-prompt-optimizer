@@ -122,10 +122,9 @@ test('runOptimization collects visible text only and accepts block-end text', as
   assert.equal(seen[0].messages[0].content[0].text, buildOptimizationUserPrompt('原文'))
 })
 
-test('runOptimization classifies provider, truncation, unexpected and empty failures', async () => {
+test('runOptimization classifies provider, unexpected and empty failures; a max-tokens finish returns the generated text', async () => {
   const cases = [
     [[{ type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'raw secret' } } }], 'OPTIMIZE_FAILED'],
-    [[{ type: 'text-delta', index: 0, text: 'partial' }, { type: 'finish', reason: { kind: 'max-tokens' } }], 'OUTPUT_TRUNCATED'],
     [[{ type: 'finish', reason: { kind: 'tool-calls' } }], 'UNEXPECTED_OUTPUT'],
     [[{ type: 'finish', reason: { kind: 'stop' } }], 'EMPTY_RESPONSE'],
     [[{ type: 'text-delta', index: 0, text: '   ' }, { type: 'finish', reason: { kind: 'stop' } }], 'EMPTY_OPTIMIZED'],
@@ -134,6 +133,13 @@ test('runOptimization classifies provider, truncation, unexpected and empty fail
     const { ctx } = harness(chunks)
     await assert.rejects(() => runOptimization({ llm: ctx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' }), (error) => error.code === code)
   }
+  // The tokens of a max-tokens finish are already spent: the generated text is
+  // returned for the user to review and decide, not discarded as an error.
+  const { ctx: cutCtx } = harness([{ type: 'text-delta', index: 0, text: 'partial' }, { type: 'finish', reason: { kind: 'max-tokens' } }])
+  const cutResult = await runOptimization({ llm: cutCtx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' })
+  assert.equal(cutResult.optimizedText, 'partial')
+  const { ctx: emptyCutCtx } = harness([{ type: 'finish', reason: { kind: 'max-tokens' } }])
+  await assert.rejects(() => runOptimization({ llm: emptyCutCtx.llm, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' }), (error) => error.code === 'EMPTY_RESPONSE')
   const { ctx } = harness([])
   await assert.rejects(() => runOptimization({ llm: null, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' }), (error) => error.code === 'LLM_UNAVAILABLE')
   await assert.rejects(() => runOptimization({ llm: ctx.llm, route: undefined, systemPrompt: '规则', text: '原文' }), (error) => error.code === 'NO_MODEL')
@@ -377,20 +383,25 @@ test('bursty SSE preview deltas collapse to the first frame while done still car
   assert.equal(events[1].data.optimizedText, '一二三')
 })
 
-test('SSE route sends an error event after partial preview and never a done event when the model fails or returns truncation', async () => {
-  for (const chunks of [
-    [{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'secret detail' } } }],
-    [{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'max-tokens' } }],
-  ]) {
-    const { ctx } = harness(chunks)
-    const response = await handleOptimizeStreamRequest(ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'smart' }))
-    const events = parseSSE(await response.text())
-    assert.deepEqual(events.map(entry => entry.event), ['delta', 'error'])
-    assert.equal(events[0].data.text, '半成品')
-    assert.equal(events[1].data.ok, false)
-    assert.ok(['OPTIMIZE_FAILED', 'OUTPUT_TRUNCATED'].includes(events[1].data.error.code))
-    assert.equal(JSON.stringify(events).includes('secret detail'), false)
-  }
+test('SSE route sends an error event after partial preview and never a done event when the model fails', async () => {
+  const { ctx } = harness([{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'secret detail' } } }])
+  const response = await handleOptimizeStreamRequest(ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'smart' }))
+  const events = parseSSE(await response.text())
+  assert.deepEqual(events.map(entry => entry.event), ['delta', 'error'])
+  assert.equal(events[0].data.text, '半成品')
+  assert.equal(events[1].data.ok, false)
+  assert.equal(events[1].data.error.code, 'OPTIMIZE_FAILED')
+  assert.equal(JSON.stringify(events).includes('secret detail'), false)
+})
+
+test('SSE route commits a max-tokens finish as a done event carrying the generated text', async () => {
+  const { ctx } = harness([{ type: 'text-delta', index: 0, text: '半成品' }, { type: 'finish', reason: { kind: 'max-tokens' } }])
+  const response = await handleOptimizeStreamRequest(ctx, plainConfig(), bodyRequest({ sessionId: 's1', text: '原文', groupId: 'smart' }))
+  const events = parseSSE(await response.text())
+  assert.deepEqual(events.map(entry => entry.event), ['delta', 'done'])
+  assert.equal(events[0].data.text, '半成品')
+  assert.equal(events[1].data.ok, true)
+  assert.equal(events[1].data.optimizedText, '半成品')
 })
 
 test('SSE validation errors stay ordinary JSON responses without opening the model stream', async () => {
