@@ -11,6 +11,7 @@ import reportDefault from '../../prompt/report_default.md'
 import productDefault from '../../prompt/product_default.md'
 import uiDefault from '../../prompt/ui_default.md'
 import bugFixDefault from '../../prompt/bug-fix_default.md'
+import commDefault from '../../prompt/comm_default.md'
 import expertDefault from '../../prompt/expert_default.md'
 
 export * from '../shared/prompt.js'
@@ -24,6 +25,7 @@ export const promptKit = createPromptKit({
     product: productDefault,
     ui: uiDefault,
     'bug-fix': bugFixDefault,
+    comm: commDefault,
   },
 })
 export const DEFAULT_EXPERT_PROMPT = normalizeExpertPrompt(expertDefault)

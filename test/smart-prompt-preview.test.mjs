@@ -14,7 +14,7 @@ test('smart preview equals the Host builder output plus the code-forced input su
   assert.equal(preview.total, preview.text.length)
   assert.equal(preview.scenes, preview.total - preview.base)
   assert.equal(preview.sceneCount, groups.filter(group => group.enabled !== false).length)
-  assert.equal(preview.sceneCount, 6)
+  assert.equal(preview.sceneCount, 7)
   assert.equal(preview.text.endsWith('\n\n## 最近会话\n\n{{history}}\n\n## 待优化原文\n\n{{input}}'), true, 'preview exposes the separate code-forced {{history}} and {{input}} variables')
   assert.equal(preview.text.includes('{{scenes}}'), false, 'placeholder is resolved in the preview')
   assert.equal(preview.text.includes('触发条件：'), false, 'removed trigger conditions never appear in the preview')

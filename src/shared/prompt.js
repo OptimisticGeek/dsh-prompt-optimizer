@@ -35,7 +35,7 @@ export const USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + '\n\
  * Built-in role order/codes. The code comes from the filename; display label,
  * description and guidance all come from the pure Markdown role file itself.
  */
-export const BUILTIN_SCENE_IDS = Object.freeze(['dev', 'expression', 'report', 'product', 'ui', 'bug-fix'])
+export const BUILTIN_SCENE_IDS = Object.freeze(['dev', 'expression', 'report', 'product', 'ui', 'bug-fix', 'comm'])
 
 /** Only an explicit stored `false` disables a role; legacy records without the field stay enabled. */
 export function isGroupEnabled(group) {
@@ -313,6 +313,7 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     '- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。',
     '- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。',
     '- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。',
+    '- 回复只含成品本身，首字符即成品首字符：严禁「优化后」「以下是」「好的」「我已…」等前缀，严禁「（证据…）」「说明…」「以上…」等后缀、自述或过程性话语，严禁职业名头或角色标签。',
   ].join('\n')
 
   function buildOptimizationSystemPrompt({ smartPrompt, groups, groupId } = {}) {

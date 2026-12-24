@@ -9,3 +9,11 @@
 /AI年度趋势情报简报/
 /pelican.svg
 /acceptance-report.SKILL.optimized.md
+
+# Prompt-selection evaluation artifacts (personal testing/debugging records; never commit):
+/docs/prompt-selection/testing/
+/docs/prompt-selection/rounds/
+/docs/prompt-selection/cases/
+# Expert-prompt tournament (long-running competition; all local data, never commit):
+/docs/prompt-selection/expert-tournament/
+/_*.mjs

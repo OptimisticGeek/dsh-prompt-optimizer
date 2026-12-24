@@ -15,7 +15,7 @@ test('built-in smart prompt and pure Markdown role assets satisfy the format con
   assert.equal(DEFAULT_SMART_PROMPT.includes('触发条件'), false)
   assert.equal(DEFAULT_SMART_PROMPT.includes('{{input}}'), false, 'the input placeholder is code-owned')
   assert.equal(/^##[ \t]+待优化(?:正文|原文)[ \t]*$/mu.test(DEFAULT_SMART_PROMPT), false, 'editable rules cannot own the fixed input section')
-  assert.equal(DEFAULT_PROMPT_GROUPS.length, 6)
+  assert.equal(DEFAULT_PROMPT_GROUPS.length, 7)
   for (const group of DEFAULT_PROMPT_GROUPS) {
     assert.equal(typeof group.id, 'string')
     assert.equal(typeof group.label, 'string')
@@ -37,6 +37,7 @@ test('built-in catalogue keeps code craftsmanship first and ships every role des
     ['product', '产品操盘手'],
     ['ui', '界面画师'],
     ['bug-fix', '故障侦探'],
+    ['comm', '沟通军师'],
   ])
   for (const group of groups) {
     assert.equal(group.enabled, true, group.label + ' is enabled by default')
@@ -137,7 +138,7 @@ test('smart injects each role as a titled blockquote and guidance; a concrete ro
   assert.equal(smart.includes('触发条件：'), false, 'trigger conditions are no longer injected')
   assert.equal(smart.includes('侧重点：'), false, 'roles are injected directly without the old wrapper label')
   assert.ok(smart.includes('## 精炼原则'), 'the code-owned refinement clause closes the assembled system prompt')
-  assert.ok(smart.endsWith('- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。'), 'the clause is the final block')
+  assert.ok(smart.endsWith('- 回复只含成品本身，首字符即成品首字符：严禁「优化后」「以下是」「好的」「我已…」等前缀，严禁「（证据…）」「说明…」「以上…」等后缀、自述或过程性话语，严禁职业名头或角色标签。'), 'the anti-meta clause is the final block')
   for (const group of groups) {
     const block = `### ${group.label}\n> ${group.description}\n\n${group.prompt}`
     assert.ok(smart.includes(block), 'smart mode renders the role title, blockquote description and guidance for ' + group.label)
@@ -158,7 +159,7 @@ test('smart injects each role as a titled blockquote and guidance; a concrete ro
   assert.equal(focusedTwo.includes('### 软件测试'), false)
   const plain = buildOptimizationSystemPrompt({ smartPrompt: '基础', groups: [] })
   assert.ok(plain.startsWith('基础\n\n'), 'a custom prompt without the scenes placeholder keeps its own text first')
-  assert.ok(plain.endsWith('## 精炼原则\n\n- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。\n- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。\n- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。\n- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。'), 'the refinement clause closes even the placeholder-less path')
+  assert.ok(plain.endsWith('## 精炼原则\n\n- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。\n- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。\n- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。\n- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。\n- 回复只含成品本身，首字符即成品首字符：严禁「优化后」「以下是」「好的」「我已…」等前缀，严禁「（证据…）」「说明…」「以上…」等后缀、自述或过程性话语，严禁职业名头或角色标签。'), 'the refinement clause closes even the placeholder-less path')
   assert.ok(buildOptimizationSystemPrompt({ smartPrompt: '  ', groups, groupId: first.id }).includes('### ' + first.label + '\n> ' + first.description))
 })
 

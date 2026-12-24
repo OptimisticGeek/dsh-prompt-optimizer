@@ -893,7 +893,7 @@ var INPUT_SECTION_TEMPLATE = INPUT_SECTION_HEADING + "\n\n" + INPUT_VARIABLE;
 var CONVERSATION_CONTEXT_HEADING = "## 最近会话";
 var HISTORY_SECTION_TEMPLATE = CONVERSATION_CONTEXT_HEADING + "\n\n" + HISTORY_VARIABLE;
 var USER_PROMPT_WITH_HISTORY_TEMPLATE = HISTORY_SECTION_TEMPLATE + "\n\n" + INPUT_SECTION_TEMPLATE;
-var BUILTIN_SCENE_IDS = Object.freeze(["dev", "expression", "report", "product", "ui", "bug-fix"]);
+var BUILTIN_SCENE_IDS = Object.freeze(["dev", "expression", "report", "product", "ui", "bug-fix", "comm"]);
 function isGroupEnabled(group) {
   return group?.enabled !== false;
 }
@@ -1105,7 +1105,8 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     "- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。",
     "- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。",
     "- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。",
-    "- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。"
+    "- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。",
+    "- 回复只含成品本身，首字符即成品首字符：严禁「优化后」「以下是」「好的」「我已…」等前缀，严禁「（证据…）」「说明…」「以上…」等后缀、自述或过程性话语，严禁职业名头或角色标签。"
   ].join("\n");
   function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt2(smartPrompt);
