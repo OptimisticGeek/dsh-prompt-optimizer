@@ -153,18 +153,23 @@ export function pickReasoningEffort(info) {
 
 /**
  * Honor the selected effort only when the currently resolved model actually
- * advertises it. `off` is a real choice; an unsupported/empty preference,
- * missing reasoning metadata or a failed metadata lookup falls back to the
- * low-first default policy. No option is sent when metadata cannot establish
- * support. Effort ids stay opaque and are forwarded verbatim.
+ * advertises it. `off` is a real choice. When the selected effort has
+ * disappeared — the user switched model or provider and the saved level is no
+ * longer published — or when no preference exists, the call falls back to the
+ * lowest thinking-enabled tier the model publishes: `off` is the explicit
+ * opt-out rather than a tier, so it is sent only when nothing else is
+ * published. Missing reasoning metadata still omits the option entirely.
+ * Effort ids stay opaque and are forwarded verbatim.
  */
 export function pickOptimizationReasoningEffort(info, preferredEffort) {
   const efforts = Array.isArray(info?.reasoning?.efforts)
     ? info.reasoning.efforts.map(effort => effort?.id).filter(id => typeof id === 'string' && id !== '')
     : []
+  if (efforts.length === 0) return undefined
   const wanted = normalizeReasoningEffort(preferredEffort)
   if (wanted !== '' && efforts.includes(wanted)) return wanted
-  return pickReasoningEffort(info)
+  const enabled = efforts.filter(effort => effort !== 'off')
+  return enabled.length > 0 ? enabled[0] : efforts[0]
 }
 
 /**

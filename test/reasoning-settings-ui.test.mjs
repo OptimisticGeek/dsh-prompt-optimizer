@@ -113,7 +113,7 @@ test('third-party ids come from adapter metadata verbatim; refresh reflects a ch
   assert.equal(/[A-Za-z]/u.test(textOf(refreshedSelect)), false)
   assert.equal(textOf(refreshed).includes('Turbo'), false)
   const warning = findAll(refreshed, node => node.props?.['data-dsh-po-reasoning-error'] === 'unsupported')[0]
-  assert.match(textOf(warning), /不支持已保存的档位「自定义档位」.*回退到默认策略/)
+  assert.match(textOf(warning), /不支持已保存的档位「自定义档位」.*回退到最低可用档位/)
   assert.equal(/[A-Za-z]/u.test(textOf(warning)), false, 'the warning also uses the Chinese-only presentation label')
   ui.dispose()
 })
@@ -169,7 +169,7 @@ test('the default low choice is flagged when the active model does not publish l
   assert.equal(findAll(select, node => node.type === 'option' && node.props.value === 'low')[0].props.disabled, true)
   const warning = findAll(tree, node => node.props?.['data-dsh-po-reasoning-error'] === 'unsupported')[0]
   assert.ok(warning)
-  assert.match(textOf(warning), /不支持已保存的档位「低」.*回退到默认策略/)
+  assert.match(textOf(warning), /不支持已保存的档位「低」.*回退到最低可用档位/)
   assert.equal(saveButton(tree).props.disabled, true, 'opening the page with an unsupported value alone writes nothing')
 
   select.props.onChange({ target: { value: 'medium' } })

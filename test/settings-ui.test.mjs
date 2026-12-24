@@ -26,7 +26,7 @@ async function mount(overrides = {}, options = {}) {
 const saveButton = tree => oneByAction(tree, 'save-settings')
 const saveFeedback = tree => findAll(tree, node => node.props?.['data-dsh-po-save-feedback'] !== undefined)[0]
 
-test('default page is minimal: four primary controls including independent left/right actions, no hints or usage disclosure', async () => {
+test('default page is minimal: five primary controls including independent left/right actions, no hints or usage disclosure', async () => {
   const { ui, tree } = await mount()
   assert.equal(findAll(tree, node => node.props?.['data-dsh-prompt-optimizer'] === 'settings').length, 1)
   assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['输入框优化', '提示词专家'])
@@ -34,7 +34,7 @@ test('default page is minimal: four primary controls including independent left/
 
   const copy = textOf(tree)
   for (const required of [
-    '输入框优化', '思考档位', '刷新', '左键动作', '右键动作', '发送前等待（毫秒）',
+    '输入框优化', '优化模型', '思考档位', '刷新', '左键动作', '右键动作', '发送前等待（毫秒）',
     '改写规则', '历史消息', '改写角色', '提示词预览', '只读',
     '提示词专家', '仅影响「提示词专家」会话模式。', '角色与工作规则', '内置默认',
   ]) assert.ok(copy.includes(required), `missing concise visible text: ${required}`)
@@ -91,9 +91,9 @@ test('default page is minimal: four primary controls including independent left/
   assert.equal(byField(tree, 'optimizeMouseButtonsSwapped'), undefined, 'retired two-state mouse control is replaced')
   const primary = findAll(tree, node => node.props?.['data-dsh-po-primary'] !== undefined)[0]
   assert.ok(primary)
-  assert.equal(findAll(primary, node => node.type === 'select').length, 3)
+  assert.equal(findAll(primary, node => node.type === 'select').length, 4)
   assert.equal(findAll(primary, node => node.type === 'input' && node.props.type === 'number').length, 1)
-  assert.deepEqual(findAll(primary, node => node.type === 'label').map(textOf), ['思考档位', '左键动作', '右键动作', '发送前等待（毫秒）'])
+  assert.deepEqual(findAll(primary, node => node.type === 'label').map(textOf), ['优化模型', '思考档位', '左键动作', '右键动作', '发送前等待（毫秒）'])
 
   const inline = bySection(tree, 'inline')
   const expert = bySection(tree, 'expert')

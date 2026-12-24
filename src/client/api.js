@@ -62,10 +62,18 @@ export async function requestReasoningEfforts({ sessionId } = {}, signal, fetchI
     })
   }
   const defaultEffort = typeof payload.defaultEffort === 'string' && seen.has(payload.defaultEffort) ? payload.defaultEffort : undefined
+  // Model-source metadata is optional: an older Host omits it and the page
+  // keeps its neutral hints instead of claiming any availability.
+  const modelSource = typeof payload.modelSource === 'string' && payload.modelSource !== '' ? payload.modelSource : undefined
+  const effectiveSource = payload.effectiveSource === 'auxiliary' || payload.effectiveSource === 'primary' ? payload.effectiveSource : undefined
+  const auxiliaryAvailable = typeof payload.auxiliaryAvailable === 'boolean' ? payload.auxiliaryAvailable : undefined
   return {
     model: { provider, id, name },
     efforts,
     ...(defaultEffort === undefined ? {} : { defaultEffort }),
+    ...(modelSource === undefined ? {} : { modelSource }),
+    ...(effectiveSource === undefined ? {} : { effectiveSource }),
+    ...(auxiliaryAvailable === undefined ? {} : { auxiliaryAvailable }),
   }
 }
 

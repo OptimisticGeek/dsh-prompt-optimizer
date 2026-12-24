@@ -57,7 +57,7 @@ test('any edited or custom text is preserved byte for byte', () => {
 
 test('Config stays plain volatile primitives and defaults to "not customized"', () => {
   assert.equal(Config.type, 'object')
-  for (const field of ['systemPrompt', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseStrategy', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs', 'reasoningEffort', 'selectedGroupId', 'groupsJson']) {
+  for (const field of ['systemPrompt', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseStrategy', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs', 'reasoningEffort', 'modelSource', 'selectedGroupId', 'groupsJson']) {
     assert.equal(Config.dict[field].meta.volatile, true, field + ' remains volatile')
     assert.notEqual(Config.dict[field].type, 'transform', field + ' must not put migration in the config schema')
   }
@@ -69,6 +69,7 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(Config.dict.optimizeMouseRightAction.type, 'string')
   assert.equal(Config.dict.optimizeSendDelayMs.type, 'number')
   assert.equal(Config.dict.reasoningEffort.type, 'string')
+  assert.equal(Config.dict.modelSource.type, 'string')
   assert.equal(Config.dict.selectedGroupId.type, 'string')
   assert.equal(Config.dict.groupsJson.type, 'string')
   const fresh = Config({})
@@ -81,6 +82,7 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(fresh.optimizeMouseRightAction.get(), 'send')
   assert.equal(fresh.optimizeSendDelayMs.get(), 3000)
   assert.equal(fresh.reasoningEffort.get(), 'low')
+  assert.equal(fresh.modelSource.get(), 'auxiliary', 'the optimizer follows the shared auxiliary model by default')
   assert.equal(fresh.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(getBuiltinPromptGroups().length, 6, 'all six built-in scenes are enabled by default')
 })

@@ -291,7 +291,7 @@ test('redesigned settings ship the plain-language labels, native form structure 
   }
   assert.ok(settings.includes("from './settings.jsx'") === false)
   assert.ok((await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8')).includes("from './settings.jsx'"))
-  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'reasoningEffort', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
+  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'modelSource', 'reasoningEffort', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
     assert.ok(bundle.includes(`"data-dsh-po-field": "${field}"`), `missing editable field: ${field}`)
   }
   assert.equal(settings.includes('data-dsh-po-field="selectedGroupId"'), false, 'the legacy default-role selector is no longer a primary settings control')

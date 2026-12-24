@@ -7,13 +7,15 @@ import {
 } from './prompt-files.js'
 import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS, resolveExpertPrompt } from '../shared/expert-prompt.js'
 import {
-  OptimizerError, compressBlankLines, optimizationTimeoutMsFor, publicError, readConfigValue, resolveModelRoute, runOptimization,
+  OptimizerError, compressBlankLines, optimizationTimeoutMsFor, publicError, readConfigValue, runOptimization,
 } from './optimizer.js'
+import { resolveEffectiveModelRoute } from './auxiliary-route.js'
 import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 import { appendOptimizationLog } from './optimization-log.js'
 import { readConversationContext } from './conversation-context.js'
 import { parseHistoryConfig } from '../shared/history-config.js'
 import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
+import { DEFAULT_MODEL_SOURCE, normalizeModelSource } from '../shared/model-source.js'
 import { DEFAULT_OPTIMIZE_MOUSE_ACTIONS, DEFAULT_OPTIMIZE_SEND_DELAY_MS } from '../shared/mouse-strategy.js'
 
 export const name = PLUGIN_ID
@@ -43,6 +45,8 @@ export const Config = z.object({
   optimizeSendDelayMs: z.number().default(DEFAULT_OPTIMIZE_SEND_DELAY_MS).volatile(),
   /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
   reasoningEffort: z.string().default(DEFAULT_REASONING_EFFORT).volatile(),
+  /** Optimizer model source: 'auxiliary' (default) follows DSH's shared auxiliary model; 'primary' uses the session model. Releases without the auxiliary-model service always resolve to the primary model. */
+  modelSource: z.string().default(DEFAULT_MODEL_SOURCE).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
@@ -79,17 +83,27 @@ export function currentReasoningEffort(config) {
   return normalizeReasoningEffort(readConfigValue(config?.reasoningEffort, DEFAULT_REASONING_EFFORT), DEFAULT_REASONING_EFFORT)
 }
 
+/** Read the saved model source live; anything unrecognized follows the auxiliary default. */
+export function currentModelSource(config) {
+  return normalizeModelSource(readConfigValue(config?.modelSource, DEFAULT_MODEL_SOURCE))
+}
+
 /**
- * Report the selectable reasoning efforts of the model the optimizer would use
- * for this session (or the deployment default when there is no session/model).
+ * Report the selectable reasoning efforts of the model the optimizer would
+ * actually use for this session — the shared auxiliary model when the user
+ * selected it and this DSH version provides one, otherwise the session model
+ * (or the deployment default when there is no session/model). The payload also
+ * names the configured and effective model sources so the settings page can
+ * explain a primary-model fallback without reading any provider detail.
  * DSH's exact-model metadata is the authority for both native and third-party
  * adapters; configured pi-ai reasoningEfforts are already reflected there.
  * Adapter errors stay private: the browser receives only a stable safe error.
  */
-export async function handleReasoningEffortsRequest(ctx, request) {
+export async function handleReasoningEffortsRequest(ctx, config, request) {
   let sessionId
   try { sessionId = new URL(request.url).searchParams.get('sessionId')?.trim() || undefined } catch { /* treat as no session */ }
-  const route = resolveModelRoute(ctx, sessionId)
+  const modelSource = currentModelSource(config)
+  const { route, source, auxiliaryAvailable } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource })
   if (route === undefined) {
     return json({ ok: false, error: { code: 'NO_MODEL', message: '未找到当前会话或默认模型，无法读取思考档位。' } }, 503)
   }
@@ -124,6 +138,9 @@ export async function handleReasoningEffortsRequest(ctx, request) {
     },
     efforts,
     ...(defaultEffort === undefined ? {} : { defaultEffort }),
+    modelSource,
+    effectiveSource: source,
+    auxiliaryAvailable,
   })
 }
 
@@ -195,7 +212,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
     else clientSignal.addEventListener('abort', abortOnClientCancel, { once: true })
   }
   try {
-    const route = resolveModelRoute(ctx, sessionId)
+    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) })
     if (route === undefined) throw publicError('NO_MODEL')
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -213,6 +230,8 @@ export async function handleOptimizeRequest(ctx, config, request) {
       success: true,
       sessionId,
       groupId: group.id,
+      modelSource: modelSourceUsed,
+      model: `${route.provider}/${route.model}`,
       contextChars: Array.from(conversationContext).length,
       before: text,
       after: optimizedText,
@@ -320,7 +339,7 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
       const run = async () => {
         try {
           if (closed || runtime.signal.aborted) return
-          const route = resolveModelRoute(ctx, sessionId)
+          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) })
           if (route === undefined) throw publicError('NO_MODEL')
           const llm = ctx?.llm ?? ctx?.get?.('llm')
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -339,6 +358,7 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
           writeOptimizationLog(ctx, {
             timestamp: new Date(startedAt).toISOString(), level: 'info', mode,
             durationMs: Date.now() - startedAt, success: true, sessionId, groupId: group.id,
+            modelSource: modelSourceUsed, model: `${route.provider}/${route.model}`,
             contextChars: Array.from(conversationContext).length, before: text, after: optimizedText,
           })
           send('done', { ok: true, optimizedText, group: { id: group.id, label: group.label } })
@@ -407,7 +427,7 @@ export function apply(ctx, config) {
       path: `${API_PREFIX}/reasoning-efforts`,
       methods: ['GET'],
       requestBody: 'buffered',
-      fetch: (request) => handleReasoningEffortsRequest(ctx, request),
+      fetch: (request) => handleReasoningEffortsRequest(ctx, config, request),
     }))
   })
 }

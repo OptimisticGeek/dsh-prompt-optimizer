@@ -16,6 +16,7 @@ import {
   copyHistoryConfig, parseHistoryConfig, serializeHistoryConfig, validateHistoryConfig,
 } from '../shared/history-config.js'
 import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
+import { DEFAULT_MODEL_SOURCE, normalizeModelSource } from '../shared/model-source.js'
 import {
   MAX_OPTIMIZE_SEND_DELAY_MS, normalizeOptimizeMouseActions, normalizeSendDelayMs,
 } from '../shared/mouse-strategy.js'
@@ -31,6 +32,9 @@ function storedTexts(value) {
     sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
     // Missing/empty legacy values follow the default enabled low level.
     reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
+    // Missing/unknown values follow the auxiliary default; Host resolves an
+    // unavailable auxiliary model to the primary model at request time.
+    modelSource: normalizeModelSource(raw.modelSource),
     groups: parsePromptGroups(raw.groupsJson),
     history: parseHistoryConfig(raw.historyConfigJson),
     systemStored: normalizeSystemPrompt(raw.systemPrompt),
@@ -61,6 +65,7 @@ export function createSettingsDraft(value) {
     rightMouseAction: accepted.mouseActions.right,
     sendDelayMs: String(accepted.sendDelayMs),
     reasoningEffort: accepted.reasoningEffort,
+    modelSource: accepted.modelSource,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === '' ? DEFAULT_SMART_PROMPT : accepted.systemStored,
     expertPrompt: accepted.expertStored === '' ? DEFAULT_EXPERT_PROMPT : accepted.expertStored,
@@ -99,6 +104,7 @@ export function checkSettingsDraft(value, draft) {
   const normalizedSystem = normalizeSystemPrompt(draft.systemPrompt)
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt)
   const reasoningEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT)
+  const modelSource = normalizeModelSource(draft.modelSource)
   const normalizedGroups = draft.groups.map(normalizeGroupDraft)
   const groupsJson = serializePromptGroups(normalizedGroups)
   const historyCheck = validateHistoryConfig(draft.history)
@@ -145,6 +151,7 @@ export function checkSettingsDraft(value, draft) {
     || historyInvalid
     || !delayValid
   const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort
+  const modelSourceDirty = modelSource !== accepted.modelSource
   const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction })
   const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right
   const sendDelayDirty = !delayValid || sendDelayMs !== accepted.sendDelayMs
@@ -156,6 +163,7 @@ export function checkSettingsDraft(value, draft) {
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected
   const ops = []
 
+  if (modelSourceDirty) ops.push({ op: 'set', path: ['modelSource'], value: modelSource })
   if (reasoningEffortDirty) ops.push({ op: 'set', path: ['reasoningEffort'], value: reasoningEffort })
   if (mouseActionsDirty) {
     ops.push({ op: 'set', path: ['optimizeMouseLeftAction'], value: mouseActions.left })
@@ -172,7 +180,7 @@ export function checkSettingsDraft(value, draft) {
   if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
 
   return {
-    dirty: reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: modelSourceDirty || reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
@@ -180,6 +188,7 @@ export function checkSettingsDraft(value, draft) {
     ops,
     baseline: {
       reasoningEffort: accepted.reasoningEffort,
+      modelSource: accepted.modelSource,
       leftMouseAction: accepted.mouseActions.left,
       rightMouseAction: accepted.mouseActions.right,
       sendDelayMs: accepted.sendDelayMs,
@@ -191,6 +200,7 @@ export function checkSettingsDraft(value, draft) {
     },
     normalized: {
       reasoningEffort,
+      modelSource,
       leftMouseAction: mouseActions.left,
       rightMouseAction: mouseActions.right,
       sendDelayMs,

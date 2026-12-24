@@ -92,7 +92,7 @@ test('currentReasoningEffort reads the live value and defaults missing, empty or
   assert.equal(currentReasoningEffort(undefined), 'low')
 })
 
-test('the selected effort wins only when the resolved model advertises it; otherwise the low-first fallback applies', () => {
+test('the selected effort wins only when the resolved model advertises it; otherwise the lowest-tier fallback applies', () => {
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseekEfforts }, 'low'), 'low', 'low is the default enabled level')
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseekEfforts }, undefined), 'low', 'missing preference still defaults to low')
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseekEfforts }, 'off'), 'off', 'off closes thinking when the model publishes it')
@@ -100,7 +100,7 @@ test('the selected effort wins only when the resolved model advertises it; other
   assert.equal(pickOptimizationReasoningEffort({ reasoning: thirdPartyInfo.reasoning }, 'turbo'), 'turbo', 'opaque third-party ids are passed through unchanged')
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseekEfforts }, 'turbo'), 'low', 'an unpublished saved value falls back to low')
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseekEfforts }, ''), 'low')
-  assert.equal(pickOptimizationReasoningEffort({ reasoning: { defaultEffort: 'medium', efforts: [{ id: 'medium' }, { id: 'high' }] } }, 'low'), 'medium', 'fallback follows the adapter default when low is unavailable')
+  assert.equal(pickOptimizationReasoningEffort({ reasoning: { defaultEffort: 'medium', efforts: [{ id: 'medium' }, { id: 'high' }] } }, 'low'), 'medium', 'the fallback takes the lowest published tier when the saved one is unavailable')
   assert.equal(pickOptimizationReasoningEffort({}, 'off'), undefined, 'models without reasoning metadata never receive an invented option')
   assert.equal(pickOptimizationReasoningEffort(undefined, 'off'), undefined, 'failed metadata lookup falls back by omitting the effort')
 })
@@ -163,7 +163,7 @@ test('handleOptimizeRequest still succeeds with the default fallback when select
 
 test('handleReasoningEffortsRequest returns the active session model efforts from exact adapter metadata', async () => {
   const { ctx } = harness({ info: thirdPartyInfo })
-  const response = await handleReasoningEffortsRequest(ctx, effortsRequest('s1'))
+  const response = await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   assert.deepEqual(await response.json(), {
@@ -171,12 +171,15 @@ test('handleReasoningEffortsRequest returns the active session model efforts fro
     model: { provider: 'third-party', id: 'vendor-model', name: 'Vendor Model' },
     efforts: thirdPartyInfo.reasoning.efforts,
     defaultEffort: 'medium',
+    modelSource: 'auxiliary',
+    effectiveSource: 'primary',
+    auxiliaryAvailable: false,
   })
 })
 
 test('handleReasoningEffortsRequest reads DeepSeek official model metadata including off, low, high and max', async () => {
   const { ctx } = harness({ info: deepseekEfforts })
-  const payload = await (await handleReasoningEffortsRequest(ctx, effortsRequest('s1'))).json()
+  const payload = await (await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))).json()
   assert.equal(payload.ok, true)
   assert.deepEqual(payload.model, { provider: 'third-party', id: 'vendor-model', name: 'Model' })
   assert.deepEqual(payload.efforts.map(effort => effort.id), ['off', 'low', 'high', 'max'])
@@ -187,7 +190,7 @@ test('handleReasoningEffortsRequest uses the deployment default when no active s
   const lookedUp = []
   const llm = { async resolveModelInfo(provider, model) { lookedUp.push([provider, model]); return { provider, id: model, name: 'Default Model', reasoning: deepseekEfforts } } }
   const ctx = { llm, get(name) { if (name === 'agents') return { get() { return undefined } }; if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) }; return undefined } }
-  const response = await handleReasoningEffortsRequest(ctx, effortsRequest())
+  const response = await handleReasoningEffortsRequest(ctx, config(), effortsRequest())
   assert.equal(response.status, 200)
   const payload = await response.json()
   assert.deepEqual(lookedUp, [['default-provider', 'default-model']])
@@ -197,9 +200,9 @@ test('handleReasoningEffortsRequest uses the deployment default when no active s
 
 test('handleReasoningEffortsRequest reports unsupported models as an empty supported list rather than inventing levels', async () => {
   const { ctx } = harness({ info: { name: 'Plain model' } })
-  const response = await handleReasoningEffortsRequest(ctx, effortsRequest('s1'))
+  const response = await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))
   assert.equal(response.status, 200)
-  assert.deepEqual(await response.json(), { ok: true, model: { provider: 'third-party', id: 'vendor-model', name: 'Plain model' }, efforts: [] })
+  assert.deepEqual(await response.json(), { ok: true, model: { provider: 'third-party', id: 'vendor-model', name: 'Plain model' }, efforts: [], modelSource: 'auxiliary', effectiveSource: 'primary', auxiliaryAvailable: false })
 })
 
 test('handleReasoningEffortsRequest filters malformed/duplicate metadata and drops unknown defaults', async () => {
@@ -207,7 +210,7 @@ test('handleReasoningEffortsRequest filters malformed/duplicate metadata and dro
     { id: 'off', name: 'Off', extra: 'private' }, { id: 'off', name: 'Duplicate' }, { id: '   ', name: 'Blank' }, null, { id: 'high' },
   ] } }
   const { ctx } = harness({ info })
-  const payload = await (await handleReasoningEffortsRequest(ctx, effortsRequest('s1'))).json()
+  const payload = await (await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))).json()
   assert.deepEqual(payload.efforts, [{ id: 'off', name: 'Off' }, { id: 'high', name: 'high' }])
   assert.equal('defaultEffort' in payload, false)
   assert.equal('extra' in payload.efforts[0], false)
@@ -215,17 +218,17 @@ test('handleReasoningEffortsRequest filters malformed/duplicate metadata and dro
 
 test('handleReasoningEffortsRequest gives safe failures for missing model, missing service and adapter exceptions', async () => {
   const noModel = { llm: {}, get() { return undefined } }
-  const missing = await handleReasoningEffortsRequest(noModel, effortsRequest('s1'))
+  const missing = await handleReasoningEffortsRequest(noModel, config(), effortsRequest('s1'))
   assert.equal(missing.status, 503)
   assert.equal((await missing.json()).error.code, 'NO_MODEL')
 
   const { ctx } = harness()
-  const unavailable = await handleReasoningEffortsRequest({ ...ctx, llm: {} }, effortsRequest('s1'))
+  const unavailable = await handleReasoningEffortsRequest({ ...ctx, llm: {} }, config(), effortsRequest('s1'))
   assert.equal(unavailable.status, 502)
   assert.equal((await unavailable.json()).error.code, 'MODEL_EFFORTS_UNAVAILABLE')
 
   const failing = harness({ metadataFails: true })
-  const failure = await handleReasoningEffortsRequest(failing.ctx, effortsRequest('s1'))
+  const failure = await handleReasoningEffortsRequest(failing.ctx, config(), effortsRequest('s1'))
   assert.equal(failure.status, 502)
   const payload = await failure.json()
   assert.equal(payload.ok, false)
