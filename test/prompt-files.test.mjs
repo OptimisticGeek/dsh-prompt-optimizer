@@ -159,7 +159,7 @@ test('asset normalization and placeholder substitution never reinterpret prompt 
   const customPrompt = '自定义智能提示词 {{scenes}}\n\n## 待优化正文\n\n{{input}}'
   const customGroups = [{ id: 'x', label: 'X角色', description: '', prompt: '正文保留 {{basePrompt}} {{input}} 字面量' }]
   const sys = kit.buildOptimizationSystemPrompt({ smartPrompt: customPrompt, groups: customGroups })
-  assert.equal(sys, '自定义智能提示词 ### X角色\n\n正文保留 {{basePrompt}} {{input}} 字面量', 'role values are inserted once and literal braces stay untouched')
+  assert.equal(sys, '自定义智能提示词 ### X角色\n\n正文保留 {{basePrompt}} {{input}} 字面量' + '\n\n' + kit.REFINEMENT_RULES, 'role values are inserted once, literal braces stay untouched, and the refinement clause closes the prompt')
   const user = kit.buildOptimizationUserPrompt('原文 {{input}} $& 引号“保留”', { smartPrompt: customPrompt })
   assert.equal(user, '## 待优化原文\n\n原文 {{input}} $& 引号“保留”', 'user text is appended byte for byte without second-pass substitution')
   const explicitUser = kit.buildOptimizationUserPrompt('X {{roleLabel}}', { smartPrompt: '没有注入段的自定义规则' })

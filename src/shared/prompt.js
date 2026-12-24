@@ -301,6 +301,20 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     return profile.join('\n')
   }
 
+  /**
+   * Code-owned refinement clause, appended to every assembled optimization
+   * system prompt: keep each rewrite leaner than the draft without ever
+   * dropping constraints, variables or acceptance criteria.
+   */
+  const REFINEMENT_RULES = [
+    '## 精炼原则',
+    '',
+    '- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。',
+    '- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。',
+    '- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。',
+    '- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。',
+  ].join('\n')
+
   function buildOptimizationSystemPrompt({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt(smartPrompt)
     const allGroups = Array.isArray(groups) ? groups : parsePromptGroups(groups)
@@ -311,12 +325,13 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     const focused = isSmartGroupId(selectedId) ? list : (picked === undefined ? [] : [picked])
     let systemSource = effectivePrompt
     if (!systemSource.includes('{{scenes}}')) {
-      if (focused.length === 0 || defaultSceneBlock === '') return systemSource
+      if (focused.length === 0 || defaultSceneBlock === '') return `${systemSource}\n\n${REFINEMENT_RULES}`
       systemSource += '\n\n' + defaultSceneBlock
     }
     const sceneProfiles = focused.map(smartSceneProfile).join('\n\n')
     const rendered = renderTemplate(SMART_PROMPT_FILENAME, 'system', systemSource, { scenes: sceneProfiles })
-    return sceneProfiles === '' ? rendered.replace(/\n{3,}/gu, '\n\n').trim() : rendered
+    const base = sceneProfiles === '' ? rendered.replace(/\n{3,}/gu, '\n\n').trim() : rendered
+    return `${base}\n\n${REFINEMENT_RULES}`
   }
 
   /**
@@ -340,6 +355,7 @@ export function createPromptKit({ smartDefault, sceneFiles } = {}) {
     isSmartGroupId, serializePromptGroups, getBuiltinPromptGroups, normalizeSystemPrompt, resolveSmartPrompt,
     parsePromptGroups, enabledPromptGroups, findPromptGroup, resolveGroupSelection, resolveSelectedGroup,
     buildOptimizationSystemPrompt, buildOptimizationUserPrompt,
+    REFINEMENT_RULES,
     templates,
   })
 }

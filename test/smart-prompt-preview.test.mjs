@@ -48,7 +48,7 @@ test('readable prompt view keeps rendered wording and exposes the role quote, hi
   const blocks = parseReadablePrompt(preview.text)
   const topHeadings = blocks.filter(block => block.type === 'heading' && block.level === 2).map(block => block.text)
   assert.ok(topHeadings.length >= 2)
-  assert.deepEqual(topHeadings.slice(-3), ['职业', '最近会话', '待优化原文'], 'code-owned role, history and input blocks stay visible as headings')
+  assert.deepEqual(topHeadings.slice(-4), ['职业', '精炼原则', '最近会话', '待优化原文'], 'code-owned role, refinement, history and input blocks stay visible as headings')
   for (const group of groups) {
     const index = blocks.findIndex(block => block.type === 'heading' && block.level === 3 && block.text === group.label)
     assert.ok(index >= 0, 'role name is rendered under 职业: ' + group.label)

@@ -136,6 +136,8 @@ test('smart injects each role as a titled blockquote and guidance; a concrete ro
   assert.equal(smart.includes('{{input}}'), false, 'no input placeholder leaks into system')
   assert.equal(smart.includes('触发条件：'), false, 'trigger conditions are no longer injected')
   assert.equal(smart.includes('侧重点：'), false, 'roles are injected directly without the old wrapper label')
+  assert.ok(smart.includes('## 精炼原则'), 'the code-owned refinement clause closes the assembled system prompt')
+  assert.ok(smart.endsWith('- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。'), 'the clause is the final block')
   for (const group of groups) {
     const block = `### ${group.label}\n> ${group.description}\n\n${group.prompt}`
     assert.ok(smart.includes(block), 'smart mode renders the role title, blockquote description and guidance for ' + group.label)
@@ -154,7 +156,9 @@ test('smart injects each role as a titled blockquote and guidance; a concrete ro
   assert.equal(smartTwo.includes('### 软件测试'), true)
   assert.equal(focusedTwo.length < smartTwo.length, true)
   assert.equal(focusedTwo.includes('### 软件测试'), false)
-  assert.equal(buildOptimizationSystemPrompt({ smartPrompt: '基础', groups: [] }), '基础')
+  const plain = buildOptimizationSystemPrompt({ smartPrompt: '基础', groups: [] })
+  assert.ok(plain.startsWith('基础\n\n'), 'a custom prompt without the scenes placeholder keeps its own text first')
+  assert.ok(plain.endsWith('## 精炼原则\n\n- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。\n- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。\n- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。\n- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。'), 'the refinement clause closes even the placeholder-less path')
   assert.ok(buildOptimizationSystemPrompt({ smartPrompt: '  ', groups, groupId: first.id }).includes('### ' + first.label + '\n> ' + first.description))
 })
 
