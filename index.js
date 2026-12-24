@@ -1320,21 +1320,13 @@ async function resolveOptimizationModelInfo({ llm, route, signal } = {}) {
   if (signal?.aborted) throw publicError("TIMEOUT");
   return info;
 }
-function pickReasoningEffort(info) {
-  const reasoning = info?.reasoning;
-  const efforts = Array.isArray(reasoning?.efforts) ? reasoning.efforts.map((effort) => effort?.id).filter((id) => typeof id === "string" && id !== "") : [];
-  if (efforts.length === 0) return void 0;
-  for (const preferred of [OPTIMIZATION_REASONING_EFFORT, reasoning?.defaultEffort]) {
-    if (typeof preferred === "string" && efforts.includes(preferred)) return preferred;
-  }
-  const nonOff = efforts.filter((effort) => effort !== "off");
-  return nonOff.length > 0 ? nonOff[nonOff.length - 1] : efforts[efforts.length - 1];
-}
 function pickOptimizationReasoningEffort(info, preferredEffort) {
   const efforts = Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts.map((effort) => effort?.id).filter((id) => typeof id === "string" && id !== "") : [];
+  if (efforts.length === 0) return void 0;
   const wanted = normalizeReasoningEffort(preferredEffort);
   if (wanted !== "" && efforts.includes(wanted)) return wanted;
-  return pickReasoningEffort(info);
+  const enabled = efforts.filter((effort) => effort !== "off");
+  return enabled.length > 0 ? enabled[0] : efforts[0];
 }
 async function streamModelText({ llm, route, systemPrompt, messages, signal, maxTokens, reasoningEffort, onDelta }) {
   if (!llm || typeof llm.stream !== "function") throw publicError("LLM_UNAVAILABLE");
@@ -1429,6 +1421,52 @@ async function runOptimization({ llm, route, systemPrompt, smartPrompt, conversa
   if (optimizedText === "") throw publicError("EMPTY_OPTIMIZED");
   if (EMPTY_INPUT_META_REPLY.test(optimizedText)) throw publicError("MODEL_MISSING_INPUT");
   return { optimizedText };
+}
+
+// src/host/auxiliary-route.js
+var AUXILIARY_MODEL_SERVICE = "auxiliaryModel";
+function getAuxiliaryModelService(ctx) {
+  try {
+    return ctx?.get?.(AUXILIARY_MODEL_SERVICE) ?? ctx?.[AUXILIARY_MODEL_SERVICE] ?? void 0;
+  } catch {
+    return void 0;
+  }
+}
+function validRoute(selection) {
+  return selection !== null && typeof selection === "object" && typeof selection.provider === "string" && selection.provider !== "" && typeof selection.model === "string" && selection.model !== "";
+}
+async function resolveSharedAuxiliaryRoute({ service, llm, signal }) {
+  try {
+    const config = service?.config;
+    const selection = typeof config?.model?.get === "function" ? config.model.get() : void 0;
+    if (validRoute(selection)) return { provider: selection.provider, model: selection.model };
+    if (selection === "automatic" && typeof llm?.isModelInCatalog === "function") {
+      for (const candidate of Array.isArray(config?.candidates) ? config.candidates : []) {
+        if (!validRoute(candidate)) continue;
+        if (signal?.aborted === true) return void 0;
+        try {
+          if (await llm.isModelInCatalog(candidate.provider, candidate.model)) {
+            return { provider: candidate.provider, model: candidate.model };
+          }
+        } catch {
+        }
+      }
+    }
+  } catch {
+  }
+  return void 0;
+}
+async function resolveEffectiveModelRoute({ ctx, sessionId, modelSource, signal } = {}) {
+  const primary = resolveModelRoute(ctx, sessionId);
+  const service = getAuxiliaryModelService(ctx);
+  const auxiliaryAvailable = service !== void 0;
+  if (modelSource !== "auxiliary" || service === void 0) {
+    return { route: primary, source: "primary", auxiliaryAvailable };
+  }
+  const llm = ctx?.llm ?? ctx?.get?.("llm");
+  const route = await resolveSharedAuxiliaryRoute({ service, llm, signal });
+  if (route === void 0) return { route: primary, source: "primary", auxiliaryAvailable: true };
+  return { route, source: "auxiliary", auxiliaryAvailable: true };
 }
 
 // src/host/compat.js
@@ -1720,6 +1758,19 @@ function readConversationContext(ctx, sessionId, options) {
   }
 }
 
+// src/shared/model-source.js
+var MODEL_SOURCE_AUXILIARY = "auxiliary";
+var MODEL_SOURCE_PRIMARY = "primary";
+var DEFAULT_MODEL_SOURCE = MODEL_SOURCE_AUXILIARY;
+var MODEL_SOURCES = Object.freeze([
+  Object.freeze({ id: MODEL_SOURCE_AUXILIARY, label: "辅助模型" }),
+  Object.freeze({ id: MODEL_SOURCE_PRIMARY, label: "主模型" })
+]);
+function normalizeModelSource(value) {
+  const source = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return source === MODEL_SOURCE_PRIMARY ? MODEL_SOURCE_PRIMARY : DEFAULT_MODEL_SOURCE;
+}
+
 // src/shared/mouse-strategy.js
 var OPTIMIZE_MOUSE_ACTIONS = Object.freeze([
   Object.freeze({ id: "off", label: "关闭" }),
@@ -1758,6 +1809,10 @@ var Config = Schema.object({
   optimizeSendDelayMs: Schema.number().default(DEFAULT_OPTIMIZE_SEND_DELAY_MS).volatile(),
   /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
   reasoningEffort: Schema.string().default(DEFAULT_REASONING_EFFORT).volatile(),
+  /** Optimizer model source: 'auxiliary' (default) follows DSH's shared auxiliary model; 'primary' uses the session model. Releases without the auxiliary-model service always resolve to the primary model. */
+  modelSource: Schema.string().default(DEFAULT_MODEL_SOURCE).volatile(),
+  /** When enabled, a native send of an un-optimized draft is rewritten once before submitting; already-optimized drafts pass through untouched. Default off. */
+  preSendOptimize: Schema.boolean().default(false).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: Schema.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
@@ -1788,13 +1843,17 @@ function writeOptimizationLog(ctx, record) {
 function currentReasoningEffort(config) {
   return normalizeReasoningEffort(readConfigValue(config?.reasoningEffort, DEFAULT_REASONING_EFFORT), DEFAULT_REASONING_EFFORT);
 }
-async function handleReasoningEffortsRequest(ctx, request) {
+function currentModelSource(config) {
+  return normalizeModelSource(readConfigValue(config?.modelSource, DEFAULT_MODEL_SOURCE));
+}
+async function handleReasoningEffortsRequest(ctx, config, request) {
   let sessionId;
   try {
     sessionId = new URL(request.url).searchParams.get("sessionId")?.trim() || void 0;
   } catch {
   }
-  const route = resolveModelRoute(ctx, sessionId);
+  const modelSource = currentModelSource(config);
+  const { route, source, auxiliaryAvailable } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource });
   if (route === void 0) {
     return json({ ok: false, error: { code: "NO_MODEL", message: "未找到当前会话或默认模型，无法读取思考档位。" } }, 503);
   }
@@ -1830,7 +1889,10 @@ async function handleReasoningEffortsRequest(ctx, request) {
       name: typeof info?.name === "string" && info.name.trim() !== "" ? info.name : route.model
     },
     efforts,
-    ...defaultEffort === void 0 ? {} : { defaultEffort }
+    ...defaultEffort === void 0 ? {} : { defaultEffort },
+    modelSource,
+    effectiveSource: source,
+    auxiliaryAvailable
   });
 }
 function currentSystemPrompt(config) {
@@ -1889,7 +1951,7 @@ async function handleOptimizeRequest(ctx, config, request) {
     else clientSignal.addEventListener("abort", abortOnClientCancel, { once: true });
   }
   try {
-    const route = resolveModelRoute(ctx, sessionId);
+    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) });
     if (route === void 0) throw publicError("NO_MODEL");
     const llm = ctx?.llm ?? ctx?.get?.("llm");
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
@@ -1913,6 +1975,8 @@ async function handleOptimizeRequest(ctx, config, request) {
       success: true,
       sessionId,
       groupId: group.id,
+      modelSource: modelSourceUsed,
+      model: `${route.provider}/${route.model}`,
       contextChars: Array.from(conversationContext).length,
       before: text,
       after: optimizedText
@@ -2013,7 +2077,7 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
       const run = async () => {
         try {
           if (closed || runtime.signal.aborted) return;
-          const route = resolveModelRoute(ctx, sessionId);
+          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) });
           if (route === void 0) throw publicError("NO_MODEL");
           const llm = ctx?.llm ?? ctx?.get?.("llm");
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
@@ -2043,6 +2107,8 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
             success: true,
             sessionId,
             groupId: group.id,
+            modelSource: modelSourceUsed,
+            model: `${route.provider}/${route.model}`,
             contextChars: Array.from(conversationContext).length,
             before: text,
             after: optimizedText
@@ -2112,7 +2178,7 @@ function apply(ctx, config) {
       path: `${API_PREFIX}/reasoning-efforts`,
       methods: ["GET"],
       requestBody: "buffered",
-      fetch: (request) => handleReasoningEffortsRequest(ctx, request)
+      fetch: (request) => handleReasoningEffortsRequest(ctx, config, request)
     }));
   });
 }
@@ -2120,6 +2186,7 @@ export {
   Config,
   apply,
   currentExpertPrompt,
+  currentModelSource,
   currentOptimizationProfile,
   currentReasoningEffort,
   currentSystemPrompt,

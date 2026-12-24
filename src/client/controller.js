@@ -17,8 +17,11 @@ function asMessage(error) {
 /**
  * Owns everything that must stay consistent across the toolbar and submit
  * wrapper: per-session states, cancellation, refill and undo, scene selection
- * and one-shot explicit optimize-and-send. Ordinary native sends are never
- * intercepted for optimization. React components only render immutable snapshots.
+ * and one-shot explicit optimize-and-send. Ordinary native sends pass through
+ * untouched unless the optional pre-send optimization switch is enabled, in
+ * which case an un-optimized draft is rewritten once before its submit resumes
+ * and an already-optimized draft is never rewritten. React components only
+ * render immutable snapshots.
  */
 export class PromptOptimizerController {
   constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
@@ -79,6 +82,7 @@ export class PromptOptimizerController {
     this.selectedGroupId = typeof value.selectedGroupId === 'string' && value.selectedGroupId !== '' ? value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID
     this.optimizeSendDelayMs = normalizeSendDelayMs(value.optimizeSendDelayMs)
     this.groups = parsePromptGroups(value.groupsJson)
+    this.preSendOptimize = value.preSendOptimize === true
   }
 
   async writeSetting(field, value, rejectionMessage, failureMessage) {
@@ -197,7 +201,12 @@ export class PromptOptimizerController {
     try { return this.writeDraft(sessionId, op.original, op.actions) } catch { return false }
   }
 
-  /** Finish a reviewed optimize-and-send countdown. The native submit is still attempted at most once. */
+  /**
+   * Finish a reviewed optimize-and-send countdown. The native submit is still
+   * attempted at most once. The settled state is published before the resume so
+   * a pre-send gate re-entering through the wrapped submit sees the optimized
+   * draft as already optimized and lets the native submit through.
+   */
   completePendingSend(sessionId, op) {
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
     op.timer = null
@@ -211,9 +220,9 @@ export class PromptOptimizerController {
     }
     this.ops.delete(sessionId)
     try {
+      this.setState(sessionId, { ...baseState, status: 'sent' })
       op.resume()
       this.pendingResumes.delete(sessionId)
-      this.setState(sessionId, { ...baseState, status: 'sent' })
     } catch {
       this.pendingResumes.delete(sessionId)
       this.setState(sessionId, { ...baseState, status: 'success' })
@@ -328,6 +337,8 @@ export class PromptOptimizerController {
     const changed = optimized !== original
     const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId }
     if (mode === 'send' && typeof op.resume === 'function') {
+      // The explicit gesture and the pre-send gate share one contract: the
+      // configured cancellable wait runs after the rewrite, zero submits now.
       const delayMs = normalizeSendDelayMs(this.optimizeSendDelayMs)
       op.expectedDraft = optimized
       op.previewActive = true
@@ -494,16 +505,49 @@ export class PromptOptimizerController {
     return true
   }
 
-  /** Decide what a native composer submit should do right now. */
+  /**
+   * Decide what a native composer submit should do right now. With the pre-send
+   * optimization switch enabled, a non-empty draft that this session has not
+   * already optimized is owned by one optimization pass: the submit is blocked
+   * and resumes itself through the captured native submit after the rewrite.
+   * Already-optimized drafts and every other case pass through untouched.
+   */
   beforeSubmit(shell) {
     if (this.disposed) return { action: 'pass', clear: false }
     const sessionId = this.shellSessions.get(shell)
     if (sessionId === undefined) return { action: 'pass', clear: false }
     const state = this.states.get(sessionId)
     if (this.ops.has(sessionId) || state?.status === 'loading') return { action: 'block', clear: false }
-    // Ordinary sends always pass through untouched. Only an explicit
-    // optimize-and-send operation owns its native submit callback.
+    if (this.preSendOptimize && this.shellAllowsTextRefill(sessionId)) {
+      const live = this.readDraft(sessionId, undefined)
+      if (typeof live === 'string' && live.trim() !== '') {
+        const alreadyOptimized = (state?.status === 'success' || state?.status === 'sent') && state.optimized === live
+        if (!alreadyOptimized) {
+          this.beginPreSendOptimize(sessionId, live, shell)
+          return { action: 'block', clear: false }
+        }
+      }
+    }
     return { action: 'pass', clear: state !== undefined && state.status !== 'idle' }
+  }
+
+  /**
+   * One pre-send optimization pass for an intercepted submit: rewrite the
+   * captured draft, run the same cancellable send-delay wait as the explicit
+   * gesture, then resume the shell's original native submit exactly once.
+   * Failures keep the draft, publish an error state and leave the send blocked,
+   * so the next explicit send retries instead of silently sending un-optimized.
+   */
+  beginPreSendOptimize(sessionId, text, shell) {
+    const nativeSubmit = this.nativeSubmits.get(shell)
+    if (typeof nativeSubmit !== 'function') {
+      this.setState(sessionId, { status: 'error', mode: 'send', original: text, message: '发送前优化未能连接消息输入区，内容未发送，原文未改动。' })
+      return
+    }
+    void this.optimize(sessionId, {
+      mode: 'send', text,
+      resume: () => nativeSubmit('queue', 'click'),
+    }).catch(() => {})
   }
 
   /**

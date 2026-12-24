@@ -155,14 +155,14 @@ test('built browser bundle has no dock, notice, undo-time copy or result preview
 test('built bundle exposes built-in roles, the explicit optimize button with hold-slide wiring, retired auto-flag cleanup and single-request behavior', async () => {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   const uiSource = await loadUiSource()
-  for (const text of ['优化', '正在优化预览…', '完成后保留优化稿供选择', '完成后自动发送', '取消优化并恢复原文', '选择改写角色并执行优化', '将按智能模式', '已选中', '左键：${describeMouseActionEffect(left)}；右键：${describeMouseActionEffect(right)}。${waits}', '发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒。', '优化并发送', '撤回本次优化，恢复原文。', 'canUndoRef', 'handleUndoResult', '左键动作', '右键动作', '关闭', '仅优化', '优化并发送', '发送前等待（毫秒）', '新建改写角色', '恢复默认设置', '确认恢复全部默认', '改写规则', '角色与工作规则', '改写角色', '提示词预览', '智能匹配', '角色改写要求', '功能说明', '思考档位', '刷新']) {
+  for (const text of ['优化', '正在优化预览…', '完成后保留优化稿供选择', '完成后自动发送', '取消优化并恢复原文', '选择改写角色并执行优化', '将按智能模式', '已选中', '左键：${describeMouseActionEffect(left)}；右键：${describeMouseActionEffect(right)}。${waits}', '发送前等待 ${formatWaitSeconds(sendDelayMs)} 秒。', '优化并发送', '撤回本次优化，恢复原文。', 'canUndoRef', 'handleUndoResult', '左键动作', '右键动作', '关闭', '仅优化', '优化并发送', '发送前等待（毫秒）', '发送前优化', '新建改写角色', '恢复默认设置', '确认恢复全部默认', '改写规则', '角色与工作规则', '改写角色', '提示词预览', '智能匹配', '角色改写要求', '功能说明', '思考档位', '刷新']) {
     assert.ok(source.includes(text), `missing new UI text: ${text}`)
   }
   assert.equal(uiSource.includes('基础提示词'), false, 'old base-prompt wording is fully renamed to 智能提示词')
   for (const role of DEFAULT_PROMPT_GROUPS.map(group => group.label)) {
     assert.ok(source.includes(role), `missing built-in role in browser bundle: ${role}`)
   }
-  for (const stale of ['发送前优化', '提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送', '新建场景', '编辑场景', '删除场景', '优化场景', '默认场景', '智能场景', '适用请求', '触发条件', 'groupTriggers']) {
+  for (const stale of ['提示词分组', '新建分组', '恢复内置分组', '恢复内置场景', '确认恢复内置', '已智能优化并发送', '新建场景', '编辑场景', '删除场景', '优化场景', '默认场景', '智能场景', '适用请求', '触发条件', 'groupTriggers']) {
     assert.equal(uiSource.includes(stale), false, `old UI text should be removed from client code: ${stale}`)
   }
   for (const unrequested of ['未选择场景', '仅通用规则', '全部场景', '通用场景', 'smart-v2', 'normalizeStoredSceneId']) {
@@ -190,8 +190,8 @@ test('built bundle exposes built-in roles, the explicit optimize button with hol
   assert.equal(uiSource.includes('routePromptGroup'), false)
   assert.equal(source.includes('正在优化…'), false, 'old icon-button loading copy is removed')
   assert.equal(source.includes('正在优化提示词…'), true, 'explicit optimize-and-send busy overlay copy remains')
-  // The automatic-optimization switch is fully retired; explicit optimize-only
-  // click and hold-slide career selection with one-shot send replace it.
+  // The old automatic-optimization switch artifacts stay retired; the opt-in
+  // pre-send switch is a separate setting (preSendOptimize) with its own wiring.
   for (const removed of ['"data-dsh-po-action": "auto"', '"data-dsh-po-action": "settings-auto"', 'controller.setAuto(!autoEnabled)', '"aria-checked": autoEnabled', 'aria-label": "自动优化"', 'role: "switch",\n                aria-checked: draft.auto']) {
     assert.equal(source.includes(removed), false, `retired auto-optimization UI/controller artifact remains: ${removed}`)
   }
@@ -291,7 +291,7 @@ test('redesigned settings ship the plain-language labels, native form structure 
   }
   assert.ok(settings.includes("from './settings.jsx'") === false)
   assert.ok((await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8')).includes("from './settings.jsx'"))
-  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'modelSource', 'reasoningEffort', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
+  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'modelSource', 'preSendOptimize', 'reasoningEffort', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
     assert.ok(bundle.includes(`"data-dsh-po-field": "${field}"`), `missing editable field: ${field}`)
   }
   assert.equal(settings.includes('data-dsh-po-field="selectedGroupId"'), false, 'the legacy default-role selector is no longer a primary settings control')

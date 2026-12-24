@@ -402,6 +402,7 @@ export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseLeftAction']), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left }),
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseRightAction']), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeSendDelayMs']), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
+  Object.freeze({ op: 'set', path: Object.freeze(['preSendOptimize']), value: false }),
   Object.freeze({ op: 'set', path: Object.freeze(['modelSource']), value: DEFAULT_MODEL_SOURCE }),
   Object.freeze({ op: 'set', path: Object.freeze(['reasoningEffort']), value: DEFAULT_REASONING_EFFORT }),
   Object.freeze({ op: 'set', path: Object.freeze(['selectedGroupId']), value: DEFAULT_SELECTED_GROUP_ID }),
@@ -421,6 +422,7 @@ const DEFAULT_FIELD_NAMES = Object.freeze({
   optimizeMouseLeftAction: '左键动作',
   optimizeMouseRightAction: '右键动作',
   optimizeSendDelayMs: '发送前等待',
+  preSendOptimize: '发送前优化',
   modelSource: '优化模型',
   reasoningEffort: '思考档位',
   selectedGroupId: '兼容的默认改写角色',
@@ -442,7 +444,7 @@ export function PromptOptimizerSettings({ controller, form }) {
   const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS
   const acceptedModelSource = ready ? normalizeModelSource(accepted.modelSource) : ''
   const acceptedKey = ready
-    ? [config.revision ?? '', acceptedModelSource, accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
+    ? [config.revision ?? '', acceptedModelSource, accepted.preSendOptimize === true, accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
     : ''
 
   const [draft, setDraft] = useState(() => createSettingsDraft(accepted))
@@ -577,6 +579,12 @@ export function PromptOptimizerSettings({ controller, form }) {
   const handleModelSourceChange = useCallback((event) => {
     if (locked) return
     setDraft(previous => ({ ...previous, modelSource: normalizeModelSource(event.target.value) }))
+    markEdited()
+  }, [locked, markEdited])
+
+  const handlePreSendOptimizeToggle = useCallback(() => {
+    if (locked) return
+    setDraft(previous => ({ ...previous, preSendOptimize: previous.preSendOptimize !== true }))
     markEdited()
   }, [locked, markEdited])
 
@@ -915,6 +923,25 @@ export function PromptOptimizerSettings({ controller, form }) {
               data-dsh-po-field="optimizeSendDelayMs"
             />
             {evaluation.sendDelayError ? <p id="dsh-po-send-delay-error" role="alert" className="dsh-po-error">{evaluation.sendDelayError}</p> : null}
+          </div>
+          <div className="dsh-po-field" data-dsh-po-pre-send-settings="">
+            <label className="dsh-po-label" htmlFor="dsh-po-pre-send-optimize">发送前优化</label>
+            <div className="dsh-po-control">
+              <button
+                type="button"
+                id="dsh-po-pre-send-optimize"
+                role="switch"
+                aria-checked={draft.preSendOptimize === true ? 'true' : 'false'}
+                className="dsh-po-switch"
+                disabled={locked}
+                onClick={handlePreSendOptimizeToggle}
+                aria-describedby="dsh-po-pre-send-hint"
+                data-dsh-po-field="preSendOptimize"
+              >
+                <span className="dsh-po-switch-thumb" />
+              </button>
+              <p id="dsh-po-pre-send-hint" className="dsh-po-hint">开启后，发送未优化的草稿会先优化一次，再经「发送前等待」可取消等待条提交；已优化内容原样发送、不重复优化。等待毫秒数设为 0 即改写完成立即发送。默认关闭。</p>
+            </div>
           </div>
         </div>
         <div className="dsh-po-disclosures">

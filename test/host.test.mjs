@@ -68,7 +68,7 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.autoIterateWithoutAsking.get(), false, 'retired workflow field stays parseable with its old default')
   assert.equal(Config({ selectedGroupId: SMART_GROUP_ID }).selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(Config({ selectedGroupId: 'dev' }).selectedGroupId.get(), 'dev')
-  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'historyConfigJson', 'iterationProfileId', 'iterationProfilesJson', 'modelSource', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeMouseStrategy', 'optimizeSendDelayMs', 'reasoningEffort', 'selectedGroupId', 'systemPrompt'])
+  assert.deepEqual(Object.keys(Config.dict).sort(), ['autoIterateWithoutAsking', 'expertPrompt', 'groupsJson', 'historyConfigJson', 'iterationProfileId', 'iterationProfilesJson', 'modelSource', 'optimizeBeforeSend', 'optimizeMouseButtonsSwapped', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeMouseStrategy', 'optimizeSendDelayMs', 'preSendOptimize', 'reasoningEffort', 'selectedGroupId', 'systemPrompt'])
   assert.equal(resolved.historyConfigJson.get(), '', 'empty history settings follow the built-in defaults')
   assert.deepEqual(parsePromptGroups(resolved.groupsJson.get()).map(group => group.label), getBuiltinPromptGroups().map(group => group.label))
 })

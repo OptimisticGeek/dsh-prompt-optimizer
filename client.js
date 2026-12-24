@@ -355,10 +355,16 @@ async function requestReasoningEfforts({ sessionId } = {}, signal, fetchImpl) {
     });
   }
   const defaultEffort = typeof payload.defaultEffort === "string" && seen.has(payload.defaultEffort) ? payload.defaultEffort : void 0;
+  const modelSource = typeof payload.modelSource === "string" && payload.modelSource !== "" ? payload.modelSource : void 0;
+  const effectiveSource = payload.effectiveSource === "auxiliary" || payload.effectiveSource === "primary" ? payload.effectiveSource : void 0;
+  const auxiliaryAvailable = typeof payload.auxiliaryAvailable === "boolean" ? payload.auxiliaryAvailable : void 0;
   return {
     model: { provider, id, name },
     efforts,
-    ...defaultEffort === void 0 ? {} : { defaultEffort }
+    ...defaultEffort === void 0 ? {} : { defaultEffort },
+    ...modelSource === void 0 ? {} : { modelSource },
+    ...effectiveSource === void 0 ? {} : { effectiveSource },
+    ...auxiliaryAvailable === void 0 ? {} : { auxiliaryAvailable }
   };
 }
 async function requestOptimization({ sessionId, text, groupId, mode }, signal, fetchImpl) {
@@ -744,6 +750,7 @@ var PromptOptimizerController = class {
     this.selectedGroupId = typeof value.selectedGroupId === "string" && value.selectedGroupId !== "" ? value.selectedGroupId : DEFAULT_SELECTED_GROUP_ID;
     this.optimizeSendDelayMs = normalizeSendDelayMs(value.optimizeSendDelayMs);
     this.groups = parsePromptGroups(value.groupsJson);
+    this.preSendOptimize = value.preSendOptimize === true;
   }
   async writeSetting(field, value, rejectionMessage, failureMessage) {
     const snapshot = this.form?.getSnapshot?.();
@@ -873,7 +880,12 @@ var PromptOptimizerController = class {
       return false;
     }
   }
-  /** Finish a reviewed optimize-and-send countdown. The native submit is still attempted at most once. */
+  /**
+   * Finish a reviewed optimize-and-send countdown. The native submit is still
+   * attempted at most once. The settled state is published before the resume so
+   * a pre-send gate re-entering through the wrapped submit sees the optimized
+   * draft as already optimized and lets the native submit through.
+   */
   completePendingSend(sessionId, op) {
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
     op.timer = null;
@@ -887,9 +899,9 @@ var PromptOptimizerController = class {
     }
     this.ops.delete(sessionId);
     try {
+      this.setState(sessionId, { ...baseState, status: "sent" });
       op.resume();
       this.pendingResumes.delete(sessionId);
-      this.setState(sessionId, { ...baseState, status: "sent" });
     } catch {
       this.pendingResumes.delete(sessionId);
       this.setState(sessionId, { ...baseState, status: "success" });
@@ -1171,14 +1183,50 @@ var PromptOptimizerController = class {
     });
     return true;
   }
-  /** Decide what a native composer submit should do right now. */
+  /**
+   * Decide what a native composer submit should do right now. With the pre-send
+   * optimization switch enabled, a non-empty draft that this session has not
+   * already optimized is owned by one optimization pass: the submit is blocked
+   * and resumes itself through the captured native submit after the rewrite.
+   * Already-optimized drafts and every other case pass through untouched.
+   */
   beforeSubmit(shell) {
     if (this.disposed) return { action: "pass", clear: false };
     const sessionId = this.shellSessions.get(shell);
     if (sessionId === void 0) return { action: "pass", clear: false };
     const state = this.states.get(sessionId);
     if (this.ops.has(sessionId) || state?.status === "loading") return { action: "block", clear: false };
+    if (this.preSendOptimize && this.shellAllowsTextRefill(sessionId)) {
+      const live = this.readDraft(sessionId, void 0);
+      if (typeof live === "string" && live.trim() !== "") {
+        const alreadyOptimized = (state?.status === "success" || state?.status === "sent") && state.optimized === live;
+        if (!alreadyOptimized) {
+          this.beginPreSendOptimize(sessionId, live, shell);
+          return { action: "block", clear: false };
+        }
+      }
+    }
     return { action: "pass", clear: state !== void 0 && state.status !== "idle" };
+  }
+  /**
+   * One pre-send optimization pass for an intercepted submit: rewrite the
+   * captured draft, run the same cancellable send-delay wait as the explicit
+   * gesture, then resume the shell's original native submit exactly once.
+   * Failures keep the draft, publish an error state and leave the send blocked,
+   * so the next explicit send retries instead of silently sending un-optimized.
+   */
+  beginPreSendOptimize(sessionId, text, shell) {
+    const nativeSubmit = this.nativeSubmits.get(shell);
+    if (typeof nativeSubmit !== "function") {
+      this.setState(sessionId, { status: "error", mode: "send", original: text, message: "发送前优化未能连接消息输入区，内容未发送，原文未改动。" });
+      return;
+    }
+    void this.optimize(sessionId, {
+      mode: "send",
+      text,
+      resume: () => nativeSubmit("queue", "click")
+    }).catch(() => {
+    });
   }
   /**
    * Explicit long-slide confirmation: optimize with a one-operation career
@@ -1421,13 +1469,11 @@ function reduceHoldSlide(state, event, { modeCount = 0 } = {}) {
     return { state: { ...state, selectedIndex, overTrigger }, action: null, consumeClick: true };
   }
   if (event.type === "up") {
-    if (state.phase === "revealed") {
-      if (Number.isInteger(state.selectedIndex) && state.selectedIndex >= 0 && state.selectedIndex < modeCount) {
-        return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: state.selectedIndex, button: state.button }, consumeClick: true };
-      }
-      if (state.overTrigger) {
-        return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: null, button: state.button }, consumeClick: true };
-      }
+    if (Number.isInteger(state.selectedIndex) && state.selectedIndex >= 0 && state.selectedIndex < modeCount) {
+      return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: state.selectedIndex, button: state.button }, consumeClick: true };
+    }
+    if (state.overTrigger) {
+      return { state: IDLE_GESTURE, action: { type: "optimize", modeIndex: null, button: state.button }, consumeClick: true };
     }
     return { state: IDLE_GESTURE, action: null, consumeClick: true };
   }
@@ -2199,6 +2245,19 @@ function normalizeReasoningEffort(value, fallback = "") {
   return effort === "" ? fallback : effort;
 }
 
+// src/shared/model-source.js
+var MODEL_SOURCE_AUXILIARY = "auxiliary";
+var MODEL_SOURCE_PRIMARY = "primary";
+var DEFAULT_MODEL_SOURCE = MODEL_SOURCE_AUXILIARY;
+var MODEL_SOURCES = Object.freeze([
+  Object.freeze({ id: MODEL_SOURCE_AUXILIARY, label: "辅助模型" }),
+  Object.freeze({ id: MODEL_SOURCE_PRIMARY, label: "主模型" })
+]);
+function normalizeModelSource(value) {
+  const source = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return source === MODEL_SOURCE_PRIMARY ? MODEL_SOURCE_PRIMARY : DEFAULT_MODEL_SOURCE;
+}
+
 // src/client/settings-draft.js
 function storedTexts(value) {
   const raw = value !== null && typeof value === "object" ? value : {};
@@ -2213,6 +2272,11 @@ function storedTexts(value) {
     sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
     // Missing/empty legacy values follow the default enabled low level.
     reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
+    // Missing/unknown values follow the auxiliary default; Host resolves an
+    // unavailable auxiliary model to the primary model at request time.
+    modelSource: normalizeModelSource(raw.modelSource),
+    // Opt-in pre-send rewrite gate; missing values stay off.
+    preSendOptimize: raw.preSendOptimize === true,
     groups: parsePromptGroups(raw.groupsJson),
     history: parseHistoryConfig(raw.historyConfigJson),
     systemStored: normalizeSystemPrompt(raw.systemPrompt),
@@ -2239,6 +2303,8 @@ function createSettingsDraft(value) {
     rightMouseAction: accepted.mouseActions.right,
     sendDelayMs: String(accepted.sendDelayMs),
     reasoningEffort: accepted.reasoningEffort,
+    modelSource: accepted.modelSource,
+    preSendOptimize: accepted.preSendOptimize,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === "" ? DEFAULT_SMART_PROMPT : accepted.systemStored,
     expertPrompt: accepted.expertStored === "" ? DEFAULT_EXPERT_PROMPT : accepted.expertStored,
@@ -2264,6 +2330,8 @@ function checkSettingsDraft(value, draft) {
   const normalizedSystem = normalizeSystemPrompt(draft.systemPrompt);
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt);
   const reasoningEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT);
+  const modelSource = normalizeModelSource(draft.modelSource);
+  const preSendOptimize = draft.preSendOptimize === true;
   const normalizedGroups = draft.groups.map(normalizeGroupDraft);
   const groupsJson = serializePromptGroups(normalizedGroups);
   const historyCheck = validateHistoryConfig(draft.history);
@@ -2301,6 +2369,8 @@ function checkSettingsDraft(value, draft) {
   const sendDelayError = delayValid ? "" : `请输入 0–${MAX_OPTIMIZE_SEND_DELAY_MS} 之间的整数毫秒数。`;
   const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing || historyInvalid || !delayValid;
   const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort;
+  const modelSourceDirty = modelSource !== accepted.modelSource;
+  const preSendOptimizeDirty = preSendOptimize !== accepted.preSendOptimize;
   const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction });
   const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right;
   const sendDelayDirty = !delayValid || sendDelayMs !== accepted.sendDelayMs;
@@ -2310,6 +2380,8 @@ function checkSettingsDraft(value, draft) {
   const historyDirty = historyCheck.ok ? historyConfigJson !== baselineHistoryConfigJson : true;
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected;
   const ops = [];
+  if (preSendOptimizeDirty) ops.push({ op: "set", path: ["preSendOptimize"], value: preSendOptimize });
+  if (modelSourceDirty) ops.push({ op: "set", path: ["modelSource"], value: modelSource });
   if (reasoningEffortDirty) ops.push({ op: "set", path: ["reasoningEffort"], value: reasoningEffort });
   if (mouseActionsDirty) {
     ops.push({ op: "set", path: ["optimizeMouseLeftAction"], value: mouseActions.left });
@@ -2324,7 +2396,7 @@ function checkSettingsDraft(value, draft) {
   if (historyDirty && historyCheck.ok) ops.push({ op: "set", path: ["historyConfigJson"], value: historyConfigJson });
   if (selectedDirty) ops.push({ op: "set", path: ["selectedGroupId"], value: selectedGroupId });
   return {
-    dirty: reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: preSendOptimizeDirty || modelSourceDirty || reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
@@ -2332,6 +2404,8 @@ function checkSettingsDraft(value, draft) {
     ops,
     baseline: {
       reasoningEffort: accepted.reasoningEffort,
+      modelSource: accepted.modelSource,
+      preSendOptimize: accepted.preSendOptimize,
       leftMouseAction: accepted.mouseActions.left,
       rightMouseAction: accepted.mouseActions.right,
       sendDelayMs: accepted.sendDelayMs,
@@ -2343,6 +2417,8 @@ function checkSettingsDraft(value, draft) {
     },
     normalized: {
       reasoningEffort,
+      modelSource,
+      preSendOptimize,
       leftMouseAction: mouseActions.left,
       rightMouseAction: mouseActions.right,
       sendDelayMs,
@@ -2631,6 +2707,8 @@ var GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseLeftAction"]), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.left }),
   Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseRightAction"]), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
   Object.freeze({ op: "set", path: Object.freeze(["optimizeSendDelayMs"]), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
+  Object.freeze({ op: "set", path: Object.freeze(["preSendOptimize"]), value: false }),
+  Object.freeze({ op: "set", path: Object.freeze(["modelSource"]), value: DEFAULT_MODEL_SOURCE }),
   Object.freeze({ op: "set", path: Object.freeze(["reasoningEffort"]), value: DEFAULT_REASONING_EFFORT }),
   Object.freeze({ op: "set", path: Object.freeze(["selectedGroupId"]), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: "set", path: Object.freeze(["systemPrompt"]), value: "" }),
@@ -2648,6 +2726,8 @@ var DEFAULT_FIELD_NAMES = Object.freeze({
   optimizeMouseLeftAction: "左键动作",
   optimizeMouseRightAction: "右键动作",
   optimizeSendDelayMs: "发送前等待",
+  preSendOptimize: "发送前优化",
+  modelSource: "优化模型",
   reasoningEffort: "思考档位",
   selectedGroupId: "兼容的默认改写角色",
   systemPrompt: "改写规则",
@@ -2667,10 +2747,11 @@ function PromptOptimizerSettings({ controller, form }) {
     legacySwapped: accepted.optimizeMouseButtonsSwapped === true
   }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS };
   const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS;
-  const acceptedKey = ready ? [config.revision ?? "", accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
+  const acceptedModelSource = ready ? normalizeModelSource(accepted.modelSource) : "";
+  const acceptedKey = ready ? [config.revision ?? "", acceptedModelSource, accepted.preSendOptimize === true, accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
   const [draft, setDraft] = (0, import_react2.useState)(() => createSettingsDraft(accepted));
   const [saveState, setSaveState] = (0, import_react2.useState)("idle");
-  const [effortState, setEffortState] = (0, import_react2.useState)({ status: "loading", efforts: [], model: null, error: "" });
+  const [effortState, setEffortState] = (0, import_react2.useState)({ status: "loading", efforts: [], model: null, error: "", auxiliaryAvailable: void 0, effectiveSource: void 0, configuredSource: void 0 });
   const [effortReloadKey, setEffortReloadKey] = (0, import_react2.useState)(0);
   const [panels, setPanels] = (0, import_react2.useState)({ standard: false, history: false, scenes: false, expert: false, preview: false });
   const [previewView, setPreviewView] = (0, import_react2.useState)("readable");
@@ -2696,7 +2777,7 @@ function PromptOptimizerSettings({ controller, form }) {
         abort?.abort();
       };
     }
-    setEffortState((previous) => ({ status: "loading", efforts: previous.efforts, model: previous.model, error: "" }));
+    setEffortState((previous) => ({ status: "loading", efforts: previous.efforts, model: previous.model, error: "", auxiliaryAvailable: previous.auxiliaryAvailable, effectiveSource: previous.effectiveSource, configuredSource: previous.configuredSource }));
     Promise.resolve().then(() => controller.loadReasoningEfforts({ signal: abort?.signal })).then((result) => {
       if (!active2) return;
       const seen = /* @__PURE__ */ new Set();
@@ -2711,7 +2792,10 @@ function PromptOptimizerSettings({ controller, form }) {
         });
       }
       const model = result?.model !== null && typeof result?.model === "object" ? result.model : null;
-      setEffortState({ status: efforts.length > 0 ? "ready" : "unsupported", efforts, model, error: "" });
+      const auxiliaryAvailable = typeof result?.auxiliaryAvailable === "boolean" ? result.auxiliaryAvailable : void 0;
+      const effectiveSource = result?.effectiveSource === "auxiliary" || result?.effectiveSource === "primary" ? result.effectiveSource : void 0;
+      const configuredSource = typeof result?.modelSource === "string" && result.modelSource !== "" ? result.modelSource : void 0;
+      setEffortState({ status: efforts.length > 0 ? "ready" : "unsupported", efforts, model, error: "", auxiliaryAvailable, effectiveSource, configuredSource });
     }).catch((error) => {
       if (!active2 || abort?.signal.aborted) return;
       const message = typeof error?.message === "string" && error.message.trim() !== "" ? error.message.trim() : UNAVAILABLE_EFFORTS_MESSAGE;
@@ -2722,7 +2806,7 @@ function PromptOptimizerSettings({ controller, form }) {
       active2 = false;
       abort?.abort();
     };
-  }, [controller, effortReloadKey]);
+  }, [controller, effortReloadKey, acceptedModelSource]);
   const evaluation = (0, import_react2.useMemo)(() => checkSettingsDraft(accepted, draft), [acceptedKey, draft]);
   const normalized = evaluation.normalized;
   const systemTooLong = normalized.systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS;
@@ -2745,6 +2829,7 @@ function PromptOptimizerSettings({ controller, form }) {
   const availableEfforts = effortState.efforts;
   const chosenEffortSupported = availableEfforts.some((effort) => effort.id === chosenEffort);
   const savedEffortUnsupported = effortState.status === "ready" && !chosenEffortSupported;
+  const modelSourceHint = effortState.auxiliaryAvailable === false ? "当前 DSH 版本不支持辅助模型，已自动使用主模型。" : effortState.auxiliaryAvailable === true && effortState.effectiveSource === "primary" && effortState.configuredSource === "auxiliary" ? "未找到可用的辅助模型，已使用主模型。" : effortState.status === "ready" && effortState.model !== null ? `当前生效：${effortState.model.name}（${effortState.effectiveSource === "auxiliary" ? "辅助模型" : "主模型"}）` : "辅助模型取自 DSH 设置中的共享辅助模型；主模型为当前会话的模型。";
   const markEdited = (0, import_react2.useCallback)(() => {
     setSaveState((previous) => previous === "saving" ? previous : "idle");
     setResetFeedback(null);
@@ -2772,6 +2857,16 @@ function PromptOptimizerSettings({ controller, form }) {
     setDraft((previous) => ({ ...previous, reasoningEffort: next }));
     markEdited();
   }, [effortState.efforts, locked, markEdited]);
+  const handleModelSourceChange = (0, import_react2.useCallback)((event) => {
+    if (locked) return;
+    setDraft((previous) => ({ ...previous, modelSource: normalizeModelSource(event.target.value) }));
+    markEdited();
+  }, [locked, markEdited]);
+  const handlePreSendOptimizeToggle = (0, import_react2.useCallback)(() => {
+    if (locked) return;
+    setDraft((previous) => ({ ...previous, preSendOptimize: previous.preSendOptimize !== true }));
+    markEdited();
+  }, [locked, markEdited]);
   const patchHistory = (0, import_react2.useCallback)((field, value) => {
     if (locked) return;
     setDraft((previous) => ({ ...previous, history: { ...previous.history, [field]: value } }));
@@ -2975,7 +3070,19 @@ function PromptOptimizerSettings({ controller, form }) {
     saveTone = "is-error";
   }
   const groupErrors = evaluation.errors;
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-primary-grid", "data-dsh-po-primary": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-reasoning-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-reasoning-effort" }, "思考档位"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-select-row" }, effortState.status === "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-primary-grid", "data-dsh-po-primary": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-model-source-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-model-source" }, "优化模型"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)(
+    "select",
+    {
+      id: "dsh-po-model-source",
+      className: "dsh-po-select",
+      value: draft.modelSource,
+      onChange: handleModelSourceChange,
+      disabled: locked,
+      "aria-describedby": "dsh-po-model-source-hint",
+      "data-dsh-po-field": "modelSource"
+    },
+    MODEL_SOURCES.map((source) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: source.id, value: source.id }, source.label, source.id === DEFAULT_MODEL_SOURCE ? "（默认）" : ""))
+  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-model-source-hint", className: "dsh-po-hint", "data-dsh-po-model-source-hint": "", "data-dsh-po-effective-source": effortState.effectiveSource || void 0 }, modelSourceHint))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-reasoning-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-reasoning-effort" }, "思考档位"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-select-row" }, effortState.status === "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
     "select",
     {
       id: "dsh-po-reasoning-effort",
@@ -3011,7 +3118,7 @@ function PromptOptimizerSettings({ controller, form }) {
       "data-dsh-po-reasoning-code": effortState.code || void 0
     },
     effortState.status === "loading" ? "正在读取思考档位…" : effortState.status === "unsupported" ? "当前模型未公布思考档位，优化将沿用默认策略。" : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ""}`
-  ) : null, savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reasoning-error", role: "alert", className: "dsh-po-error", "data-dsh-po-reasoning-error": "unsupported" }, "当前模型不支持已保存的档位「", reasoningEffortLabel({ id: chosenEffort }), "」，请改选；改选前后续优化会回退到默认策略。") : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-left" }, "左键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
+  ) : null, savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reasoning-error", role: "alert", className: "dsh-po-error", "data-dsh-po-reasoning-error": "unsupported" }, "当前模型不支持已保存的档位「", reasoningEffortLabel({ id: chosenEffort }), "」，请改选；改选前后续优化会回退到最低可用档位。") : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-left" }, "左键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
     "select",
     {
       id: "dsh-po-mouse-left",
@@ -3054,7 +3161,21 @@ function PromptOptimizerSettings({ controller, form }) {
       "aria-describedby": evaluation.sendDelayError ? "dsh-po-send-delay-error" : void 0,
       "data-dsh-po-field": "optimizeSendDelayMs"
     }
-  ), evaluation.sendDelayError ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-send-delay-error", role: "alert", className: "dsh-po-error" }, evaluation.sendDelayError) : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
+  ), evaluation.sendDelayError ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-send-delay-error", role: "alert", className: "dsh-po-error" }, evaluation.sendDelayError) : null), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-pre-send-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-pre-send-optimize" }, "发送前优化"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)(
+    "button",
+    {
+      type: "button",
+      id: "dsh-po-pre-send-optimize",
+      role: "switch",
+      "aria-checked": draft.preSendOptimize === true ? "true" : "false",
+      className: "dsh-po-switch",
+      disabled: locked,
+      onClick: handlePreSendOptimizeToggle,
+      "aria-describedby": "dsh-po-pre-send-hint",
+      "data-dsh-po-field": "preSendOptimize"
+    },
+    /* @__PURE__ */ (0, import_react2.createElement)("span", { className: "dsh-po-switch-thumb" })
+  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-pre-send-hint", className: "dsh-po-hint" }, "开启后，发送未优化的草稿会先优化一次，再经「发送前等待」可取消等待条提交；已优化内容原样发送、不重复优化。等待毫秒数设为 0 即改写完成立即发送。默认关闭。")))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-disclosures" }, /* @__PURE__ */ (0, import_react2.createElement)(
     Disclosure,
     {
       section: "standard",

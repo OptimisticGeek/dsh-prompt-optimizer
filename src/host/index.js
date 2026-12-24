@@ -47,6 +47,8 @@ export const Config = z.object({
   reasoningEffort: z.string().default(DEFAULT_REASONING_EFFORT).volatile(),
   /** Optimizer model source: 'auxiliary' (default) follows DSH's shared auxiliary model; 'primary' uses the session model. Releases without the auxiliary-model service always resolve to the primary model. */
   modelSource: z.string().default(DEFAULT_MODEL_SOURCE).volatile(),
+  /** When enabled, a native send of an un-optimized draft is rewritten once before submitting; already-optimized drafts pass through untouched. Default off. */
+  preSendOptimize: z.boolean().default(false).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
   selectedGroupId: z.string().default(DEFAULT_SELECTED_GROUP_ID).volatile(),
   /** Editable scenes as a JSON array string; empty follows the built-in catalogue. */
