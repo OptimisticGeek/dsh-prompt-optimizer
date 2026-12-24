@@ -55,7 +55,7 @@ function createApi() {
   return { calls, optimize }
 }
 
-function makeHarness(t, { config = {}, sessionIds = ['s1'], api = createApi(), formOptions = {}, nativeThrows = false } = {}) {
+function makeHarness(t, { config = {}, sessionIds = ['s1'], api = createApi(), formOptions = {}, nativeThrows = false, sleep, notify } = {}) {
   class FakeShell {
     constructor(sessionId) {
       this.sessionId = sessionId
@@ -94,7 +94,7 @@ function makeHarness(t, { config = {}, sessionIds = ['s1'], api = createApi(), f
   }
   const ctx = { sessions, conversation: { input: hub } }
   const form = new FakeForm(config, formOptions)
-  const controller = new PromptOptimizerController({ ctx, form, api: api.optimize })
+  const controller = new PromptOptimizerController({ ctx, form, api: api.optimize, sleep, notifyMessage: notify })
   controller.src = { api, form, hub, bindings, controller, originalShellFor, originalSubmit }
   controller.shellForTest = (id = 's1') => hub.shellFor(bindings[id])
   t.after(() => { controller.dispose() })
@@ -465,4 +465,75 @@ test('setGroup validation, notice-field retirement and smart selection still beh
   await assert.rejects(() => c.setGroup('ops'), /不可写/)
   assert.equal(typeof c.setAuto, 'undefined', 'the retired automatic-optimization setter is removed')
   assert.equal('autoEnabled' in c, false)
+})
+
+/** Wait (bounded macrotask turns) until at least `n` api calls exist. */
+async function waitCalls(controller, n) {
+  for (let i = 0; i < 100 && controller.src.api.calls.length < n; i += 1) await tick()
+  assert.ok(controller.src.api.calls.length >= n, `expected at least ${n} api call(s), got ${controller.src.api.calls.length}`)
+}
+
+const emptyResultFailure = () => Object.assign(new Error('模型没有返回可用的优化结果，原始文本未改动，请重试。'), { code: 'EMPTY_RESPONSE' })
+
+test('a retryable empty-result failure is retried automatically and reports each retry before succeeding', async (t) => {
+  const notes = []
+  const c = makeHarness(t, { sleep: () => Promise.resolve(), notify: (message, level) => notes.push([level, message]) })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('原文')
+  const pending = c.optimize('s1', { mode: 'manual', text: '原文' })
+  await waitCalls(c, 1)
+  c.src.api.calls[0].fail(emptyResultFailure())
+  await waitCalls(c, 2)
+  c.src.api.calls[1].fail(emptyResultFailure())
+  await waitCalls(c, 3)
+  c.src.api.calls[2].succeed('优化结果')
+  await pending
+  assert.equal(c.src.api.calls.length, 3, 'one initial call plus two automatic retries')
+  assert.equal(c.getSessionState('s1').status, 'success')
+  assert.equal(shell.state.getSnapshot().draft, '优化结果')
+  assert.deepEqual(notes.map(note => note[0]), ['warning', 'warning'], 'two retry notices and no error once it succeeds')
+  assert.match(notes[0][1], /自动重试（第 1\/2 次）/)
+})
+
+test('a persistently failing retryable error stops after two retries and surfaces the error once via Messages', async (t) => {
+  const notes = []
+  const c = makeHarness(t, { sleep: () => Promise.resolve(), notify: (message, level) => notes.push([level, message]) })
+  const shell = c.shellForTest('s1')
+  shell.setDraft('原文')
+  const pending = c.optimize('s1', { mode: 'manual', text: '原文' })
+  await waitCalls(c, 1)
+  c.src.api.calls[0].fail(emptyResultFailure())
+  await waitCalls(c, 2)
+  c.src.api.calls[1].fail(emptyResultFailure())
+  await waitCalls(c, 3)
+  c.src.api.calls[2].fail(emptyResultFailure())
+  await pending
+  assert.equal(c.src.api.calls.length, 3, 'the retry budget caps at two extra attempts')
+  assert.equal(c.getSessionState('s1').status, 'error')
+  assert.equal(shell.state.getSnapshot().draft, '原文', 'the original stays untouched after the final failure')
+  assert.deepEqual(notes.map(note => note[0]), ['warning', 'warning', 'error'], 'two retry notices then a single final error')
+})
+
+test('a non-retryable failure is surfaced immediately without any automatic retry', async (t) => {
+  const notes = []
+  const c = makeHarness(t, { sleep: () => Promise.resolve(), notify: (message, level) => notes.push([level, message]) })
+  const pending = c.optimize('s1', { mode: 'manual', text: '原文' })
+  await waitCalls(c, 1)
+  c.src.api.calls[0].fail(Object.assign(new Error('未找到可用的模型，请先在 DSH 中选择模型或配置默认模型。'), { code: 'NO_MODEL' }))
+  await pending
+  assert.equal(c.src.api.calls.length, 1, 'service/config failures are not retried')
+  assert.equal(c.getSessionState('s1').status, 'error')
+  assert.deepEqual(notes.map(note => note[0]), ['error'], 'only the final error is reported')
+})
+
+test('cancelling during the retry wait stops the loop without starting another call', async (t) => {
+  const notes = []
+  const c = makeHarness(t, { sleep: () => Promise.resolve(), notify: (message, level) => notes.push([level, message]) })
+  const pending = c.optimize('s1', { mode: 'manual', text: '原文' })
+  await waitCalls(c, 1)
+  c.src.api.calls[0].fail(emptyResultFailure())
+  c.cancel('s1')
+  await pending
+  assert.equal(c.src.api.calls.length, 1, 'a cancel during the retry wait prevents the next attempt')
+  assert.equal(c.getSessionState('s1').status, 'idle')
 })

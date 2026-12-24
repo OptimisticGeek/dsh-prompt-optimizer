@@ -32,6 +32,7 @@ __export(client_exports, {
 });
 module.exports = __toCommonJS(client_exports);
 var import_react3 = require("react");
+var import_client = require("@deepseek-ai/dsh-client-ui-primitives/client");
 
 // src/shared/prompt.js
 var SETTINGS_ENTRY_ID = "dsh-prompt-optimizer";
@@ -699,6 +700,13 @@ function normalizeSendDelayMs(value, fallback = DEFAULT_OPTIMIZE_SEND_DELAY_MS) 
 // src/client/controller.js
 var IDLE_STATE = Object.freeze({ status: "idle" });
 var REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3e3]);
+var OPTIMIZE_MAX_RETRIES = 2;
+var OPTIMIZE_RETRY_DELAY_MS = 800;
+var RETRYABLE_OPTIMIZE_ERROR_CODES = Object.freeze(["EMPTY_RESPONSE", "EMPTY_OPTIMIZED"]);
+function isRetryableOptimizeError(error) {
+  if (error === null || typeof error !== "object" || error.name === "AbortError") return false;
+  return RETRYABLE_OPTIMIZE_ERROR_CODES.includes(typeof error.code === "string" ? error.code : "");
+}
 function asMessage(error) {
   const message = typeof error?.message === "string" ? error.message.trim() : "";
   return message === "" ? "优化失败，原文未改动。" : message;
@@ -709,7 +717,7 @@ function abortError() {
   return error;
 }
 var PromptOptimizerController = class {
-  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep, notifyMessage }) {
     this.ctx = ctx;
     this.form = form;
     this.api = api;
@@ -719,6 +727,8 @@ var PromptOptimizerController = class {
     this.sleep = sleep ?? ((delay) => new Promise((resolve) => {
       setTimeout(resolve, delay);
     }));
+    this.notifyMessage = typeof notifyMessage === "function" ? notifyMessage : () => {
+    };
     this.disposed = false;
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID;
     this.optimizeSendDelayMs = DEFAULT_OPTIMIZE_SEND_DELAY_MS;
@@ -760,6 +770,9 @@ var PromptOptimizerController = class {
     if (this.disposed) return;
     if (state.status === "idle") this.states.delete(sessionId);
     else this.states.set(sessionId, Object.freeze(state));
+    if (state.status === "error" && typeof state.message === "string" && state.message !== "") {
+      this.notifyOptimize(state.message, "error");
+    }
     this.notify();
   }
   /** Track accepted Host config. Retired optimizeBeforeSend is deliberately never read. */
@@ -805,8 +818,8 @@ var PromptOptimizerController = class {
       await this.writeSetting("preSendOptimize", next, "发送前优化开关保存被拒绝，请检查插件配置权限后重试。", "发送前优化开关保存失败，请检查与 DSH Host 的连接后重试。");
       return true;
     } catch (error) {
-      const current = this.getSessionState(sessionId);
-      if (current.status === "idle" || current.status === "error") {
+      const current2 = this.getSessionState(sessionId);
+      if (current2.status === "idle" || current2.status === "error") {
         this.setState(sessionId, { status: "error", mode: "manual", original: this.readDraft(sessionId) ?? "", message: asMessage(error) });
       }
       return false;
@@ -883,6 +896,25 @@ var PromptOptimizerController = class {
       await Promise.race([this.sleep(delay), aborted]);
     } finally {
       signal.removeEventListener("abort", onAbort);
+    }
+  }
+  /** Emit a user-facing notice through the injected Messages hook; a broken notifier must never break the flow. */
+  notifyOptimize(message, level) {
+    try {
+      this.notifyMessage(message, level);
+    } catch {
+    }
+  }
+  announceRetry(attempt) {
+    this.notifyOptimize(`优化未成功，正在自动重试（第 ${attempt}/${OPTIMIZE_MAX_RETRIES} 次）…`, "warning");
+  }
+  /** Wait one retry interval, abortable; returns false when the wait was cancelled. */
+  async waitBeforeRetry(signal) {
+    try {
+      await this.sleepWithAbort(OPTIMIZE_RETRY_DELAY_MS, signal);
+      return true;
+    } catch {
+      return false;
     }
   }
   getShell(sessionId) {
@@ -1016,34 +1048,47 @@ var PromptOptimizerController = class {
     this.setState(sessionId, { status: "loading", mode, original, groupId: group.id, streaming: true, preview: "" });
     const loadingState = { status: "loading", mode, original, groupId: group.id, streaming: true };
     let response;
-    try {
-      response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
-        onPreview: (preview) => {
-          if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
-          if (typeof preview !== "string" || preview === "" || preview === op.expectedDraft) return;
-          const live2 = this.readDraft(sessionId, op.actions);
-          if (live2 === null || live2 !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
-            op.userDiverged = true;
-            op.abort.abort();
-            return;
+    let failure;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
+          onPreview: (preview) => {
+            if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+            if (typeof preview !== "string" || preview === "" || preview === op.expectedDraft) return;
+            const live2 = this.readDraft(sessionId, op.actions);
+            if (live2 === null || live2 !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+              op.userDiverged = true;
+              op.abort.abort();
+              return;
+            }
+            try {
+              if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error("no writable draft");
+            } catch {
+              op.userDiverged = true;
+              op.abort.abort();
+              return;
+            }
+            op.previewActive = true;
+            op.expectedDraft = preview;
+            this.setState(sessionId, { ...loadingState, preview });
           }
-          try {
-            if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error("no writable draft");
-          } catch {
-            op.userDiverged = true;
-            op.abort.abort();
-            return;
-          }
-          op.previewActive = true;
-          op.expectedDraft = preview;
-          this.setState(sessionId, { ...loadingState, preview });
-        }
-      }, op.abort.signal);
-    } catch (error) {
-      if (this.ops.get(sessionId) !== op) return;
+        }, op.abort.signal);
+        failure = void 0;
+        break;
+      } catch (error) {
+        failure = error;
+        if (this.ops.get(sessionId) !== op) return;
+        if (op.abort.signal.aborted || error?.name === "AbortError") break;
+        if (!isRetryableOptimizeError(error) || attempt >= OPTIMIZE_MAX_RETRIES) break;
+        this.announceRetry(attempt + 1);
+        if (!await this.waitBeforeRetry(op.abort.signal)) break;
+        if (op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+      }
+    }
+    if (failure !== void 0) {
       this.ops.delete(sessionId);
       this.restorePreview(sessionId, op);
-      if (op.abort.signal.aborted || error?.name === "AbortError") {
+      if (op.abort.signal.aborted || failure?.name === "AbortError") {
         this.pendingResumes.delete(sessionId);
         if (op.userDiverged) {
           this.setState(sessionId, { status: "error", mode, original, message: "内容已变化，已取消后续处理。" });
@@ -1052,7 +1097,7 @@ var PromptOptimizerController = class {
         }
         return;
       }
-      this.setState(sessionId, { status: "error", mode, original, message: asMessage(error) });
+      this.setState(sessionId, { status: "error", mode, original, message: asMessage(failure) });
       return;
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
@@ -1138,17 +1183,30 @@ var PromptOptimizerController = class {
     this.ops.set(sessionId, op);
     this.setState(sessionId, { status: "loading", mode, original });
     let response;
-    try {
-      response = await this.api({ sessionId, text: original, groupId: group.id, mode }, op.abort.signal);
-    } catch (error) {
-      if (this.ops.get(sessionId) !== op) return;
+    let failure;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await this.api({ sessionId, text: original, groupId: group.id, mode }, op.abort.signal);
+        failure = void 0;
+        break;
+      } catch (error) {
+        failure = error;
+        if (this.ops.get(sessionId) !== op) return;
+        if (op.abort.signal.aborted || error?.name === "AbortError") break;
+        if (!isRetryableOptimizeError(error) || attempt >= OPTIMIZE_MAX_RETRIES) break;
+        this.announceRetry(attempt + 1);
+        if (!await this.waitBeforeRetry(op.abort.signal)) break;
+        if (op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
+      }
+    }
+    if (failure !== void 0) {
       this.ops.delete(sessionId);
-      if (op.abort.signal.aborted || error?.name === "AbortError") {
+      if (op.abort.signal.aborted || failure?.name === "AbortError") {
         this.pendingResumes.delete(sessionId);
         this.setState(sessionId, IDLE_STATE);
         return;
       }
-      this.setState(sessionId, { status: "error", mode, original, message: asMessage(error) });
+      this.setState(sessionId, { status: "error", mode, original, message: asMessage(failure) });
       return;
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return;
@@ -1963,7 +2021,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     },
     canUndo ? /* @__PURE__ */ (0, import_react.createElement)(UndoIcon, null) : /* @__PURE__ */ (0, import_react.createElement)(SparklesIcon, null),
     /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-optimize-label" }, canUndo ? "撤回" : "优化")
-  ), state?.status === "error" && typeof state.message === "string" && state.message !== "" ? /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-error-note", role: "status", "data-dsh-po-error-note": true }, state.message) : null, /* @__PURE__ */ (0, import_react.createElement)("span", { id: `dsh-po-optimize-gesture-hint-${sessionId}`, className: "dsh-po-visually-hidden" }, canUndo ? "撤回本次优化，恢复原文。" : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`), gestureView.phase === "revealed" && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? /* @__PURE__ */ (0, import_react.createElement)(
+  ), /* @__PURE__ */ (0, import_react.createElement)("span", { id: `dsh-po-optimize-gesture-hint-${sessionId}`, className: "dsh-po-visually-hidden" }, canUndo ? "撤回本次优化，恢复原文。" : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`), gestureView.phase === "revealed" && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? /* @__PURE__ */ (0, import_react.createElement)(
     "div",
     {
       className: "dsh-po-mode-fan",
@@ -3458,6 +3516,33 @@ function PromptOptimizerSettings({ controller, form }) {
   ) : null, resetFeedback === null ? null : /* @__PURE__ */ (0, import_react2.createElement)("p", { role: resetFeedback.tone === "error" ? "alert" : "status", className: `dsh-po-feedback is-${resetFeedback.tone}`, "data-dsh-po-reset-feedback": resetFeedback.tone }, resetFeedback.text));
 }
 
+// src/client/toast.js
+var sequence = 0;
+var current = null;
+var listeners = /* @__PURE__ */ new Set();
+var toastStore = {
+  getSnapshot: () => current,
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+};
+function emit() {
+  for (const listener of [...listeners]) listener();
+}
+function showToast(text, level = "error") {
+  sequence += 1;
+  current = { seq: sequence, text: String(text ?? ""), level };
+  emit();
+}
+function dismissToast() {
+  if (current === null) return;
+  current = null;
+  emit();
+}
+
 // src/client/settings-styles.js
 var SETTINGS_CSS = `
 /* Settings: native-looking page rhythm, typography and state notices. */
@@ -3652,7 +3737,6 @@ var SETTINGS_CSS = `
 var COMPOSER_CSS = `
 /* Sole composer toolbar action: one optimize button plus its upward slide fan. */
 .dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
-.dsh-po-error-note{max-width:260px;font-size:12px;line-height:20px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .dsh-po-presend{gap:6px;padding:0 8px;color:var(--dsw-alias-label-secondary,#6b7280)}
 .dsh-po-presend.is-on{color:var(--dsw-alias-state-business-primary,#4d6bfe)}
 .dsh-po-presend:disabled{opacity:.5;cursor:not-allowed}
@@ -3720,9 +3804,23 @@ var CSS = COMPOSER_CSS + SETTINGS_CSS;
 
 // src/client/index.jsx
 var inject = ["slots", "configForms", "conversation", "sessions"];
+function useToastNotice() {
+  return (0, import_react3.useSyncExternalStore)(toastStore.subscribe, toastStore.getSnapshot, toastStore.getSnapshot);
+}
+function PromptOptimizerToastEntry() {
+  const notice = useToastNotice();
+  if (notice === null) return null;
+  return (0, import_react3.createElement)(import_client.Toast, {
+    key: `dsh-po-toast-${notice.seq}`,
+    text: notice.text,
+    icon: (0, import_react3.createElement)(import_client.IconWarningOutlineRegular),
+    holdMs: notice.level === "error" ? 6e3 : 3e3,
+    onDone: dismissToast
+  });
+}
 function apply(ctx) {
   const form = ctx.configForms.get(SETTINGS_ENTRY_ID);
-  const controller = new PromptOptimizerController({ ctx, form });
+  const controller = new PromptOptimizerController({ ctx, form, notifyMessage: (message, level) => showToast(message, level) });
   ctx.effect(() => () => {
     controller.dispose();
   }, "prompt-optimizer: controller and submit gate");
@@ -3755,6 +3853,11 @@ function apply(ctx) {
     name: "plugins.bundle.config",
     key: SETTINGS_ENTRY_ID
   }, SettingsEntry));
+  ctx.slots.inject("shell.overlay", () => ctx.slots.register({
+    name: "shell.overlay",
+    id: "prompt-optimizer-toast",
+    order: 20
+  }, PromptOptimizerToastEntry));
 }
 
     })(module, exports, require);

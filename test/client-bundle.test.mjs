@@ -36,8 +36,9 @@ test('browser bundle loads with the DSH module loader shape and exports apply/in
   assert.equal(definition.id, 'dsh-prompt-optimizer')
   assert.equal(typeof definition.factory, 'function')
   const exported = definition.factory((id) => {
-    assert.equal(id, 'react')
-    return fakeReact()
+    if (id === 'react') return fakeReact()
+    assert.equal(id, '@deepseek-ai/dsh-client-ui-primitives/client')
+    return { Toast: () => null, IconWarningOutlineRegular: () => null }
   })
   assert.equal(typeof exported.apply, 'function')
   assert.deepEqual([...exported.inject], ['slots', 'configForms', 'conversation', 'sessions'])
@@ -62,6 +63,7 @@ test('apply registers toolbar, in-composer busy overlay and Plugins-page setting
     ['conversation.input.right', 'prompt-optimizer', 20],
     ['conversation.input.overlay', 'prompt-optimizer-busy', 20],
     ['plugins.bundle.config', 'dsh-prompt-optimizer', undefined],
+    ['shell.overlay', 'prompt-optimizer-toast', 20],
   ])
   assert.equal(registrations.some(r => r.options.name === 'conversation.input.dock'), false)
   const toolbarProps = {

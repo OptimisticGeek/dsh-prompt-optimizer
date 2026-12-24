@@ -8,6 +8,22 @@ import { DEFAULT_OPTIMIZE_SEND_DELAY_MS, normalizeSendDelayMs } from '../shared/
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
 /** Bounded recovery for a settings read racing a plugin/host reload; manual refresh remains available afterwards. */
 export const REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3000])
+/** Auto-retry budget for one failed optimization: at most two extra attempts (three calls in total). */
+export const OPTIMIZE_MAX_RETRIES = 2
+/** Wall-clock gap between auto-retries; long enough to let a transient hiccup clear, short enough to stay responsive. */
+export const OPTIMIZE_RETRY_DELAY_MS = 800
+/**
+ * Only "the model returned no usable result" hiccups are auto-retried. Service-level
+ * failures (TIMEOUT, LLM_UNAVAILABLE, NO_MODEL, INPUT_TOO_LONG, ...) surface immediately:
+ * retrying them during an outage would only compound latency without helping.
+ */
+export const RETRYABLE_OPTIMIZE_ERROR_CODES = Object.freeze(['EMPTY_RESPONSE', 'EMPTY_OPTIMIZED'])
+
+/** Whether one optimization failure is worth an automatic retry (never an abort). */
+export function isRetryableOptimizeError(error) {
+  if (error === null || typeof error !== 'object' || error.name === 'AbortError') return false
+  return RETRYABLE_OPTIMIZE_ERROR_CODES.includes(typeof error.code === 'string' ? error.code : '')
+}
 
 function asMessage(error) {
   const message = typeof error?.message === 'string' ? error.message.trim() : ''
@@ -30,7 +46,7 @@ function abortError() {
  * render immutable snapshots.
  */
 export class PromptOptimizerController {
-  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep, notifyMessage }) {
     this.ctx = ctx
     this.form = form
     this.api = api
@@ -39,6 +55,8 @@ export class PromptOptimizerController {
     this.effortsApi = effortsApi
     this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter(delay => Number.isFinite(delay) && delay >= 0) : []
     this.sleep = sleep ?? (delay => new Promise(resolve => { setTimeout(resolve, delay) }))
+    // Unified user-facing notice hook (retry progress + final failure), wired to DSH Messages by the client entry.
+    this.notifyMessage = typeof notifyMessage === 'function' ? notifyMessage : () => {}
     this.disposed = false
     this.selectedGroupId = DEFAULT_SELECTED_GROUP_ID
     this.optimizeSendDelayMs = DEFAULT_OPTIMIZE_SEND_DELAY_MS
@@ -78,6 +96,10 @@ export class PromptOptimizerController {
     if (this.disposed) return
     if (state.status === 'idle') this.states.delete(sessionId)
     else this.states.set(sessionId, Object.freeze(state))
+    // Every terminal error state is surfaced once through Messages instead of an inline note.
+    if (state.status === 'error' && typeof state.message === 'string' && state.message !== '') {
+      this.notifyOptimize(state.message, 'error')
+    }
     this.notify()
   }
 
@@ -206,6 +228,25 @@ export class PromptOptimizerController {
     }
   }
 
+  /** Emit a user-facing notice through the injected Messages hook; a broken notifier must never break the flow. */
+  notifyOptimize(message, level) {
+    try { this.notifyMessage(message, level) } catch { /* notifications are best-effort */ }
+  }
+
+  announceRetry(attempt) {
+    this.notifyOptimize(`优化未成功，正在自动重试（第 ${attempt}/${OPTIMIZE_MAX_RETRIES} 次）…`, 'warning')
+  }
+
+  /** Wait one retry interval, abortable; returns false when the wait was cancelled. */
+  async waitBeforeRetry(signal) {
+    try {
+      await this.sleepWithAbort(OPTIMIZE_RETRY_DELAY_MS, signal)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   getShell(sessionId) {
     try {
       const binding = this.ctx?.sessions?.binding?.(sessionId)
@@ -319,34 +360,49 @@ export class PromptOptimizerController {
     this.setState(sessionId, { status: 'loading', mode, original, groupId: group.id, streaming: true, preview: '' })
     const loadingState = { status: 'loading', mode, original, groupId: group.id, streaming: true }
     let response
-    try {
-      response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
-        onPreview: (preview) => {
-          if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
-          if (typeof preview !== 'string' || preview === '' || preview === op.expectedDraft) return
-          const live = this.readDraft(sessionId, op.actions)
-          if (live === null || live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
-            op.userDiverged = true
-            op.abort.abort()
-            return
-          }
-          try {
-            if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error('no writable draft')
-          } catch {
-            op.userDiverged = true
-            op.abort.abort()
-            return
-          }
-          op.previewActive = true
-          op.expectedDraft = preview
-          this.setState(sessionId, { ...loadingState, preview })
-        },
-      }, op.abort.signal)
-    } catch (error) {
-      if (this.ops.get(sessionId) !== op) return
+    let failure
+    // Auto-retry transient "no usable result" failures (see RETRYABLE_OPTIMIZE_ERROR_CODES);
+    // the op, abort signal and send intent stay owned by this single operation across attempts.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await this.streamApi({ sessionId, text: original, groupId: group.id, mode }, {
+          onPreview: (preview) => {
+            if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+            if (typeof preview !== 'string' || preview === '' || preview === op.expectedDraft) return
+            const live = this.readDraft(sessionId, op.actions)
+            if (live === null || live !== op.expectedDraft || !this.shellAllowsTextRefill(sessionId)) {
+              op.userDiverged = true
+              op.abort.abort()
+              return
+            }
+            try {
+              if (!this.writeDraft(sessionId, preview, op.actions)) throw new Error('no writable draft')
+            } catch {
+              op.userDiverged = true
+              op.abort.abort()
+              return
+            }
+            op.previewActive = true
+            op.expectedDraft = preview
+            this.setState(sessionId, { ...loadingState, preview })
+          },
+        }, op.abort.signal)
+        failure = undefined
+        break
+      } catch (error) {
+        failure = error
+        if (this.ops.get(sessionId) !== op) return
+        if (op.abort.signal.aborted || error?.name === 'AbortError') break
+        if (!isRetryableOptimizeError(error) || attempt >= OPTIMIZE_MAX_RETRIES) break
+        this.announceRetry(attempt + 1)
+        if (!await this.waitBeforeRetry(op.abort.signal)) break
+        if (op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+      }
+    }
+    if (failure !== undefined) {
       this.ops.delete(sessionId)
       this.restorePreview(sessionId, op)
-      if (op.abort.signal.aborted || error?.name === 'AbortError') {
+      if (op.abort.signal.aborted || failure?.name === 'AbortError') {
         this.pendingResumes.delete(sessionId)
         if (op.userDiverged) {
           this.setState(sessionId, { status: 'error', mode, original, message: '内容已变化，已取消后续处理。' })
@@ -357,7 +413,7 @@ export class PromptOptimizerController {
       }
       // Send-mode resumes are intentionally kept here (bounded, per session):
       // the next explicit send preserves the intent; dispose() clears them.
-      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
+      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(failure) })
       return
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
@@ -446,12 +502,27 @@ export class PromptOptimizerController {
     this.ops.set(sessionId, op)
     this.setState(sessionId, { status: 'loading', mode, original })
     let response
-    try {
-      response = await this.api({ sessionId, text: original, groupId: group.id, mode }, op.abort.signal)
-    } catch (error) {
-      if (this.ops.get(sessionId) !== op) return
+    let failure
+    // Same auto-retry contract as the streamed path; the buffered transport never
+    // touched the draft, so there is no preview to restore between attempts.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        response = await this.api({ sessionId, text: original, groupId: group.id, mode }, op.abort.signal)
+        failure = undefined
+        break
+      } catch (error) {
+        failure = error
+        if (this.ops.get(sessionId) !== op) return
+        if (op.abort.signal.aborted || error?.name === 'AbortError') break
+        if (!isRetryableOptimizeError(error) || attempt >= OPTIMIZE_MAX_RETRIES) break
+        this.announceRetry(attempt + 1)
+        if (!await this.waitBeforeRetry(op.abort.signal)) break
+        if (op.abort.signal.aborted || this.ops.get(sessionId) !== op) return
+      }
+    }
+    if (failure !== undefined) {
       this.ops.delete(sessionId)
-      if (op.abort.signal.aborted || error?.name === 'AbortError') {
+      if (op.abort.signal.aborted || failure?.name === 'AbortError') {
         // An abort raised outside cancel() (for example by the transport) must
         // still release the loading state, otherwise the toolbar and submit
         // gate would stay locked forever.
@@ -461,7 +532,7 @@ export class PromptOptimizerController {
       }
       // Send-mode resumes are intentionally kept here (bounded, per session):
       // the next explicit send preserves the intent; dispose() clears them.
-      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(error) })
+      this.setState(sessionId, { status: 'error', mode, original, message: asMessage(failure) })
       return
     }
     if (this.disposed || op.abort.signal.aborted || this.ops.get(sessionId) !== op) return

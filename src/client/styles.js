@@ -8,7 +8,6 @@ import { SETTINGS_CSS } from './settings-styles.js'
 const COMPOSER_CSS = `
 /* Sole composer toolbar action: one optimize button plus its upward slide fan. */
 .dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
-.dsh-po-error-note{max-width:260px;font-size:12px;line-height:20px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .dsh-po-presend{gap:6px;padding:0 8px;color:var(--dsw-alias-label-secondary,#6b7280)}
 .dsh-po-presend.is-on{color:var(--dsw-alias-state-business-primary,#4d6bfe)}
 .dsh-po-presend:disabled{opacity:.5;cursor:not-allowed}

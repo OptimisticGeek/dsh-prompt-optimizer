@@ -57,7 +57,7 @@ const client = await esbuild.build({
   jsxFragment: 'Fragment',
   loader: { '.md': 'text' },
   plugins: [browserPromptPlugin],
-  external: ['react'],
+  external: ['react', '@deepseek-ai/dsh-client-ui-primitives/client'],
   write: false,
   legalComments: 'none',
   banner: { js: '/* Generated from src/client/index.jsx by scripts/build.mjs. */' },

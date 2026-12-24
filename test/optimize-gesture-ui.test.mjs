@@ -167,14 +167,12 @@ test('after optimize-only or a cancelled pending send, the same sole button beco
   viaRight.ui.dispose()
 })
 
-test('a failed optimization surfaces its message beside the optimize button and disappears with the next state', async () => {
+test('a failed optimization no longer stacks its message beside the button; errors go to Messages', async () => {
   const definition = await loadClientDefinition()
   const failed = makeUi(definition, '原文', {}, { state: { status: 'error', mode: 'manual', original: '原文', message: '模型未返回结果，原文已恢复。' } })
   const failedTree = failed.ui.render()
   const notes = findAll(failedTree, node => node.props?.['data-dsh-po-error-note'] !== undefined)
-  assert.equal(notes.length, 1, 'the error state message is rendered as a live-region note')
-  assert.equal(textOf(notes[0]), '模型未返回结果，原文已恢复。')
-  assert.equal(notes[0].props.role, 'status')
+  assert.equal(notes.length, 0, 'the inline error note was removed; failures are surfaced via Messages instead')
   failed.ui.dispose()
 
   const idle = makeUi(definition, '原文', {}, { state: { status: 'idle' } })

@@ -460,9 +460,6 @@ export function PromptOptimizeToolbar({ controller, form, sessionId, useInput, i
       >
         {canUndo ? <UndoIcon /> : <SparklesIcon />}<span className="dsh-po-optimize-label">{canUndo ? '撤回' : '优化'}</span>
       </button>
-      {state?.status === 'error' && typeof state.message === 'string' && state.message !== '' ? (
-        <span className="dsh-po-error-note" role="status" data-dsh-po-error-note>{state.message}</span>
-      ) : null}
       <span id={`dsh-po-optimize-gesture-hint-${sessionId}`} className="dsh-po-visually-hidden">{canUndo ? '撤回本次优化，恢复原文。' : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`}</span>
       {gestureView.phase === 'revealed' && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? (
         <div
