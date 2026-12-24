@@ -30,6 +30,8 @@ test('the main bundle patch registers the inline optimizer and the optional prom
   }
   assert.equal(patch.includes("name: '@deepseek-ai/dsh-persona'"), false, 'persona no longer uses the static inline prefix')
   assert.equal(/prompt-expert-workflow|presets\/prompt-expert\/workflow|prompt_expert_workflow/.test(patch), false, 'the withdrawn workflow tool is not injected into the preset')
+  assert.equal(/dsh-workflow-ptc|dsh-tool-workflow/.test(patch), false, 'the workflow packages retired in DSH 0.3.0-rc.3 are not referenced by the preset')
+  assert.equal(/workflowEngine/.test(patch), false, 'the workflowEngine isolation that only served the retired workflow rows is removed')
 })
 
 test('the package ships the integrated preset docs and no standalone preset manifest remains', async () => {

@@ -66,12 +66,10 @@
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
 
-          # Independent candidate generation, blind review, and batch evaluation workflows.
+          # Independent candidate generation, blind review, and batch evaluation via subagents.
           - id: delegation
             name: cordis:group
             group: true
-            isolate:
-              workflowEngine: true
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
@@ -89,12 +87,6 @@
                 config:
                   provider: fork
                   toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
 
           # Web research for current prompting practices and model documentation.
           - id: tool-web
