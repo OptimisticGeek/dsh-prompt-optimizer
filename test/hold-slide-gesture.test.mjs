@@ -66,19 +66,30 @@ test('hit-testing returns a mode only inside one small-button rect; gaps remain 
   assert.equal(isPointInFan(1200, 874, threeRects), false)
 })
 
-test('release before the hold timer never reveals or triggers, even with movement over a button, and swallows native click', () => {
-  let r = step(IDLE_GESTURE, down())
-  assert.equal(r.state.phase, 'pressing')
-  r = step(r.state, moveTo(1))
-  assert.equal(r.state.phase, 'pressing', 'moving early does not act as a substitute for the timer')
-  assert.equal(r.action, null)
-  r = step(r.state, up())
-  assert.deepEqual(r.state, IDLE_GESTURE)
-  assert.equal(r.action, null)
-  assert.equal(r.consumeClick, true)
-  const late = step(r.state, tick())
-  assert.equal(late.action, null)
-  assert.deepEqual(late.state, IDLE_GESTURE)
+test('release before the hold timer is a plain click: position-resolved smart action for the pressed button, native click swallowed', () => {
+  for (const button of [0, 2]) {
+    let r = step(IDLE_GESTURE, down({ button }))
+    assert.equal(r.state.phase, 'pressing')
+    assert.equal(r.action, null, 'pressing alone never triggers')
+    r = step(r.state, up())
+    assert.deepEqual(r.state, IDLE_GESTURE)
+    assert.deepEqual(r.action, { type: 'optimize', modeIndex: null, button }, 'a plain click runs the pressed button action in smart mode')
+    assert.equal(r.consumeClick, true)
+    const late = step(r.state, tick())
+    assert.equal(late.action, null)
+    assert.deepEqual(late.state, IDLE_GESTURE)
+  }
+})
+
+test('a plain click resolves by the last release position: career rects pick that mode, gaps and outside cancel', () => {
+  for (const button of [0, 2]) {
+    const onCareer = step(step(IDLE_GESTURE, down({ button })).state, moveTo(1))
+    assert.deepEqual(step(onCareer.state, up()).action, { type: 'optimize', modeIndex: 1, button })
+    const outside = step(step(IDLE_GESTURE, down({ button })).state, moveOutside())
+    const cancelled = step(outside.state, up())
+    assert.equal(cancelled.action, null, 'a click that leaves the trigger cancels')
+    assert.equal(cancelled.consumeClick, true)
+  }
 })
 
 test('timer tick reveals the fan without executing; release on the trigger selects smart mode for that mouse button', () => {

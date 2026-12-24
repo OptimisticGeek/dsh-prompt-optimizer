@@ -103,7 +103,7 @@ test('composer ships one optimize button; no dropdown, sparkle icon, automatic s
   ui.dispose()
 })
 
-test('less than ~100ms never pops the career buttons and never triggers: neither mouse button nor the trailing native click acts', async () => {
+test('a plain click under ~100ms runs the mapped button action exactly once and never pops the career buttons', async () => {
   const definition = await loadClientDefinition()
   for (const button of [0, 2]) {
     const { ui, calls } = makeUi(definition)
@@ -115,7 +115,14 @@ test('less than ~100ms never pops the career buttons and never triggers: neither
     await wait(5)
     assert.equal(gesture(ui), 'idle')
     assert.equal(picker(ui), undefined)
-    assert.equal(calls.optimize.length + calls.send.length, 0, 'short pointer press is swallowed even if native click is emitted')
+    if (button === 0) {
+      assert.equal(calls.optimize.length, 1, 'left plain click runs the mapped optimize action once')
+      assert.equal(calls.optimize[0].mode, 'manual')
+      assert.equal(calls.send.length, 0)
+    } else {
+      assert.equal(calls.send.length, 1, 'right plain click runs the mapped send action once')
+      assert.equal(calls.optimize.length, 0)
+    }
     ui.dispose()
   }
 })
@@ -436,6 +443,10 @@ test('right-button gesture released over the editor cancels without optimize/sen
       assert.ok(picker(ui), 'fan is open while the right button is held over non-button input space')
       assert.equal(picker(ui).props['data-dsh-po-over-trigger'], 'false')
       assert.equal(picker(ui).props['data-dsh-po-selected-mode'], '')
+    } else {
+      // Pointer capture keeps the later pointerup on the optimize button; the
+      // move is what records the release point inside the editor.
+      pointer(ui, 'move', { button: 2, buttons: 2, x: 700, y: 820 })
     }
     // Pointer capture keeps pointerup on the optimize button although the release point is inside the editor.
     pointer(ui, 'up', { button: 2, buttons: 0 })

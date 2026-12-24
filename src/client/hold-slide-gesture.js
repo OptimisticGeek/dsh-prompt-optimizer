@@ -1,11 +1,13 @@
 /**
  * Pure 100ms press-and-release gesture for the sole optimize button.
  *
- * Nothing expands or executes before the hold timer fires. Holding still (or
- * moving) for about 100ms reveals a fan of real small mode buttons above the
- * trigger. Release is resolved by position only: the trigger means smart mode,
- * a career rect means that career, and anywhere else cancels the operation.
- * There is no directional travel threshold and no latch after moving away.
+ * A plain click (release before the hold timer) is an ordinary activation: it
+ * executes the pressed mouse button's mapped action in smart mode, exactly like
+ * keyboard activation of the button. Holding still (or moving) for about 100ms
+ * instead reveals a fan of real small mode buttons above the trigger; release is
+ * resolved by position only: the trigger means smart mode, a career rect means
+ * that career, and anywhere else cancels the operation. There is no directional
+ * travel threshold and no latch after moving away.
  */
 
 export const HOLD_TO_REVEAL_MS = 100
@@ -110,15 +112,15 @@ export function reduceHoldSlide(state, event, { modeCount = 0 } = {}) {
   }
 
   if (event.type === 'up') {
-    if (state.phase === 'revealed') {
-      if (Number.isInteger(state.selectedIndex) && state.selectedIndex >= 0 && state.selectedIndex < modeCount) {
-        return { state: IDLE_GESTURE, action: { type: 'optimize', modeIndex: state.selectedIndex, button: state.button }, consumeClick: true }
-      }
-      if (state.overTrigger) {
-        return { state: IDLE_GESTURE, action: { type: 'optimize', modeIndex: null, button: state.button }, consumeClick: true }
-      }
+    if (Number.isInteger(state.selectedIndex) && state.selectedIndex >= 0 && state.selectedIndex < modeCount) {
+      return { state: IDLE_GESTURE, action: { type: 'optimize', modeIndex: state.selectedIndex, button: state.button }, consumeClick: true }
     }
-    // A release before the timer, or outside every valid target, does nothing.
+    if (state.overTrigger) {
+      return { state: IDLE_GESTURE, action: { type: 'optimize', modeIndex: null, button: state.button }, consumeClick: true }
+    }
+    // Release resolves by position in both phases: over the trigger (including a
+    // plain click before the hold timer) the pressed button's mapped action runs
+    // in smart mode; anywhere else cancels.
     return { state: IDLE_GESTURE, action: null, consumeClick: true }
   }
   return unchanged()
