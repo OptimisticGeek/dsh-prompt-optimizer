@@ -26,7 +26,7 @@ async function mount(overrides = {}, options = {}) {
 const saveButton = tree => oneByAction(tree, 'save-settings')
 const saveFeedback = tree => findAll(tree, node => node.props?.['data-dsh-po-save-feedback'] !== undefined)[0]
 
-test('default page is minimal: six primary controls including independent left/right actions, no hints or usage disclosure', async () => {
+test('default page is minimal: four primary controls including independent left/right actions and the DSH model notice, no hints or usage disclosure', async () => {
   const { ui, tree } = await mount()
   assert.equal(findAll(tree, node => node.props?.['data-dsh-prompt-optimizer'] === 'settings').length, 1)
   assert.deepEqual(findAll(tree, node => node.type === 'h3').map(textOf), ['输入框优化', '提示词专家'])
@@ -34,7 +34,7 @@ test('default page is minimal: six primary controls including independent left/r
 
   const copy = textOf(tree)
   for (const required of [
-    '输入框优化', '优化模型', '思考档位', '刷新', '左键动作', '右键动作', '发送前等待（毫秒）', '发送前优化',
+    '输入框优化', '统一跟随 DSH 设置', '左键动作', '右键动作', '发送前等待（毫秒）', '发送前优化',
     '改写规则', '历史消息', '改写角色', '提示词预览', '只读',
     '提示词专家', '仅影响「提示词专家」会话模式。', '角色与工作规则', '内置默认',
   ]) assert.ok(copy.includes(required), `missing concise visible text: ${required}`)
@@ -46,7 +46,7 @@ test('default page is minimal: six primary controls including independent left/r
   for (const fieldRoot of findAll(primaryRoot, node => node.props?.className === 'dsh-po-field')) {
     assert.equal(findAll(fieldRoot, node => node.props?.title !== undefined || node.props?.className === 'dsh-po-sr-only').length, 0, 'primary fields carry no hover, title or hidden extra hint')
   }
-  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-reasoning-status'] === 'ready').length, 0, 'normal reasoning state has no status or tooltip text')
+  assert.equal(findAll(tree, node => node.props?.['data-dsh-po-model-notice'] !== undefined).length, 1, 'the migration notice pointing at the DSH shared auxiliary selection renders once')
   for (const movedOffFirstScreen of ['输入框旁只保留「优化」按钮', '取消即恢复原文', '默认职业', '优化职业', '鼠标左键或右键约 100ms', '只影响「提示词专家」会话模式，不影响输入框的 ✦ 内联优化']) {
     assert.equal(copy.includes(movedOffFirstScreen), false, `removed or legacy explanation must not weigh down the first screen: ${movedOffFirstScreen}`)
   }
@@ -59,13 +59,9 @@ test('default page is minimal: six primary controls including independent left/r
     assert.equal(copy.includes(retired), false, `withdrawn workflow copy remains in settings: ${retired}`)
   }
 
-  const effort = byField(tree, 'reasoningEffort')
-  assert.equal(effort.type, 'select')
-  assert.equal(effort.props.value, 'low')
-  assert.equal(effort.props.disabled, false)
-  assert.equal(effort.props['aria-describedby'], undefined, 'normal state adds no description or hover hint')
-  assert.deepEqual(findAll(effort, node => node.type === 'option').map(textOf), ['关闭', '低', '高'], 'reasoning choices are Chinese-only')
-  assert.equal(typeof byField(tree, 'reasoningEffort').props.onChange, 'function')
+  assert.equal(byField(tree, 'modelSource'), undefined, 'the withdrawn model-source picker is not rendered')
+  assert.equal(byField(tree, 'reasoningEffort'), undefined, 'the withdrawn effort picker is not rendered')
+  assert.equal(byAction(tree, 'refresh-reasoning-efforts').length, 0, 'the withdrawn efforts refresh control is not rendered')
   const left = byField(tree, 'optimizeMouseLeftAction')
   const right = byField(tree, 'optimizeMouseRightAction')
   assert.equal(left.type, 'select')
@@ -91,9 +87,9 @@ test('default page is minimal: six primary controls including independent left/r
   assert.equal(byField(tree, 'optimizeMouseButtonsSwapped'), undefined, 'retired two-state mouse control is replaced')
   const primary = findAll(tree, node => node.props?.['data-dsh-po-primary'] !== undefined)[0]
   assert.ok(primary)
-  assert.equal(findAll(primary, node => node.type === 'select').length, 4)
+  assert.equal(findAll(primary, node => node.type === 'select').length, 2)
   assert.equal(findAll(primary, node => node.type === 'input' && node.props.type === 'number').length, 1)
-  assert.deepEqual(findAll(primary, node => node.type === 'label').map(textOf), ['优化模型', '思考档位', '左键动作', '右键动作', '发送前等待（毫秒）', '发送前优化'])
+  assert.deepEqual(findAll(primary, node => node.type === 'label').map(textOf), ['左键动作', '右键动作', '发送前等待（毫秒）', '发送前优化'])
 
   const inline = bySection(tree, 'inline')
   const expert = bySection(tree, 'expert')
@@ -142,32 +138,20 @@ test('default page is minimal: six primary controls including independent left/r
   ui.dispose()
 })
 
-test('reasoning choice is staged, enables the single save, and writes atomically before showing 已保存', async () => {
-  const { ui, tree } = await mount()
-  byField(tree, 'reasoningEffort').props.onChange({ target: { value: 'off' } })
-  let staged = ui.render()
-  assert.equal(byField(staged, 'reasoningEffort').props.value, 'off')
-  assert.equal(saveButton(staged).props.disabled, false)
-  assert.equal(ui.snapshot.value.reasoningEffort, undefined, 'changing the select alone writes nothing')
-  assert.equal(ui.mutateCalls.length, 0)
-  assert.equal(ui.setCalls.length, 0)
-
-  saveButton(staged).props.onClick()
-  await flush()
-  let saved = ui.render()
-  assert.deepEqual(ui.mutateCalls, [{ ops: [{ op: 'set', path: ['reasoningEffort'], value: 'off' }], revision: 1 }])
-  assert.equal(ui.snapshot.value.reasoningEffort, 'off')
-  assert.equal(ui.mutateCalls.length, 1, 'every staged change goes through one atomic mutation')
-  assert.equal(saveButton(saved).props.disabled, true)
-  assert.equal(textOf(saveButton(saved)), '保存')
-  assert.equal(saveFeedback(saved).props['data-dsh-po-save-feedback'], 'saved')
-  assert.equal(textOf(saveFeedback(saved)), '已保存')
-
-  byField(saved, 'reasoningEffort').props.onChange({ target: { value: 'high' } })
-  staged = ui.render()
-  assert.equal(saveButton(staged).props.disabled, false, 'a new edit after saving is staged again')
-  assert.equal(saveFeedback(staged).props['data-dsh-po-save-feedback'], 'idle')
-  assert.equal(textOf(saveFeedback(staged)), '')
+test('the withdrawn model/effort pickers leave no editable control behind while the notice explains the DSH source', async () => {
+  const { ui, tree } = await mount({ modelSource: 'primary', reasoningEffort: 'high' })
+  assert.equal(byField(tree, 'modelSource'), undefined, 'legacy saved model source is not re-surfaced as a control')
+  assert.equal(byField(tree, 'reasoningEffort'), undefined, 'legacy saved effort is not re-surfaced as a control')
+  assert.equal(byAction(tree, 'refresh-reasoning-efforts').length, 0)
+  const notice = findAll(tree, node => node.props?.['data-dsh-po-model-notice'] !== undefined)[0]
+  assert.ok(notice, 'the migration notice renders in place of the withdrawn pickers')
+  assert.ok(textOf(notice).includes('DSH 设置'))
+  assert.ok(textOf(notice).includes('共享辅助模型'))
+  // Retired values stay untouched: the page never rewrites or removes them on its own.
+  assert.equal(ui.snapshot.value.modelSource, 'primary')
+  assert.equal(ui.snapshot.value.reasoningEffort, 'high')
+  assert.equal(saveButton(tree).props.disabled, true, 'a clean page with only retired values stays save-free')
+  assert.equal(ui.mutateCalls.length + ui.setCalls.length, 0, 'rendering the page alone writes nothing')
   ui.dispose()
 })
 
@@ -284,10 +268,8 @@ test('history parameters are editable in one staged disclosure, validate inline,
 
 test('everyday controls, both prompts and career edits save together in a single revision-fenced request', async () => {
   const { ui, tree } = await mount()
-  byField(tree, 'reasoningEffort').props.onChange({ target: { value: 'off' } })
+  oneByAction(tree, 'toggle-standard').props.onClick()
   let next = ui.render()
-  oneByAction(next, 'toggle-standard').props.onClick()
-  next = ui.render()
   const customSystem = `${normalizeSystemPrompt(DEFAULT_SMART_PROMPT)}\n\n## 我的补充\n回答先给结论。`
   byField(next, 'systemPrompt').props.onChange({ target: { value: customSystem } })
   oneByAction(next, 'toggle-expert-prompt').props.onClick()
@@ -309,8 +291,7 @@ test('everyday controls, both prompts and career edits save together in a single
   const saved = ui.render()
   assert.equal(ui.mutateCalls.length, 1)
   assert.equal(ui.mutateCalls[0].revision, 1)
-  assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['reasoningEffort', 'systemPrompt', 'expertPrompt', 'groupsJson'])
-  assert.equal(ui.snapshot.value.reasoningEffort, 'off')
+  assert.deepEqual(ui.mutateCalls[0].ops.map(op => op.path[0]), ['systemPrompt', 'expertPrompt', 'groupsJson'])
   assert.equal('optimizeBeforeSend' in ui.snapshot.value, false, 'the retired automatic-send flag is never written by settings edits')
   assert.equal(ui.snapshot.value.systemPrompt, customSystem)
   assert.equal(ui.snapshot.value.expertPrompt, customExpert)
@@ -327,7 +308,7 @@ test('everyday controls, both prompts and career edits save together in a single
 test('a refused save keeps every draft visible, reports failure beside save, and can be retried without retyping', async () => {
   const { ui, tree } = await mount()
   ui.behavior.mutateImpl = async () => false
-  byField(tree, 'reasoningEffort').props.onChange({ target: { value: 'off' } })
+  byField(tree, 'optimizeMouseLeftAction').props.onChange({ target: { value: 'send' } })
   let staged = ui.render()
   oneByAction(staged, 'toggle-standard').props.onClick()
   staged = ui.render()
@@ -336,9 +317,9 @@ test('a refused save keeps every draft visible, reports failure beside save, and
   saveButton(staged).props.onClick()
   await flush()
   const failed = ui.render()
-  assert.equal(ui.snapshot.value.reasoningEffort, undefined, 'a rejected write leaves the accepted config untouched')
+  assert.equal(ui.snapshot.value.optimizeMouseLeftAction, undefined, 'a rejected write leaves the accepted config untouched')
   assert.equal(ui.snapshot.value.systemPrompt, '')
-  assert.equal(byField(failed, 'reasoningEffort').props.value, 'off', 'the staged effort value is retained')
+  assert.equal(byField(failed, 'optimizeMouseLeftAction').props.value, 'send', 'the staged action value is retained')
   assert.equal(byField(failed, 'systemPrompt').props.value, '只输出结论，不解释。', 'the staged prompt is retained')
   assert.equal(saveButton(failed).props.disabled, false, 'the user can retry immediately')
   assert.equal(saveFeedback(failed).props['data-dsh-po-save-feedback'], 'error')
@@ -349,7 +330,7 @@ test('a refused save keeps every draft visible, reports failure beside save, and
   await flush()
   const retried = ui.render()
   assert.equal(ui.mutateCalls.length, 2)
-  assert.equal(ui.snapshot.value.reasoningEffort, 'off')
+  assert.equal(ui.snapshot.value.optimizeMouseLeftAction, 'send')
   assert.equal(ui.snapshot.value.systemPrompt, '只输出结论，不解释。')
   assert.equal(saveButton(retried).props.disabled, true)
   assert.equal(saveFeedback(retried).props['data-dsh-po-save-feedback'], 'saved')
@@ -359,15 +340,15 @@ test('a refused save keeps every draft visible, reports failure beside save, and
 test('a thrown transport error uses the same inline failure state and never claims success', async () => {
   const { ui, tree } = await mount()
   ui.behavior.mutateImpl = async () => { throw new Error('offline') }
-  byField(tree, 'reasoningEffort').props.onChange({ target: { value: 'off' } })
+  byField(tree, 'optimizeMouseLeftAction').props.onChange({ target: { value: 'send' } })
   const staged = ui.render()
   saveButton(staged).props.onClick()
   await flush()
   const failed = ui.render()
   assert.equal(saveFeedback(failed).props['data-dsh-po-save-feedback'], 'error')
   assert.equal(saveButton(failed).props.disabled, false)
-  assert.equal(byField(failed, 'reasoningEffort').props.value, 'off')
-  assert.equal(ui.snapshot.value.reasoningEffort, undefined)
+  assert.equal(byField(failed, 'optimizeMouseLeftAction').props.value, 'send')
+  assert.equal(ui.snapshot.value.optimizeMouseLeftAction, undefined)
   assert.equal(textOf(failed).includes('已保存'), false)
   ui.dispose()
 })
@@ -680,7 +661,8 @@ test('read-only, loading and unavailable states never offer a writable control',
   const readTree = readOnly.render()
   assert.ok(textOf(readTree).includes('当前配置为只读'))
   assert.equal(byAction(readTree, 'settings-auto').length, 0)
-  assert.equal(byField(readTree, 'reasoningEffort').props.disabled, true)
+  assert.equal(byField(readTree, 'modelSource'), undefined, 'the withdrawn pickers never render, read-only or not')
+  assert.equal(byField(readTree, 'reasoningEffort'), undefined)
   assert.equal(byField(readTree, 'optimizeMouseLeftAction').props.disabled, true)
   assert.equal(byField(readTree, 'optimizeMouseRightAction').props.disabled, true)
   assert.equal(byField(readTree, 'optimizeSendDelayMs').props.disabled, true)

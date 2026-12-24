@@ -15,8 +15,6 @@ import {
 import {
   copyHistoryConfig, parseHistoryConfig, serializeHistoryConfig, validateHistoryConfig,
 } from '../shared/history-config.js'
-import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
-import { DEFAULT_MODEL_SOURCE, normalizeModelSource } from '../shared/model-source.js'
 import {
   MAX_OPTIMIZE_SEND_DELAY_MS, normalizeOptimizeMouseActions, normalizeSendDelayMs,
 } from '../shared/mouse-strategy.js'
@@ -30,11 +28,6 @@ function storedTexts(value) {
       legacyStrategy: raw.optimizeMouseStrategy, legacySwapped: raw.optimizeMouseButtonsSwapped === true,
     }),
     sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
-    // Missing/empty legacy values follow the default enabled low level.
-    reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
-    // Missing/unknown values follow the auxiliary default; Host resolves an
-    // unavailable auxiliary model to the primary model at request time.
-    modelSource: normalizeModelSource(raw.modelSource),
     // Opt-in pre-send rewrite gate; missing values stay off.
     preSendOptimize: raw.preSendOptimize === true,
     groups: parsePromptGroups(raw.groupsJson),
@@ -66,8 +59,6 @@ export function createSettingsDraft(value) {
     leftMouseAction: accepted.mouseActions.left,
     rightMouseAction: accepted.mouseActions.right,
     sendDelayMs: String(accepted.sendDelayMs),
-    reasoningEffort: accepted.reasoningEffort,
-    modelSource: accepted.modelSource,
     preSendOptimize: accepted.preSendOptimize,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === '' ? DEFAULT_SMART_PROMPT : accepted.systemStored,
@@ -106,8 +97,6 @@ export function checkSettingsDraft(value, draft) {
 
   const normalizedSystem = normalizeSystemPrompt(draft.systemPrompt)
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt)
-  const reasoningEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT)
-  const modelSource = normalizeModelSource(draft.modelSource)
   const preSendOptimize = draft.preSendOptimize === true
   const normalizedGroups = draft.groups.map(normalizeGroupDraft)
   const groupsJson = serializePromptGroups(normalizedGroups)
@@ -154,8 +143,6 @@ export function checkSettingsDraft(value, draft) {
     || selectedMissing
     || historyInvalid
     || !delayValid
-  const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort
-  const modelSourceDirty = modelSource !== accepted.modelSource
   const preSendOptimizeDirty = preSendOptimize !== accepted.preSendOptimize
   const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction })
   const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right
@@ -169,8 +156,6 @@ export function checkSettingsDraft(value, draft) {
   const ops = []
 
   if (preSendOptimizeDirty) ops.push({ op: 'set', path: ['preSendOptimize'], value: preSendOptimize })
-  if (modelSourceDirty) ops.push({ op: 'set', path: ['modelSource'], value: modelSource })
-  if (reasoningEffortDirty) ops.push({ op: 'set', path: ['reasoningEffort'], value: reasoningEffort })
   if (mouseActionsDirty) {
     ops.push({ op: 'set', path: ['optimizeMouseLeftAction'], value: mouseActions.left })
     ops.push({ op: 'set', path: ['optimizeMouseRightAction'], value: mouseActions.right })
@@ -186,15 +171,13 @@ export function checkSettingsDraft(value, draft) {
   if (selectedDirty) ops.push({ op: 'set', path: ['selectedGroupId'], value: selectedGroupId })
 
   return {
-    dirty: preSendOptimizeDirty || modelSourceDirty || reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: preSendOptimizeDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
     sendDelayError,
     ops,
     baseline: {
-      reasoningEffort: accepted.reasoningEffort,
-      modelSource: accepted.modelSource,
       preSendOptimize: accepted.preSendOptimize,
       leftMouseAction: accepted.mouseActions.left,
       rightMouseAction: accepted.mouseActions.right,
@@ -206,8 +189,6 @@ export function checkSettingsDraft(value, draft) {
       history: accepted.history,
     },
     normalized: {
-      reasoningEffort,
-      modelSource,
       preSendOptimize,
       leftMouseAction: mouseActions.left,
       rightMouseAction: mouseActions.right,

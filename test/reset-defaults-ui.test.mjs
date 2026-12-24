@@ -85,7 +85,7 @@ test('restore defaults first opens an explanatory confirmation; cancel and Escap
   assert.equal(dialog.props['aria-modal'], 'false')
   const copy = textOf(dialog)
   for (const phrase of [
-    '恢复插件的全部默认设置？', '全局配置', '清除旧版自动优化偏好', '「思考档位」恢复为默认低档（开启低档思考）', '把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」', '「发送前等待」恢复为 3000 毫秒', '兼容的默认改写角色', '「智能匹配」', '改写规则', '历史消息参数', '改写角色',
+    '恢复插件的全部默认设置？', '全局配置', '清除旧版自动优化偏好', '旧版模型/档位设置', '统一跟随 DSH 设置', '把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」', '「发送前等待」恢复为 3000 毫秒', '兼容的默认改写角色', '「智能匹配」', '改写规则', '历史消息参数', '改写角色',
     '角色与工作规则', '尚未保存的修改也会丢失', '无法撤销', '取消', '确认恢复全部默认',
   ]) assert.ok(copy.includes(phrase), 'dialog explains: ' + phrase)
   for (const retired of ['迭代评测设置', '默认迭代档位', '档位参数', '免打扰']) assert.equal(copy.includes(retired), false, 'dialog no longer offers withdrawn workflow settings: ' + retired)

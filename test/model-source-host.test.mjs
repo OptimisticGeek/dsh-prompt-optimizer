@@ -3,10 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Config, currentModelSource, handleOptimizeRequest, handleReasoningEffortsRequest } from '../index.js'
-import { resolveEffectiveModelRoute } from '../src/host/auxiliary-route.js'
+import { Config, handleOptimizeRequest } from '../index.js'
+import { resolveEffectiveModelRoute, resolveSharedAuxiliaryEffort } from '../src/host/auxiliary-route.js'
 import { pickOptimizationReasoningEffort } from '../src/host/optimizer.js'
-import { DEFAULT_MODEL_SOURCE, MODEL_SOURCE_AUXILIARY, MODEL_SOURCES, normalizeModelSource } from '../src/shared/model-source.js'
 
 process.env.DSH_PROMPT_OPTIMIZER_LOG_DIR = mkdtempSync(path.join(tmpdir(), 'dsh-po-model-source-logs-'))
 
@@ -16,7 +15,7 @@ const auxRoute = { provider: 'aux-provider', model: 'aux-model' }
 
 function config(overrides = {}) {
   const values = {
-    systemPrompt: '', expertPrompt: '', optimizeBeforeSend: false, reasoningEffort: 'low',
+    systemPrompt: '', expertPrompt: '', optimizeBeforeSend: false,
     selectedGroupId: 'smart', groupsJson: '', historyConfigJson: '', ...overrides,
   }
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { get: () => value }]))
@@ -29,11 +28,11 @@ function streamOf(text) {
   } }
 }
 
-function auxiliaryService({ model, candidates = [], getThrows = false } = {}) {
+function auxiliaryService({ model, candidates = [], reasoningEffort, getThrows = false, effortThrows = false } = {}) {
   return {
     config: {
       model: { get() { if (getThrows) throw new Error('unreadable selection'); return model } },
-      reasoningEffort: { get: () => undefined },
+      reasoningEffort: { get() { if (effortThrows) throw new Error('unreadable effort'); return reasoningEffort } },
       candidates,
     },
   }
@@ -67,71 +66,58 @@ function optimizeRequest(body) {
   })
 }
 
-function effortsRequest(sessionId) {
-  const suffix = sessionId === undefined ? '' : `?sessionId=${encodeURIComponent(sessionId)}`
-  return new Request(`http://127.0.0.1/api/dsh-prompt-optimizer/reasoning-efforts${suffix}`, { method: 'GET' })
-}
-
-test('normalizeModelSource keeps the two stable ids and defaults everything else to auxiliary', () => {
-  assert.equal(normalizeModelSource('auxiliary'), 'auxiliary')
-  assert.equal(normalizeModelSource('primary'), 'primary')
-  assert.equal(normalizeModelSource(' PRIMARY '), 'primary')
-  assert.equal(normalizeModelSource('Auxiliary'), 'auxiliary')
-  assert.equal(normalizeModelSource(''), 'auxiliary')
-  assert.equal(normalizeModelSource(undefined), 'auxiliary')
-  assert.equal(normalizeModelSource(7), 'auxiliary')
-  assert.equal(DEFAULT_MODEL_SOURCE, MODEL_SOURCE_AUXILIARY)
-  assert.deepEqual(MODEL_SOURCES.map(source => source.id), ['auxiliary', 'primary'])
-})
-
-test('the config schema declares modelSource as a volatile string defaulting to auxiliary', () => {
+test('the retired modelSource/reasoningEffort fields stay parseable volatile strings with their old defaults', () => {
   assert.equal(Config.type, 'object')
   assert.equal(Config.dict.modelSource.type, 'string')
   assert.equal(Config.dict.modelSource.meta.volatile, true)
-  assert.equal(Config({}).modelSource.get(), 'auxiliary')
-  assert.equal(currentModelSource(config()), 'auxiliary')
-  assert.equal(currentModelSource(config({ modelSource: 'primary' })), 'primary')
-  assert.equal(currentModelSource(config({ modelSource: 'bogus' })), 'auxiliary', 'a corrupted saved value follows the default rather than erroring')
-  assert.equal(currentModelSource(undefined), 'auxiliary')
+  assert.equal(Config.dict.reasoningEffort.type, 'string')
+  assert.equal(Config.dict.reasoningEffort.meta.volatile, true)
+  assert.equal(Config({}).modelSource.get(), 'auxiliary', 'the retired field keeps its old default so saved configs still parse')
+  assert.equal(Config({}).reasoningEffort.get(), 'low', 'the retired field keeps its old default so saved configs still parse')
+  assert.equal(Config({ modelSource: 'primary', reasoningEffort: 'xhigh' }).modelSource.get(), 'primary')
+  assert.equal(Config({ modelSource: 'primary', reasoningEffort: 'xhigh' }).reasoningEffort.get(), 'xhigh')
 })
 
-test('requirement 4: without the auxiliary-model service the optimizer silently uses the primary model', async () => {
+test('the optimize handler ignores retired saved model/effort values and follows DSH instead', async () => {
+  const reasoning = { defaultEffort: 'high', efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] }
+  const { ctx, seen } = harness({
+    auxiliary: auxiliaryService({ model: auxRoute, reasoningEffort: 'high' }),
+    reasoning,
+  })
+  // Legacy saved values must not steer the call: the shared DSH selection wins.
+  const response = await handleOptimizeRequest(
+    ctx, config({ modelSource: 'primary', reasoningEffort: 'low' }),
+    optimizeRequest({ sessionId: 's1', text: '原文' }),
+  )
+  assert.equal(response.status, 200)
+  assert.equal(seen[0].provider, auxRoute.provider, 'the shared auxiliary model is used even when the retired config says primary')
+  assert.equal(seen[0].model, auxRoute.model)
+  assert.equal(seen[0].reasoningEffort, 'high', 'the shared DSH effort is used even when the retired config says low')
+})
+
+test('without the auxiliary-model service the optimizer silently uses the primary model', async () => {
   const { ctx, seen } = harness({})
-  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: 's1', modelSource: 'auxiliary' })
+  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: 's1' })
   assert.deepEqual(resolved, { route: sessionRoute, source: 'primary', auxiliaryAvailable: false })
   const response = await handleOptimizeRequest(ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
   assert.equal(response.status, 200)
   assert.equal((await response.json()).ok, true, 'the rewrite still succeeds on releases without the service')
   assert.equal(seen[0].provider, sessionRoute.provider)
   assert.equal(seen[0].model, sessionRoute.model)
-  const efforts = await (await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))).json()
-  assert.equal(efforts.ok, true)
-  assert.equal(efforts.auxiliaryAvailable, false)
-  assert.equal(efforts.effectiveSource, 'primary')
-  assert.equal(efforts.modelSource, 'auxiliary')
 })
 
-test('an exact shared auxiliary route wins while the user keeps the auxiliary choice', async () => {
+test('an exact shared auxiliary route always wins over the session model', async () => {
   const { ctx, seen } = harness({ auxiliary: auxiliaryService({ model: auxRoute }) })
-  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: 's1', modelSource: 'auxiliary' })
+  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: 's1' })
   assert.deepEqual(resolved, { route: auxRoute, source: 'auxiliary', auxiliaryAvailable: true })
   await handleOptimizeRequest(ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
   assert.equal(seen[0].provider, auxRoute.provider)
   assert.equal(seen[0].model, auxRoute.model)
 })
 
-test('an explicit primary choice bypasses the auxiliary selection entirely', async () => {
-  const { ctx, seen } = harness({ auxiliary: auxiliaryService({ model: auxRoute }) })
-  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: 's1', modelSource: 'primary' })
-  assert.deepEqual(resolved, { route: sessionRoute, source: 'primary', auxiliaryAvailable: true })
-  await handleOptimizeRequest(ctx, config({ modelSource: 'primary' }), optimizeRequest({ sessionId: 's1', text: '原文' }))
-  assert.equal(seen[0].provider, sessionRoute.provider)
-  assert.equal(seen[0].model, sessionRoute.model)
-})
-
 test('without a session the primary fallback is the deployment default model', async () => {
   const { ctx } = harness({})
-  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: undefined, modelSource: 'auxiliary' })
+  const resolved = await resolveEffectiveModelRoute({ ctx, sessionId: undefined })
   assert.deepEqual(resolved, { route: defaultRoute, source: 'primary', auxiliaryAvailable: false })
 })
 
@@ -142,17 +128,17 @@ test('automatic walks the deployment candidates and falls back to the primary mo
   ]
   const firstHit = harness({ auxiliary: auxiliaryService({ model: 'automatic', candidates }), catalog: { 'deepseek-account': ['deepseek-flash'] } })
   assert.deepEqual(
-    await resolveEffectiveModelRoute({ ctx: firstHit.ctx, sessionId: 's1', modelSource: 'auxiliary' }),
+    await resolveEffectiveModelRoute({ ctx: firstHit.ctx, sessionId: 's1' }),
     { route: candidates[0], source: 'auxiliary', auxiliaryAvailable: true },
   )
   const secondHit = harness({ auxiliary: auxiliaryService({ model: 'automatic', candidates }), catalog: provider => provider === 'deepseek-official' })
   assert.deepEqual(
-    await resolveEffectiveModelRoute({ ctx: secondHit.ctx, sessionId: 's1', modelSource: 'auxiliary' }),
+    await resolveEffectiveModelRoute({ ctx: secondHit.ctx, sessionId: 's1' }),
     { route: candidates[1], source: 'auxiliary', auxiliaryAvailable: true },
   )
   const noneListed = harness({ auxiliary: auxiliaryService({ model: 'automatic', candidates }), catalog: {} })
   assert.deepEqual(
-    await resolveEffectiveModelRoute({ ctx: noneListed.ctx, sessionId: 's1', modelSource: 'auxiliary' }),
+    await resolveEffectiveModelRoute({ ctx: noneListed.ctx, sessionId: 's1' }),
     { route: sessionRoute, source: 'primary', auxiliaryAvailable: true },
   )
 })
@@ -164,31 +150,42 @@ test('a failed catalog lookup, unreadable configuration or cancelled signal degr
     catalog: provider => { if (provider === 'p') throw new Error('listing failed'); return provider === 'q' },
   })
   assert.deepEqual(
-    await resolveEffectiveModelRoute({ ctx: flaky.ctx, sessionId: 's1', modelSource: 'auxiliary' }),
+    await resolveEffectiveModelRoute({ ctx: flaky.ctx, sessionId: 's1' }),
     { route: candidates[1], source: 'auxiliary', auxiliaryAvailable: true },
     'a failed first listing allows the next candidate',
   )
   const unreadable = harness({ auxiliary: auxiliaryService({ model: 'automatic', getThrows: true }) })
   assert.deepEqual(
-    await resolveEffectiveModelRoute({ ctx: unreadable.ctx, sessionId: 's1', modelSource: 'auxiliary' }),
+    await resolveEffectiveModelRoute({ ctx: unreadable.ctx, sessionId: 's1' }),
     { route: sessionRoute, source: 'primary', auxiliaryAvailable: true },
   )
   const shapeless = harness({ auxiliary: {} })
-  const shapelessResolved = await resolveEffectiveModelRoute({ ctx: shapeless.ctx, sessionId: 's1', modelSource: 'auxiliary' })
+  const shapelessResolved = await resolveEffectiveModelRoute({ ctx: shapeless.ctx, sessionId: 's1' })
   assert.equal(shapelessResolved.source, 'primary')
   assert.equal(shapelessResolved.auxiliaryAvailable, true, 'the service is still present on this DSH version')
   const aborted = new AbortController()
   aborted.abort()
   const abortedResolved = await resolveEffectiveModelRoute({
-    ctx: flaky.ctx, sessionId: 's1', modelSource: 'auxiliary', signal: aborted.signal,
+    ctx: flaky.ctx, sessionId: 's1', signal: aborted.signal,
   })
   assert.equal(abortedResolved.source, 'primary', 'cancellation never blocks the call')
 })
 
-test('requirements 2 and 3: a saved effort that disappears falls back to the lowest published tier', () => {
+test('resolveSharedAuxiliaryEffort reads the DSH shared effort and degrades to undefined safely', () => {
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: auxiliaryService({ reasoningEffort: 'xhigh' }) }).ctx }), 'xhigh')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: auxiliaryService({ reasoningEffort: '  off  ' }) }).ctx }), 'off', 'opaque ids are trimmed but never rewritten')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: auxiliaryService({}) }).ctx }), undefined, 'an unset shared effort means no preference')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: auxiliaryService({ reasoningEffort: 7 }) }).ctx }), undefined, 'a malformed saved effort is ignored')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: auxiliaryService({ effortThrows: true }) }).ctx }), undefined, 'an unreadable service configuration means no preference')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({ auxiliary: {} }).ctx }), undefined, 'a shapeless service means no preference')
+  assert.equal(resolveSharedAuxiliaryEffort({ ctx: harness({}).ctx }), undefined, 'releases without the service have no shared effort')
+  assert.equal(resolveSharedAuxiliaryEffort(), undefined)
+})
+
+test('a shared effort that disappears falls back to the lowest published tier', () => {
   const deepseek = { defaultEffort: 'high', efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }, { id: 'max' }] }
   assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseek }, 'low'), 'low')
-  assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseek }, 'xhigh'), 'low', 'the saved tier disappeared after a model switch: the lowest thinking tier wins; off is the opt-out, not a tier')
+  assert.equal(pickOptimizationReasoningEffort({ reasoning: deepseek }, 'xhigh'), 'low', 'the shared tier disappeared after a model switch: the lowest thinking tier wins; off is the opt-out, not a tier')
   const vendor = { defaultEffort: 'medium', efforts: [{ id: 'off' }, { id: 'minimal' }, { id: 'medium' }, { id: 'turbo' }] }
   assert.equal(pickOptimizationReasoningEffort({ reasoning: vendor }, 'turbo'), 'turbo')
   assert.equal(pickOptimizationReasoningEffort({ reasoning: vendor }, 'high'), 'minimal', 'a tier the new model does not publish falls back to its lowest published tier')
@@ -197,25 +194,25 @@ test('requirements 2 and 3: a saved effort that disappears falls back to the low
   assert.equal(pickOptimizationReasoningEffort({}, 'low'), undefined, 'missing metadata still omits the option')
 })
 
-test('the optimize route combines the auxiliary model with the lowest-tier fallback end to end', async () => {
+test('the optimize route combines the auxiliary model with the shared effort end to end', async () => {
   const reasoning = { defaultEffort: 'high', efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] }
-  const { ctx, seen } = harness({ auxiliary: auxiliaryService({ model: auxRoute }), reasoning })
-  const response = await handleOptimizeRequest(ctx, config({ reasoningEffort: 'xhigh' }), optimizeRequest({ sessionId: 's1', text: '原文' }))
-  assert.equal(response.status, 200)
-  assert.equal(seen[0].provider, auxRoute.provider, 'the call runs on the shared auxiliary model')
-  assert.equal(seen[0].reasoningEffort, 'low', 'the unpublished saved effort fell back to the lowest published tier')
-})
+  const published = harness({ auxiliary: auxiliaryService({ model: auxRoute, reasoningEffort: 'high' }), reasoning })
+  const publishedResponse = await handleOptimizeRequest(published.ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
+  assert.equal(publishedResponse.status, 200)
+  assert.equal(published.seen[0].provider, auxRoute.provider, 'the call runs on the shared auxiliary model')
+  assert.equal(published.seen[0].reasoningEffort, 'high', 'the shared DSH effort is forwarded verbatim when the model publishes it')
 
-test('the efforts route reports the effective auxiliary model and its published tiers', async () => {
-  const reasoning = { defaultEffort: 'high', efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] }
-  const { ctx } = harness({ auxiliary: auxiliaryService({ model: auxRoute }), reasoning })
-  const payload = await (await handleReasoningEffortsRequest(ctx, config(), effortsRequest('s1'))).json()
-  assert.equal(payload.ok, true)
-  assert.deepEqual(payload.model, { provider: auxRoute.provider, id: auxRoute.model, name: `Model ${auxRoute.model}` })
-  assert.equal(payload.modelSource, 'auxiliary')
-  assert.equal(payload.effectiveSource, 'auxiliary')
-  assert.equal(payload.auxiliaryAvailable, true)
-  assert.deepEqual(payload.efforts.map(effort => effort.id), ['off', 'low', 'high'])
+  const unpublished = harness({ auxiliary: auxiliaryService({ model: auxRoute, reasoningEffort: 'xhigh' }), reasoning })
+  await handleOptimizeRequest(unpublished.ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
+  assert.equal(unpublished.seen[0].reasoningEffort, 'low', 'the unpublished shared effort fell back to the lowest published tier')
+
+  const unset = harness({ auxiliary: auxiliaryService({ model: auxRoute }), reasoning })
+  await handleOptimizeRequest(unset.ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
+  assert.equal(unset.seen[0].reasoningEffort, 'low', 'an unset shared effort follows the built-in low floor')
+
+  const noService = harness({ reasoning })
+  await handleOptimizeRequest(noService.ctx, config(), optimizeRequest({ sessionId: 's1', text: '原文' }))
+  assert.equal(noService.seen[0].reasoningEffort, 'low', 'releases without the service keep the built-in low floor')
 })
 
 test('the optimization log records the effective model source and route for verification', async () => {

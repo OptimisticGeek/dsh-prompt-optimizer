@@ -55,7 +55,7 @@ test('Config exposes the smart and expert prompts, the auto-optimize switch, the
   assert.equal(resolved.systemPrompt.get(), '', 'empty means the built-in default')
   assert.equal(resolved.expertPrompt.get(), '', 'empty means the built-in expert default')
   assert.equal(resolved.optimizeBeforeSend.get(), false)
-  assert.equal(resolved.reasoningEffort.get(), 'low', 'thinking is enabled at the low level by default; off is a selectable option')
+  assert.equal(resolved.reasoningEffort.get(), 'low', 'the retired effort field stays parseable with its old default; the optimizer follows DSH shared effort')
   assert.equal(resolved.optimizeMouseButtonsSwapped.get(), false, 'legacy two-state swap is dormant')
   assert.equal(resolved.optimizeMouseStrategy.get(), '', 'the retired preset id defaults to empty so new independent fields take effect')
   assert.equal(resolved.optimizeMouseLeftAction.get(), 'optimize', 'left defaults to optimize-only')
@@ -190,7 +190,7 @@ test('the buffered optimize handler never probes auxiliary candidates once the c
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: 's1', text: '原文' }), signal: controller.signal,
   })
-  const response = await handleOptimizeRequest(ctx, { modelSource: 'auxiliary' }, request)
+  const response = await handleOptimizeRequest(ctx, {}, request)
   const payload = await response.json()
   assert.equal(response.status, 499)
   assert.equal(payload.error.code, 'CLIENT_ABORTED')
@@ -219,7 +219,7 @@ test('the stream handler stops auxiliary candidate probing once the client cance
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: 's1', text: '原文' }), signal: controller.signal,
   })
-  const response = await handleOptimizeStreamRequest(ctx, { modelSource: 'auxiliary' }, request)
+  const response = await handleOptimizeStreamRequest(ctx, {}, request)
   await response.text()
   assert.equal(catalogCalls, 1, 'candidate probing stops at the cancelled signal instead of walking every candidate')
 })
@@ -673,7 +673,7 @@ test('handleOptimizeRequest reports missing model, an overlong base and provider
   assert.equal(JSON.stringify(payload).includes('MISSING_CREDENTIAL'), false)
 })
 
-test('apply registers POST optimize and GET reasoning metadata on the shared /api channel and provides the live expert-prompt service', () => {
+test('apply registers the POST optimize routes on the shared /api channel and provides the live expert-prompt service', () => {
   const routes = []
   const provided = new Map()
   const ctx = { fiber: {}, provide(name, value) { provided.set(name, value) }, inject(names, callback) { if (names[0] === 'settings') { callback({ effect(fn) { fn() }, settings: { configure(policy, fiber) { assert.deepEqual(policy, { auto: false }); assert.equal(fiber, ctx.fiber) } } }); return } assert.deepEqual(names, ['connection']); callback({ effect(fn) { fn() }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } } }) } }
@@ -689,9 +689,8 @@ test('apply registers POST optimize and GET reasoning metadata on the shared /ap
   assert.deepEqual(routes.map(route => [route.path, route.methods]), [
     ['/api/dsh-prompt-optimizer/optimize', ['POST']],
     ['/api/dsh-prompt-optimizer/optimize/stream', ['POST']],
-    ['/api/dsh-prompt-optimizer/reasoning-efforts', ['GET']],
   ])
-  assert.deepEqual(routes.map(route => route.requestBody), ['buffered', 'buffered', 'buffered'])
+  assert.deepEqual(routes.map(route => route.requestBody), ['buffered', 'buffered'])
 })
 
 test('currentSystemPrompt follows the built-in smart prompt for an empty setting and preserves custom text verbatim', () => {

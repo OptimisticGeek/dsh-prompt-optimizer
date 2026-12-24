@@ -326,62 +326,6 @@ var PromptOptimizerClientError = class extends Error {
     this.status = status;
   }
 };
-async function requestReasoningEfforts({ sessionId } = {}, signal, fetchImpl) {
-  const fetchFn = fetchImpl ?? globalThis.fetch;
-  if (typeof fetchFn !== "function") {
-    throw new PromptOptimizerClientError("MODEL_EFFORTS_UNAVAILABLE", "无法读取当前模型的思考档位，优化将沿用默认策略。");
-  }
-  const query = typeof sessionId === "string" && sessionId.trim() !== "" ? `?sessionId=${encodeURIComponent(sessionId.trim())}` : "";
-  let response;
-  try {
-    response = await fetchFn(`${API_PREFIX}/reasoning-efforts${query}`, {
-      method: "GET",
-      headers: { "x-dsh-prompt-optimizer-client": "1" },
-      signal
-    });
-  } catch (error) {
-    if (error?.name === "AbortError" || signal?.aborted) throw error;
-    throw new PromptOptimizerClientError("NETWORK", "无法连接插件的档位读取服务，请检查 Host 是否正在运行后重试；优化仍会沿用默认策略。");
-  }
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-  }
-  if (!response.ok || payload?.ok !== true) {
-    const routeMissing = response.status === 404 && payload?.error === void 0;
-    const code = routeMissing ? "ROUTE_UNAVAILABLE" : typeof payload?.error?.code === "string" ? payload.error.code : `HTTP_${response.status}`;
-    const message = routeMissing ? "当前插件后台还没有档位读取接口，通常是 Host 仍在运行旧版本。请完全退出并重新打开 DSH（或在插件页停用后重新启用该插件），再回来设置档位。" : typeof payload?.error?.message === "string" && payload.error.message.trim() !== "" ? payload.error.message : `读取思考档位失败（HTTP ${response.status}），优化将沿用默认策略。`;
-    throw new PromptOptimizerClientError(code, message, response.status);
-  }
-  const rawModel = payload.model !== null && typeof payload.model === "object" ? payload.model : {};
-  const provider = typeof rawModel.provider === "string" ? rawModel.provider : "";
-  const id = typeof rawModel.id === "string" ? rawModel.id : "";
-  const name = typeof rawModel.name === "string" && rawModel.name !== "" ? rawModel.name : id;
-  const seen = /* @__PURE__ */ new Set();
-  const efforts = [];
-  for (const effort of Array.isArray(payload.efforts) ? payload.efforts : []) {
-    if (effort === null || typeof effort !== "object" || typeof effort.id !== "string" || effort.id.trim() === "" || seen.has(effort.id)) continue;
-    seen.add(effort.id);
-    efforts.push({
-      id: effort.id,
-      name: typeof effort.name === "string" && effort.name !== "" ? effort.name : effort.id,
-      ...typeof effort.description === "string" && effort.description !== "" ? { description: effort.description } : {}
-    });
-  }
-  const defaultEffort = typeof payload.defaultEffort === "string" && seen.has(payload.defaultEffort) ? payload.defaultEffort : void 0;
-  const modelSource = typeof payload.modelSource === "string" && payload.modelSource !== "" ? payload.modelSource : void 0;
-  const effectiveSource = payload.effectiveSource === "auxiliary" || payload.effectiveSource === "primary" ? payload.effectiveSource : void 0;
-  const auxiliaryAvailable = typeof payload.auxiliaryAvailable === "boolean" ? payload.auxiliaryAvailable : void 0;
-  return {
-    model: { provider, id, name },
-    efforts,
-    ...defaultEffort === void 0 ? {} : { defaultEffort },
-    ...modelSource === void 0 ? {} : { modelSource },
-    ...effectiveSource === void 0 ? {} : { effectiveSource },
-    ...auxiliaryAvailable === void 0 ? {} : { auxiliaryAvailable }
-  };
-}
 async function requestOptimization({ sessionId, text, groupId, mode }, signal, fetchImpl) {
   const fetchFn = fetchImpl ?? globalThis.fetch;
   if (typeof fetchFn !== "function") {
@@ -699,7 +643,6 @@ function normalizeSendDelayMs(value, fallback = DEFAULT_OPTIMIZE_SEND_DELAY_MS) 
 
 // src/client/controller.js
 var IDLE_STATE = Object.freeze({ status: "idle" });
-var REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3e3]);
 var OPTIMIZE_MAX_RETRIES = 2;
 var OPTIMIZE_RETRY_DELAY_MS = 800;
 var RETRYABLE_OPTIMIZE_ERROR_CODES = Object.freeze(["EMPTY_RESPONSE", "EMPTY_OPTIMIZED"]);
@@ -717,13 +660,11 @@ function abortError() {
   return error;
 }
 var PromptOptimizerController = class {
-  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep, notifyMessage }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, sleep, notifyMessage }) {
     this.ctx = ctx;
     this.form = form;
     this.api = api;
     this.streamApi = streamApi === void 0 ? api === requestOptimization ? requestOptimizationStream : void 0 : streamApi;
-    this.effortsApi = effortsApi;
-    this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter((delay) => Number.isFinite(delay) && delay >= 0) : [];
     this.sleep = sleep ?? ((delay) => new Promise((resolve) => {
       setTimeout(resolve, delay);
     }));
@@ -836,46 +777,6 @@ var PromptOptimizerController = class {
     const target = this.groups.find((group) => group.id === id);
     if (target !== void 0 && !isGroupEnabled(target)) throw new Error("该改写角色已停用，请先启用后再选择。");
     return await this.writeSetting("selectedGroupId", id, "改写角色保存被拒绝，请检查插件配置权限后重试。", "改写角色保存失败，请检查与 DSH Host 的连接后重试。");
-  }
-  /**
-   * The model whose efforts the settings page presents is the active main
-   * session's model, because that is also the route the optimizer prefers.
-   * Older hosts without uiSession fall back to undefined, letting Host report
-   * the configured default model instead.
-   */
-  getCurrentSessionId() {
-    try {
-      const uiSession = this.ctx?.get?.("uiSession") ?? this.ctx?.uiSession;
-      const binding = uiSession?.current?.value ?? uiSession?.current?.getSnapshot?.();
-      const directly = typeof binding?.key === "string" ? binding.key : void 0;
-      const nested = typeof binding?.props?.sessionId === "string" ? binding.props.sessionId : void 0;
-      const id = directly ?? nested;
-      return typeof id === "string" && id !== "" ? id : void 0;
-    } catch {
-      return void 0;
-    }
-  }
-  /**
-   * Read adapter-published reasoning efforts for the current model; never writes
-   * settings or calls a model. A bounded retry covers the short window where a
-   * plugin disable/enable or Host recomposition is still finishing, so an
-   * already-open settings page recovers without needing a manual reload.
-   */
-  async loadReasoningEfforts({ signal } = {}) {
-    if (typeof this.effortsApi !== "function") throw new Error("无法读取当前模型的思考档位，优化将沿用默认策略。");
-    let attempt = 0;
-    for (; ; ) {
-      try {
-        return await this.effortsApi({ sessionId: this.getCurrentSessionId() }, signal);
-      } catch (error) {
-        if (error?.name === "AbortError" || signal?.aborted === true) throw error;
-        const delay = this.effortsRetryDelaysMs[attempt];
-        if (delay === void 0) throw error;
-        attempt += 1;
-        await this.sleepWithAbort(delay, signal);
-        if (signal?.aborted === true) throw abortError();
-      }
-    }
   }
   /**
    * Wait one bounded-retry interval, but reject with an AbortError the moment
@@ -2405,26 +2306,6 @@ function serializeHistoryConfig(value) {
   return text === JSON.stringify(DEFAULT_HISTORY_CONFIG) ? "" : text;
 }
 
-// src/shared/reasoning-config.js
-var DEFAULT_REASONING_EFFORT = "low";
-function normalizeReasoningEffort(value, fallback = "") {
-  const effort = typeof value === "string" ? value.trim() : "";
-  return effort === "" ? fallback : effort;
-}
-
-// src/shared/model-source.js
-var MODEL_SOURCE_AUXILIARY = "auxiliary";
-var MODEL_SOURCE_PRIMARY = "primary";
-var DEFAULT_MODEL_SOURCE = MODEL_SOURCE_AUXILIARY;
-var MODEL_SOURCES = Object.freeze([
-  Object.freeze({ id: MODEL_SOURCE_AUXILIARY, label: "辅助模型" }),
-  Object.freeze({ id: MODEL_SOURCE_PRIMARY, label: "主模型" })
-]);
-function normalizeModelSource(value) {
-  const source = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return source === MODEL_SOURCE_PRIMARY ? MODEL_SOURCE_PRIMARY : DEFAULT_MODEL_SOURCE;
-}
-
 // src/client/settings-draft.js
 function storedTexts(value) {
   const raw = value !== null && typeof value === "object" ? value : {};
@@ -2437,11 +2318,6 @@ function storedTexts(value) {
       legacySwapped: raw.optimizeMouseButtonsSwapped === true
     }),
     sendDelayMs: normalizeSendDelayMs(raw.optimizeSendDelayMs),
-    // Missing/empty legacy values follow the default enabled low level.
-    reasoningEffort: normalizeReasoningEffort(raw.reasoningEffort, DEFAULT_REASONING_EFFORT),
-    // Missing/unknown values follow the auxiliary default; Host resolves an
-    // unavailable auxiliary model to the primary model at request time.
-    modelSource: normalizeModelSource(raw.modelSource),
     // Opt-in pre-send rewrite gate; missing values stay off.
     preSendOptimize: raw.preSendOptimize === true,
     groups: parsePromptGroups(raw.groupsJson),
@@ -2469,8 +2345,6 @@ function createSettingsDraft(value) {
     leftMouseAction: accepted.mouseActions.left,
     rightMouseAction: accepted.mouseActions.right,
     sendDelayMs: String(accepted.sendDelayMs),
-    reasoningEffort: accepted.reasoningEffort,
-    modelSource: accepted.modelSource,
     preSendOptimize: accepted.preSendOptimize,
     selectedGroupId: validSelection(accepted.rawSelection, accepted.groups),
     systemPrompt: accepted.systemStored === "" ? DEFAULT_SMART_PROMPT : accepted.systemStored,
@@ -2496,8 +2370,6 @@ function checkSettingsDraft(value, draft) {
   const baselineGroupsJson = serializePromptGroups(accepted.groups);
   const normalizedSystem = normalizeSystemPrompt(draft.systemPrompt);
   const normalizedExpert = normalizeExpertPrompt(draft.expertPrompt);
-  const reasoningEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT);
-  const modelSource = normalizeModelSource(draft.modelSource);
   const preSendOptimize = draft.preSendOptimize === true;
   const normalizedGroups = draft.groups.map(normalizeGroupDraft);
   const groupsJson = serializePromptGroups(normalizedGroups);
@@ -2535,8 +2407,6 @@ function checkSettingsDraft(value, draft) {
   const sendDelayMs = delayValid ? delayNumber : accepted.sendDelayMs;
   const sendDelayError = delayValid ? "" : `请输入 0–${MAX_OPTIMIZE_SEND_DELAY_MS} 之间的整数毫秒数。`;
   const fieldInvalid = normalizedSystem.length > MAX_SYSTEM_PROMPT_CHARS || normalizedExpert.length > MAX_EXPERT_PROMPT_CHARS || Object.keys(errors).length > 0 || selectedMissing || historyInvalid || !delayValid;
-  const reasoningEffortDirty = reasoningEffort !== accepted.reasoningEffort;
-  const modelSourceDirty = modelSource !== accepted.modelSource;
   const preSendOptimizeDirty = preSendOptimize !== accepted.preSendOptimize;
   const mouseActions = normalizeOptimizeMouseActions({ left: draft.leftMouseAction, right: draft.rightMouseAction });
   const mouseActionsDirty = mouseActions.left !== accepted.mouseActions.left || mouseActions.right !== accepted.mouseActions.right;
@@ -2548,8 +2418,6 @@ function checkSettingsDraft(value, draft) {
   const selectedDirty = !selectedMissing && selectedGroupId !== baselineSelected;
   const ops = [];
   if (preSendOptimizeDirty) ops.push({ op: "set", path: ["preSendOptimize"], value: preSendOptimize });
-  if (modelSourceDirty) ops.push({ op: "set", path: ["modelSource"], value: modelSource });
-  if (reasoningEffortDirty) ops.push({ op: "set", path: ["reasoningEffort"], value: reasoningEffort });
   if (mouseActionsDirty) {
     ops.push({ op: "set", path: ["optimizeMouseLeftAction"], value: mouseActions.left });
     ops.push({ op: "set", path: ["optimizeMouseRightAction"], value: mouseActions.right });
@@ -2563,15 +2431,13 @@ function checkSettingsDraft(value, draft) {
   if (historyDirty && historyCheck.ok) ops.push({ op: "set", path: ["historyConfigJson"], value: historyConfigJson });
   if (selectedDirty) ops.push({ op: "set", path: ["selectedGroupId"], value: selectedGroupId });
   return {
-    dirty: preSendOptimizeDirty || modelSourceDirty || reasoningEffortDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
+    dirty: preSendOptimizeDirty || mouseActionsDirty || sendDelayDirty || systemDirty || expertDirty || groupsDirty || historyDirty || selectedDirty || selectedMissing,
     invalid: fieldInvalid,
     errors,
     historyErrors,
     sendDelayError,
     ops,
     baseline: {
-      reasoningEffort: accepted.reasoningEffort,
-      modelSource: accepted.modelSource,
       preSendOptimize: accepted.preSendOptimize,
       leftMouseAction: accepted.mouseActions.left,
       rightMouseAction: accepted.mouseActions.right,
@@ -2583,8 +2449,6 @@ function checkSettingsDraft(value, draft) {
       history: accepted.history
     },
     normalized: {
-      reasoningEffort,
-      modelSource,
       preSendOptimize,
       leftMouseAction: mouseActions.left,
       rightMouseAction: mouseActions.right,
@@ -2610,15 +2474,7 @@ var DEFAULT_SYSTEM_TEXT = normalizeSystemPrompt(DEFAULT_SMART_PROMPT);
 var DEFAULT_EXPERT_TEXT = normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT);
 var SYSTEM_HELP = "所有改写角色共用的规则。请保留 {{scenes}}；清空并保存可恢复内置默认。";
 var EXPERT_HELP = "只影响「提示词专家」会话模式。清空并保存可恢复内置默认。";
-var EFFORT_LABELS = Object.freeze({ minimal: "最低", low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高" });
-var UNAVAILABLE_EFFORTS_MESSAGE = "无法读取当前模型的思考档位，优化将沿用默认策略。";
-function reasoningEffortLabel(effort) {
-  if (effort.id === "off") return "关闭";
-  const known = EFFORT_LABELS[effort.id];
-  if (known !== void 0) return known;
-  const name = typeof effort.name === "string" ? effort.name.trim() : "";
-  return name !== "" && /[\u3400-\u9fff]/u.test(name) && !/[A-Za-z0-9]/u.test(name) ? name : "自定义档位";
-}
+var MODEL_SOURCE_NOTICE = "优化使用的模型与思考档位统一跟随 DSH 设置 → 模型中的共享辅助模型选择；辅助模型不可用时自动回落主模型，思考档位以所选模型公布的档位为准。";
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `custom-${random}`;
@@ -2875,8 +2731,9 @@ var GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: "set", path: Object.freeze(["optimizeMouseRightAction"]), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
   Object.freeze({ op: "set", path: Object.freeze(["optimizeSendDelayMs"]), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
   Object.freeze({ op: "set", path: Object.freeze(["preSendOptimize"]), value: false }),
-  Object.freeze({ op: "set", path: Object.freeze(["modelSource"]), value: DEFAULT_MODEL_SOURCE }),
-  Object.freeze({ op: "set", path: Object.freeze(["reasoningEffort"]), value: DEFAULT_REASONING_EFFORT }),
+  // Retired fields: reset to their old defaults so saved configs converge; never read back.
+  Object.freeze({ op: "set", path: Object.freeze(["modelSource"]), value: "auxiliary" }),
+  Object.freeze({ op: "set", path: Object.freeze(["reasoningEffort"]), value: "low" }),
   Object.freeze({ op: "set", path: Object.freeze(["selectedGroupId"]), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: "set", path: Object.freeze(["systemPrompt"]), value: "" }),
   Object.freeze({ op: "set", path: Object.freeze(["groupsJson"]), value: "" }),
@@ -2894,15 +2751,15 @@ var DEFAULT_FIELD_NAMES = Object.freeze({
   optimizeMouseRightAction: "右键动作",
   optimizeSendDelayMs: "发送前等待",
   preSendOptimize: "发送前优化",
-  modelSource: "优化模型",
-  reasoningEffort: "思考档位",
+  modelSource: "旧版优化模型",
+  reasoningEffort: "旧版思考档位",
   selectedGroupId: "兼容的默认改写角色",
   systemPrompt: "改写规则",
   groupsJson: "改写角色",
   historyConfigJson: "历史消息",
   expertPrompt: "角色与工作规则"
 });
-function PromptOptimizerSettings({ controller, form }) {
+function PromptOptimizerSettings({ form }) {
   const config = useFormSnapshot2(form);
   const ready = config.status === "ready" && config.value !== void 0;
   const accepted = ready ? config.value : void 0;
@@ -2914,12 +2771,9 @@ function PromptOptimizerSettings({ controller, form }) {
     legacySwapped: accepted.optimizeMouseButtonsSwapped === true
   }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS };
   const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS;
-  const acceptedModelSource = ready ? normalizeModelSource(accepted.modelSource) : "";
-  const acceptedKey = ready ? [config.revision ?? "", acceptedModelSource, accepted.preSendOptimize === true, accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
+  const acceptedKey = ready ? [config.revision ?? "", accepted.preSendOptimize === true, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join("") : "";
   const [draft, setDraft] = (0, import_react2.useState)(() => createSettingsDraft(accepted));
   const [saveState, setSaveState] = (0, import_react2.useState)("idle");
-  const [effortState, setEffortState] = (0, import_react2.useState)({ status: "loading", efforts: [], model: null, error: "", auxiliaryAvailable: void 0, effectiveSource: void 0, configuredSource: void 0 });
-  const [effortReloadKey, setEffortReloadKey] = (0, import_react2.useState)(0);
   const [panels, setPanels] = (0, import_react2.useState)({ standard: false, history: false, scenes: false, expert: false, preview: false });
   const [previewView, setPreviewView] = (0, import_react2.useState)("readable");
   const [editingSceneId, setEditingSceneId] = (0, import_react2.useState)(null);
@@ -2934,46 +2788,6 @@ function PromptOptimizerSettings({ controller, form }) {
     setDraft(createSettingsDraft(config.value));
     setTouched({});
   }, [acceptedKey]);
-  (0, import_react2.useEffect)(() => {
-    let active2 = true;
-    const abort = typeof globalThis.AbortController === "function" ? new globalThis.AbortController() : void 0;
-    if (typeof controller?.loadReasoningEfforts !== "function") {
-      setEffortState({ status: "error", efforts: [], model: null, error: UNAVAILABLE_EFFORTS_MESSAGE });
-      return () => {
-        active2 = false;
-        abort?.abort();
-      };
-    }
-    setEffortState((previous) => ({ status: "loading", efforts: previous.efforts, model: previous.model, error: "", auxiliaryAvailable: previous.auxiliaryAvailable, effectiveSource: previous.effectiveSource, configuredSource: previous.configuredSource }));
-    Promise.resolve().then(() => controller.loadReasoningEfforts({ signal: abort?.signal })).then((result) => {
-      if (!active2) return;
-      const seen = /* @__PURE__ */ new Set();
-      const efforts = [];
-      for (const effort of Array.isArray(result?.efforts) ? result.efforts : []) {
-        if (effort === null || typeof effort !== "object" || typeof effort.id !== "string" || effort.id.trim() === "" || seen.has(effort.id)) continue;
-        seen.add(effort.id);
-        efforts.push({
-          id: effort.id,
-          name: typeof effort.name === "string" && effort.name !== "" ? effort.name : effort.id,
-          ...typeof effort.description === "string" && effort.description !== "" ? { description: effort.description } : {}
-        });
-      }
-      const model = result?.model !== null && typeof result?.model === "object" ? result.model : null;
-      const auxiliaryAvailable = typeof result?.auxiliaryAvailable === "boolean" ? result.auxiliaryAvailable : void 0;
-      const effectiveSource = result?.effectiveSource === "auxiliary" || result?.effectiveSource === "primary" ? result.effectiveSource : void 0;
-      const configuredSource = typeof result?.modelSource === "string" && result.modelSource !== "" ? result.modelSource : void 0;
-      setEffortState({ status: efforts.length > 0 ? "ready" : "unsupported", efforts, model, error: "", auxiliaryAvailable, effectiveSource, configuredSource });
-    }).catch((error) => {
-      if (!active2 || abort?.signal.aborted) return;
-      const message = typeof error?.message === "string" && error.message.trim() !== "" ? error.message.trim() : UNAVAILABLE_EFFORTS_MESSAGE;
-      const code = typeof error?.code === "string" && error.code !== "" ? error.code : "";
-      setEffortState({ status: "error", efforts: [], model: null, error: message, code });
-    });
-    return () => {
-      active2 = false;
-      abort?.abort();
-    };
-  }, [controller, effortReloadKey, acceptedModelSource]);
   const evaluation = (0, import_react2.useMemo)(() => checkSettingsDraft(accepted, draft), [acceptedKey, draft]);
   const normalized = evaluation.normalized;
   const systemTooLong = normalized.systemPrompt.length > MAX_SYSTEM_PROMPT_CHARS;
@@ -2992,11 +2806,6 @@ function PromptOptimizerSettings({ controller, form }) {
     systemPrompt: ready ? accepted.systemPrompt : "",
     groupsJson: ready ? accepted.groupsJson : ""
   }), [ready, acceptedKey]);
-  const chosenEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT);
-  const availableEfforts = effortState.efforts;
-  const chosenEffortSupported = availableEfforts.some((effort) => effort.id === chosenEffort);
-  const savedEffortUnsupported = effortState.status === "ready" && !chosenEffortSupported;
-  const modelSourceHint = effortState.auxiliaryAvailable === false ? "当前 DSH 版本不支持辅助模型，已自动使用主模型。" : effortState.auxiliaryAvailable === true && effortState.effectiveSource === "primary" && effortState.configuredSource === "auxiliary" ? "未找到可用的辅助模型，已使用主模型。" : effortState.status === "ready" && effortState.model !== null ? `当前生效：${effortState.model.name}（${effortState.effectiveSource === "auxiliary" ? "辅助模型" : "主模型"}）` : "辅助模型取自 DSH 设置中的共享辅助模型；主模型为当前会话的模型。";
   const markEdited = (0, import_react2.useCallback)(() => {
     setSaveState((previous) => previous === "saving" ? previous : "idle");
     setResetFeedback(null);
@@ -3015,18 +2824,6 @@ function PromptOptimizerSettings({ controller, form }) {
   const handleSendDelayChange = (0, import_react2.useCallback)((event) => {
     if (locked) return;
     setDraft((previous) => ({ ...previous, sendDelayMs: event.target.value }));
-    markEdited();
-  }, [locked, markEdited]);
-  const handleReasoningEffortChange = (0, import_react2.useCallback)((event) => {
-    if (locked) return;
-    const next = event.target.value;
-    if (!effortState.efforts.some((effort) => effort.id === next)) return;
-    setDraft((previous) => ({ ...previous, reasoningEffort: next }));
-    markEdited();
-  }, [effortState.efforts, locked, markEdited]);
-  const handleModelSourceChange = (0, import_react2.useCallback)((event) => {
-    if (locked) return;
-    setDraft((previous) => ({ ...previous, modelSource: normalizeModelSource(event.target.value) }));
     markEdited();
   }, [locked, markEdited]);
   const handlePreSendOptimizeToggle = (0, import_react2.useCallback)(() => {
@@ -3237,55 +3034,7 @@ function PromptOptimizerSettings({ controller, form }) {
     saveTone = "is-error";
   }
   const groupErrors = evaluation.errors;
-  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化")), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-primary-grid", "data-dsh-po-primary": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-model-source-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-model-source" }, "优化模型"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)(
-    "select",
-    {
-      id: "dsh-po-model-source",
-      className: "dsh-po-select",
-      value: draft.modelSource,
-      onChange: handleModelSourceChange,
-      disabled: locked,
-      "aria-describedby": "dsh-po-model-source-hint",
-      "data-dsh-po-field": "modelSource"
-    },
-    MODEL_SOURCES.map((source) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: source.id, value: source.id }, source.label, source.id === DEFAULT_MODEL_SOURCE ? "（默认）" : ""))
-  ), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-model-source-hint", className: "dsh-po-hint", "data-dsh-po-model-source-hint": "", "data-dsh-po-effective-source": effortState.effectiveSource || void 0 }, modelSourceHint))), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field", "data-dsh-po-reasoning-settings": "" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-reasoning-effort" }, "思考档位"), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-control" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-select-row" }, effortState.status === "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
-    "select",
-    {
-      id: "dsh-po-reasoning-effort",
-      className: "dsh-po-select",
-      value: chosenEffort,
-      onChange: handleReasoningEffortChange,
-      disabled: locked,
-      "aria-invalid": savedEffortUnsupported ? "true" : "false",
-      "aria-describedby": savedEffortUnsupported ? "dsh-po-reasoning-error" : void 0,
-      "data-dsh-po-field": "reasoningEffort"
-    },
-    savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("option", { value: chosenEffort, disabled: true }, "已保存的档位（当前模型不支持）") : null,
-    availableEfforts.map((effort) => /* @__PURE__ */ (0, import_react2.createElement)("option", { key: effort.id, value: effort.id }, reasoningEffortLabel(effort)))
-  ) : null, /* @__PURE__ */ (0, import_react2.createElement)(
-    "button",
-    {
-      type: "button",
-      className: "dsh-po-btn is-text is-small dsh-po-refresh",
-      onClick: () => {
-        setEffortReloadKey((previous) => previous + 1);
-      },
-      disabled: effortState.status === "loading",
-      "data-dsh-po-action": "refresh-reasoning-efforts"
-    },
-    effortState.status === "loading" ? "读取中…" : "刷新"
-  )), effortState.status !== "ready" ? /* @__PURE__ */ (0, import_react2.createElement)(
-    "p",
-    {
-      id: "dsh-po-reasoning-efforts-status",
-      className: effortState.status === "error" ? "dsh-po-error" : "dsh-po-hint",
-      role: effortState.status === "error" ? "alert" : "status",
-      "data-dsh-po-reasoning-status": effortState.status,
-      "data-dsh-po-reasoning-code": effortState.code || void 0
-    },
-    effortState.status === "loading" ? "正在读取思考档位…" : effortState.status === "unsupported" ? "当前模型未公布思考档位，优化将沿用默认策略。" : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ""}`
-  ) : null, savedEffortUnsupported ? /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reasoning-error", role: "alert", className: "dsh-po-error", "data-dsh-po-reasoning-error": "unsupported" }, "当前模型不支持已保存的档位「", reasoningEffortLabel({ id: chosenEffort }), "」，请改选；改选前后续优化会回退到最低可用档位。") : null)), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-left" }, "左键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
+  return /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-settings", "data-dsh-prompt-optimizer": "settings" }, !writable ? /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-readonly", role: "status" }, "当前配置为只读，暂时无法修改或保存。") : null, /* @__PURE__ */ (0, import_react2.createElement)("section", { className: "dsh-po-section", "data-dsh-po-section": "inline", "data-dsh-po-group": "inline", "aria-labelledby": "dsh-po-inline-title" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-section-heading" }, /* @__PURE__ */ (0, import_react2.createElement)("h3", { className: "dsh-po-section-title", id: "dsh-po-inline-title" }, "输入框优化")), /* @__PURE__ */ (0, import_react2.createElement)("p", { className: "dsh-po-hint dsh-po-model-notice", "data-dsh-po-model-notice": "" }, MODEL_SOURCE_NOTICE), /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-primary-grid", "data-dsh-po-primary": "" }, /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-field" }, /* @__PURE__ */ (0, import_react2.createElement)("label", { className: "dsh-po-label", htmlFor: "dsh-po-mouse-left" }, "左键动作"), /* @__PURE__ */ (0, import_react2.createElement)(
     "select",
     {
       id: "dsh-po-mouse-left",
@@ -3509,7 +3258,7 @@ function PromptOptimizerSettings({ controller, form }) {
         if (event.key === "Escape") cancelRestoreDefaults();
       }
     },
-    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复插件的全部默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好，把「思考档位」恢复为默认低档（开启低档思考），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。")),
+    /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-copy" }, /* @__PURE__ */ (0, import_react2.createElement)("h4", { id: "dsh-po-reset-confirm-title" }, "恢复插件的全部默认设置？"), /* @__PURE__ */ (0, import_react2.createElement)("p", { id: "dsh-po-reset-confirm-desc" }, "将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好与旧版模型/档位设置（优化模型与思考档位现统一跟随 DSH 设置 → 模型中的共享辅助模型选择），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。")),
     /* @__PURE__ */ (0, import_react2.createElement)("div", { className: "dsh-po-reset-actions" }, /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-outline", onClick: cancelRestoreDefaults, disabled: resetting, autoFocus: true, "data-dsh-po-action": "cancel-restore-defaults" }, "取消"), /* @__PURE__ */ (0, import_react2.createElement)("button", { type: "button", className: "dsh-po-btn is-danger", onClick: () => {
       void confirmRestoreDefaults();
     }, disabled: !writable || resetting, "aria-busy": resetting ? "true" : "false", "data-dsh-po-action": "confirm-restore-defaults" }, resetting ? "恢复中…" : "确认恢复全部默认"))
@@ -3564,9 +3313,7 @@ var SETTINGS_CSS = `
 .dsh-po-primary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 20px;margin-top:14px}
 .dsh-po-primary-grid>.dsh-po-field{gap:7px}
 .dsh-po-control{display:flex;flex-direction:column;gap:5px;min-width:0}
-.dsh-po-select-row{display:flex;align-items:center;gap:6px;min-width:0}
-.dsh-po-select-row>.dsh-po-select{flex:1 1 auto}
-.dsh-po-refresh{height:34px;padding:0 7px;color:var(--dsw-alias-label-tertiary)}
+.dsh-po-model-notice{margin-top:4px}
 .dsh-po-label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
 .dsh-po-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 .dsh-po-optional{margin-left:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400}
@@ -3838,7 +3585,7 @@ function apply(ctx) {
   }, "prompt-optimizer: scoped stylesheet");
   const ToolbarEntry = (props) => (0, import_react3.createElement)(PromptOptimizeToolbar, { ...props, controller, form });
   const BusyOverlayEntry = (props) => (0, import_react3.createElement)(PromptOptimizeBusyOverlay, { ...props, controller });
-  const SettingsEntry = (props) => (0, import_react3.createElement)(PromptOptimizerSettings, { ...props, controller, form });
+  const SettingsEntry = (props) => (0, import_react3.createElement)(PromptOptimizerSettings, { ...props, form });
   ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
     name: "conversation.input.right",
     id: "prompt-optimizer",

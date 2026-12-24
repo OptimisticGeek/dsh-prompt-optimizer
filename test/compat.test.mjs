@@ -83,7 +83,7 @@ test('Config stays plain volatile primitives and defaults to "not customized"', 
   assert.equal(fresh.optimizeMouseRightAction.get(), 'send')
   assert.equal(fresh.optimizeSendDelayMs.get(), 3000)
   assert.equal(fresh.reasoningEffort.get(), 'low')
-  assert.equal(fresh.modelSource.get(), 'auxiliary', 'the optimizer follows the shared auxiliary model by default')
+  assert.equal(fresh.modelSource.get(), 'auxiliary', 'the retired field keeps its old default so saved configs still parse; the optimizer follows DSH shared selection')
   assert.equal(fresh.preSendOptimize.get(), false, 'pre-send optimization stays opt-in')
   assert.equal(fresh.selectedGroupId.get(), SMART_GROUP_ID)
   assert.equal(getBuiltinPromptGroups().length, 6, 'all six built-in scenes are enabled by default')

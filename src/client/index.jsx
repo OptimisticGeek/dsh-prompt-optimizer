@@ -45,7 +45,7 @@ export function apply(ctx) {
 
   const ToolbarEntry = (props) => h(PromptOptimizeToolbar, { ...props, controller, form })
   const BusyOverlayEntry = (props) => h(PromptOptimizeBusyOverlay, { ...props, controller })
-  const SettingsEntry = (props) => h(PromptOptimizerSettings, { ...props, controller, form })
+  const SettingsEntry = (props) => h(PromptOptimizerSettings, { ...props, form })
 
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
     name: 'conversation.input.right',

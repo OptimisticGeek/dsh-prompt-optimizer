@@ -29,7 +29,7 @@ function makeUi(definition, draft = '帮我写周报', config = {}, runtime = {}
   }
   const ui = mountToolbar(definition, {
     status: 'ready', writable: true, revision: 1,
-    value: { selectedGroupId: 'dev', groupsJson: JSON.stringify(groups), reasoningEffort: 'low', optimizeMouseLeftAction: 'optimize', optimizeMouseRightAction: 'send', optimizeMouseStrategy: '', optimizeMouseButtonsSwapped: false, optimizeSendDelayMs: 3000, ...config },
+    value: { selectedGroupId: 'dev', groupsJson: JSON.stringify(groups), optimizeMouseLeftAction: 'optimize', optimizeMouseRightAction: 'send', optimizeMouseStrategy: '', optimizeMouseButtonsSwapped: false, optimizeSendDelayMs: 3000, ...config },
   }, {
     controller,
     sessionState: runtime.state ?? { status: 'idle' },

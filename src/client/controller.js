@@ -1,13 +1,11 @@
 /** Browser-side optimizer state machine, undo history, scene selection, preferences, and pre-submit gate. */
-import { requestOptimization, requestOptimizationStream, requestReasoningEfforts } from './api.js'
+import { requestOptimization, requestOptimizationStream } from './api.js'
 import {
   DEFAULT_SELECTED_GROUP_ID, isGroupEnabled, parsePromptGroups, resolveSelectedGroup,
 } from './prompt-assets.js'
 import { DEFAULT_OPTIMIZE_SEND_DELAY_MS, normalizeSendDelayMs } from '../shared/mouse-strategy.js'
 
 export const IDLE_STATE = Object.freeze({ status: 'idle' })
-/** Bounded recovery for a settings read racing a plugin/host reload; manual refresh remains available afterwards. */
-export const REASONING_EFFORTS_RETRY_DELAYS_MS = Object.freeze([500, 1500, 3000])
 /** Auto-retry budget for one failed optimization: at most two extra attempts (three calls in total). */
 export const OPTIMIZE_MAX_RETRIES = 2
 /** Wall-clock gap between auto-retries; long enough to let a transient hiccup clear, short enough to stay responsive. */
@@ -46,14 +44,12 @@ function abortError() {
  * render immutable snapshots.
  */
 export class PromptOptimizerController {
-  constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep, notifyMessage }) {
+  constructor({ ctx, form, api = requestOptimization, streamApi, sleep, notifyMessage }) {
     this.ctx = ctx
     this.form = form
     this.api = api
     // Real clients use SSE previews. Tests supplying a custom buffered api keep that transport unless streamApi is injected.
     this.streamApi = streamApi === undefined ? (api === requestOptimization ? requestOptimizationStream : undefined) : streamApi
-    this.effortsApi = effortsApi
-    this.effortsRetryDelaysMs = Array.isArray(effortsRetryDelaysMs) ? effortsRetryDelaysMs.filter(delay => Number.isFinite(delay) && delay >= 0) : []
     this.sleep = sleep ?? (delay => new Promise(resolve => { setTimeout(resolve, delay) }))
     // Unified user-facing notice hook (retry progress + final failure), wired to DSH Messages by the client entry.
     this.notifyMessage = typeof notifyMessage === 'function' ? notifyMessage : () => {}
@@ -164,46 +160,6 @@ export class PromptOptimizerController {
     const target = this.groups.find(group => group.id === id)
     if (target !== undefined && !isGroupEnabled(target)) throw new Error('该改写角色已停用，请先启用后再选择。')
     return await this.writeSetting('selectedGroupId', id, '改写角色保存被拒绝，请检查插件配置权限后重试。', '改写角色保存失败，请检查与 DSH Host 的连接后重试。')
-  }
-
-  /**
-   * The model whose efforts the settings page presents is the active main
-   * session's model, because that is also the route the optimizer prefers.
-   * Older hosts without uiSession fall back to undefined, letting Host report
-   * the configured default model instead.
-   */
-  getCurrentSessionId() {
-    try {
-      const uiSession = this.ctx?.get?.('uiSession') ?? this.ctx?.uiSession
-      const binding = uiSession?.current?.value ?? uiSession?.current?.getSnapshot?.()
-      const directly = typeof binding?.key === 'string' ? binding.key : undefined
-      const nested = typeof binding?.props?.sessionId === 'string' ? binding.props.sessionId : undefined
-      const id = directly ?? nested
-      return typeof id === 'string' && id !== '' ? id : undefined
-    } catch { return undefined }
-  }
-
-  /**
-   * Read adapter-published reasoning efforts for the current model; never writes
-   * settings or calls a model. A bounded retry covers the short window where a
-   * plugin disable/enable or Host recomposition is still finishing, so an
-   * already-open settings page recovers without needing a manual reload.
-   */
-  async loadReasoningEfforts({ signal } = {}) {
-    if (typeof this.effortsApi !== 'function') throw new Error('无法读取当前模型的思考档位，优化将沿用默认策略。')
-    let attempt = 0
-    for (;;) {
-      try {
-        return await this.effortsApi({ sessionId: this.getCurrentSessionId() }, signal)
-      } catch (error) {
-        if (error?.name === 'AbortError' || signal?.aborted === true) throw error
-        const delay = this.effortsRetryDelaysMs[attempt]
-        if (delay === undefined) throw error
-        attempt += 1
-        await this.sleepWithAbort(delay, signal)
-        if (signal?.aborted === true) throw abortError()
-      }
-    }
   }
 
   /**

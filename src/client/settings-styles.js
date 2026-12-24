@@ -23,9 +23,7 @@ export const SETTINGS_CSS = `
 .dsh-po-primary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 20px;margin-top:14px}
 .dsh-po-primary-grid>.dsh-po-field{gap:7px}
 .dsh-po-control{display:flex;flex-direction:column;gap:5px;min-width:0}
-.dsh-po-select-row{display:flex;align-items:center;gap:6px;min-width:0}
-.dsh-po-select-row>.dsh-po-select{flex:1 1 auto}
-.dsh-po-refresh{height:34px;padding:0 7px;color:var(--dsw-alias-label-tertiary)}
+.dsh-po-model-notice{margin-top:4px}
 .dsh-po-label{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}
 .dsh-po-label-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
 .dsh-po-optional{margin-left:4px;color:var(--dsw-alias-label-tertiary);font-size:12px;font-weight:400}

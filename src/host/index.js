@@ -9,13 +9,11 @@ import { EXPERT_PROMPT_SERVICE, MAX_EXPERT_PROMPT_CHARS, resolveExpertPrompt } f
 import {
   OptimizerError, compressBlankLines, optimizationTimeoutMsFor, publicError, readConfigValue, runOptimization,
 } from './optimizer.js'
-import { resolveEffectiveModelRoute } from './auxiliary-route.js'
+import { resolveEffectiveModelRoute, resolveSharedAuxiliaryEffort } from './auxiliary-route.js'
 import { migrateLegacyGroupsJson, migrateLegacySystemPrompt } from './compat.js'
 import { appendOptimizationLog } from './optimization-log.js'
 import { readConversationContext } from './conversation-context.js'
 import { parseHistoryConfig } from '../shared/history-config.js'
-import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
-import { DEFAULT_MODEL_SOURCE, normalizeModelSource } from '../shared/model-source.js'
 import { DEFAULT_OPTIMIZE_MOUSE_ACTIONS, DEFAULT_OPTIMIZE_SEND_DELAY_MS } from '../shared/mouse-strategy.js'
 
 export const name = PLUGIN_ID
@@ -43,10 +41,10 @@ export const Config = z.object({
   optimizeMouseRightAction: z.string().default(DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right).volatile(),
   /** Countdown after a successful streamed rewrite before an explicit auto-send submits. */
   optimizeSendDelayMs: z.number().default(DEFAULT_OPTIMIZE_SEND_DELAY_MS).volatile(),
-  /** Selected adapter-owned reasoning effort: default low (thinking on); off closes thinking. */
-  reasoningEffort: z.string().default(DEFAULT_REASONING_EFFORT).volatile(),
-  /** Optimizer model source: 'auxiliary' (default) follows DSH's shared auxiliary model; 'primary' uses the session model. Releases without the auxiliary-model service always resolve to the primary model. */
-  modelSource: z.string().default(DEFAULT_MODEL_SOURCE).volatile(),
+  /** Retired reasoning-effort preference kept only for saved-config compatibility; never read or shown. The optimizer follows DSH's shared auxiliary-model effort. */
+  reasoningEffort: z.string().default('low').volatile(),
+  /** Retired model-source choice kept only for saved-config compatibility; never read or shown. The optimizer always follows DSH's shared auxiliary-model selection. */
+  modelSource: z.string().default('auxiliary').volatile(),
   /** When enabled, a native send of an un-optimized draft is rewritten once before submitting; already-optimized drafts pass through untouched. Default off. */
   preSendOptimize: z.boolean().default(false).volatile(),
   /** Composer scene selection: 'smart' injects all scenes for routing; any real group id injects only that scene. */
@@ -78,72 +76,6 @@ function writeOptimizationLog(ctx, record) {
   } catch (error) {
     ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to write optimization log`)
   }
-}
-
-/** Read the saved reasoning effort live; an empty/malformed stored value falls back to low. */
-export function currentReasoningEffort(config) {
-  return normalizeReasoningEffort(readConfigValue(config?.reasoningEffort, DEFAULT_REASONING_EFFORT), DEFAULT_REASONING_EFFORT)
-}
-
-/** Read the saved model source live; anything unrecognized follows the auxiliary default. */
-export function currentModelSource(config) {
-  return normalizeModelSource(readConfigValue(config?.modelSource, DEFAULT_MODEL_SOURCE))
-}
-
-/**
- * Report the selectable reasoning efforts of the model the optimizer would
- * actually use for this session — the shared auxiliary model when the user
- * selected it and this DSH version provides one, otherwise the session model
- * (or the deployment default when there is no session/model). The payload also
- * names the configured and effective model sources so the settings page can
- * explain a primary-model fallback without reading any provider detail.
- * DSH's exact-model metadata is the authority for both native and third-party
- * adapters; configured pi-ai reasoningEfforts are already reflected there.
- * Adapter errors stay private: the browser receives only a stable safe error.
- */
-export async function handleReasoningEffortsRequest(ctx, config, request) {
-  let sessionId
-  try { sessionId = new URL(request.url).searchParams.get('sessionId')?.trim() || undefined } catch { /* treat as no session */ }
-  const modelSource = currentModelSource(config)
-  const { route, source, auxiliaryAvailable } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource })
-  if (route === undefined) {
-    return json({ ok: false, error: { code: 'NO_MODEL', message: '未找到当前会话或默认模型，无法读取思考档位。' } }, 503)
-  }
-  const llm = ctx?.llm ?? ctx?.get?.('llm')
-  if (!llm || typeof llm.resolveModelInfo !== 'function') {
-    return json({ ok: false, error: { code: 'MODEL_EFFORTS_UNAVAILABLE', message: '无法读取当前模型的思考档位，优化将沿用默认策略。' } }, 502)
-  }
-  let info
-  try { info = await llm.resolveModelInfo(route.provider, route.model) } catch {
-    ctx?.logger?.warn?.(`${PLUGIN_ID}: failed to read model reasoning efforts`)
-    return json({ ok: false, error: { code: 'MODEL_EFFORTS_UNAVAILABLE', message: '无法读取当前模型的思考档位，优化将沿用默认策略。' } }, 502)
-  }
-  const seen = new Set()
-  const efforts = []
-  for (const effort of Array.isArray(info?.reasoning?.efforts) ? info.reasoning.efforts : []) {
-    if (effort === null || typeof effort !== 'object' || typeof effort.id !== 'string' || effort.id.trim() === '' || seen.has(effort.id)) continue
-    seen.add(effort.id)
-    const name = typeof effort.name === 'string' && effort.name.trim() !== '' ? effort.name : effort.id
-    efforts.push({
-      id: effort.id,
-      name,
-      ...(typeof effort.description === 'string' && effort.description !== '' ? { description: effort.description } : {}),
-    })
-  }
-  const defaultEffort = typeof info?.reasoning?.defaultEffort === 'string' && seen.has(info.reasoning.defaultEffort) ? info.reasoning.defaultEffort : undefined
-  return json({
-    ok: true,
-    model: {
-      provider: route.provider,
-      id: route.model,
-      name: typeof info?.name === 'string' && info.name.trim() !== '' ? info.name : route.model,
-    },
-    efforts,
-    ...(defaultEffort === undefined ? {} : { defaultEffort }),
-    modelSource,
-    effectiveSource: source,
-    auxiliaryAvailable,
-  })
 }
 
 /** Read the accepted smart prompt at request time so unsaved drafts never leak into calls. */
@@ -216,7 +148,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
     else clientSignal.addEventListener('abort', abortOnClientCancel, { once: true })
   }
   try {
-    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: controller.signal })
+    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, signal: controller.signal })
     if (route === undefined) throw publicError('NO_MODEL')
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -226,7 +158,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
     timeout.unref?.()
     const { optimizedText } = await runOptimization({
       llm, route, text, signal: controller.signal, smartPrompt, systemPrompt, conversationContext,
-      reasoningPreference: currentReasoningEffort(config),
+      reasoningPreference: resolveSharedAuxiliaryEffort({ ctx }),
     })
     writeOptimizationLog(ctx, {
       timestamp: new Date(startedAt).toISOString(),
@@ -354,7 +286,7 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
       const run = async () => {
         try {
           if (closed || runtime.signal.aborted) return
-          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: runtime.signal })
+          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, signal: runtime.signal })
           if (route === undefined) throw publicError('NO_MODEL')
           const llm = ctx?.llm ?? ctx?.get?.('llm')
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -364,7 +296,7 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
           timeout.unref?.()
           const { optimizedText } = await runOptimization({
             llm, route, text, signal: runtime.signal, smartPrompt, systemPrompt, conversationContext,
-            reasoningPreference: currentReasoningEffort(config),
+            reasoningPreference: resolveSharedAuxiliaryEffort({ ctx }),
             onDelta(raw) {
               if (closed || runtime.signal.aborted) return
               const preview = compressBlankLines(String(raw ?? '').trim())
@@ -454,12 +386,6 @@ export function apply(ctx, config) {
       methods: ['POST'],
       requestBody: 'buffered',
       fetch: (request) => handleOptimizeStreamRequest(ctx, config, request),
-    }))
-    scoped.effect(() => scoped.connection.fetch.register({
-      path: `${API_PREFIX}/reasoning-efforts`,
-      methods: ['GET'],
-      requestBody: 'buffered',
-      fetch: (request) => handleReasoningEffortsRequest(ctx, config, request),
     }))
   })
 }

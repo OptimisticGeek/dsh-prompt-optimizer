@@ -16,8 +16,6 @@ import {
 } from './prompt-assets.js'
 import { checkSettingsDraft, createSettingsDraft } from './settings-draft.js'
 import { DEFAULT_HISTORY_CONFIG, HISTORY_CONFIG_LIMITS } from '../shared/history-config.js'
-import { DEFAULT_REASONING_EFFORT, normalizeReasoningEffort } from '../shared/reasoning-config.js'
-import { DEFAULT_MODEL_SOURCE, MODEL_SOURCES, normalizeModelSource } from '../shared/model-source.js'
 import {
   DEFAULT_OPTIMIZE_MOUSE_ACTIONS, DEFAULT_OPTIMIZE_SEND_DELAY_MS, MAX_OPTIMIZE_SEND_DELAY_MS, OPTIMIZE_MOUSE_ACTIONS,
   normalizeOptimizeMouseActions, normalizeSendDelayMs,
@@ -28,21 +26,8 @@ const DEFAULT_SYSTEM_TEXT = normalizeSystemPrompt(DEFAULT_SMART_PROMPT)
 const DEFAULT_EXPERT_TEXT = normalizeExpertPrompt(DEFAULT_EXPERT_PROMPT)
 const SYSTEM_HELP = '所有改写角色共用的规则。请保留 {{scenes}}；清空并保存可恢复内置默认。'
 const EXPERT_HELP = '只影响「提示词专家」会话模式。清空并保存可恢复内置默认。'
-const EFFORT_LABELS = Object.freeze({ minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' })
-const UNAVAILABLE_EFFORTS_MESSAGE = '无法读取当前模型的思考档位，优化将沿用默认策略。'
-
-/**
- * Presentation label only; option values always remain adapter-owned opaque ids.
- * Built-in levels are displayed in Chinese alone. Third-party levels with a
- * Chinese-only name use it; other opaque ids fall back to a Chinese label.
- */
-function reasoningEffortLabel(effort) {
-  if (effort.id === 'off') return '关闭'
-  const known = EFFORT_LABELS[effort.id]
-  if (known !== undefined) return known
-  const name = typeof effort.name === 'string' ? effort.name.trim() : ''
-  return name !== '' && /[\u3400-\u9fff]/u.test(name) && !/[A-Za-z0-9]/u.test(name) ? name : '自定义档位'
-}
+/** Migration notice replacing the retired model/effort pickers: both now follow DSH's shared auxiliary selection. */
+const MODEL_SOURCE_NOTICE = '优化使用的模型与思考档位统一跟随 DSH 设置 → 模型中的共享辅助模型选择；辅助模型不可用时自动回落主模型，思考档位以所选模型公布的档位为准。'
 
 function newGroupId() {
   const random = typeof globalThis.crypto?.randomUUID === 'function'
@@ -391,8 +376,10 @@ function HistorySettingsPanel({ history, errors, locked, onPatch }) {
 
 /**
  * Every editable field owned by the plugin's global configuration, in one
- * atomic restore operation. The retired automatic-send flag is cleared together
- * with all prompt, career, reasoning and history settings. Retired workflow
+ * atomic restore operation. The retired automatic-send flag and the retired
+ * model/effort fields are cleared together with all prompt, career and history
+ * settings; the optimizer's model and effort now follow DSH's shared
+ * auxiliary-model selection and are never written back. Retired workflow
  * fields are cleared in the same full restore for users upgrading from old versions.
  */
 export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
@@ -403,8 +390,9 @@ export const GLOBAL_DEFAULT_OPERATIONS = Object.freeze([
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeMouseRightAction']), value: DEFAULT_OPTIMIZE_MOUSE_ACTIONS.right }),
   Object.freeze({ op: 'set', path: Object.freeze(['optimizeSendDelayMs']), value: DEFAULT_OPTIMIZE_SEND_DELAY_MS }),
   Object.freeze({ op: 'set', path: Object.freeze(['preSendOptimize']), value: false }),
-  Object.freeze({ op: 'set', path: Object.freeze(['modelSource']), value: DEFAULT_MODEL_SOURCE }),
-  Object.freeze({ op: 'set', path: Object.freeze(['reasoningEffort']), value: DEFAULT_REASONING_EFFORT }),
+  // Retired fields: reset to their old defaults so saved configs converge; never read back.
+  Object.freeze({ op: 'set', path: Object.freeze(['modelSource']), value: 'auxiliary' }),
+  Object.freeze({ op: 'set', path: Object.freeze(['reasoningEffort']), value: 'low' }),
   Object.freeze({ op: 'set', path: Object.freeze(['selectedGroupId']), value: DEFAULT_SELECTED_GROUP_ID }),
   Object.freeze({ op: 'set', path: Object.freeze(['systemPrompt']), value: '' }),
   Object.freeze({ op: 'set', path: Object.freeze(['groupsJson']), value: '' }),
@@ -423,8 +411,8 @@ const DEFAULT_FIELD_NAMES = Object.freeze({
   optimizeMouseRightAction: '右键动作',
   optimizeSendDelayMs: '发送前等待',
   preSendOptimize: '发送前优化',
-  modelSource: '优化模型',
-  reasoningEffort: '思考档位',
+  modelSource: '旧版优化模型',
+  reasoningEffort: '旧版思考档位',
   selectedGroupId: '兼容的默认改写角色',
   systemPrompt: '改写规则',
   groupsJson: '改写角色',
@@ -432,7 +420,7 @@ const DEFAULT_FIELD_NAMES = Object.freeze({
   expertPrompt: '角色与工作规则',
 })
 
-export function PromptOptimizerSettings({ controller, form }) {
+export function PromptOptimizerSettings({ form }) {
   const config = useFormSnapshot(form)
   const ready = config.status === 'ready' && config.value !== undefined
   const accepted = ready ? config.value : undefined
@@ -442,15 +430,12 @@ export function PromptOptimizerSettings({ controller, form }) {
     legacyStrategy: accepted.optimizeMouseStrategy, legacySwapped: accepted.optimizeMouseButtonsSwapped === true,
   }) : { ...DEFAULT_OPTIMIZE_MOUSE_ACTIONS }
   const acceptedSendDelayMs = ready ? normalizeSendDelayMs(accepted.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS
-  const acceptedModelSource = ready ? normalizeModelSource(accepted.modelSource) : ''
   const acceptedKey = ready
-    ? [config.revision ?? '', acceptedModelSource, accepted.preSendOptimize === true, accepted.reasoningEffort, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
+    ? [config.revision ?? '', accepted.preSendOptimize === true, acceptedMouseActions.left, acceptedMouseActions.right, acceptedSendDelayMs, accepted.selectedGroupId, accepted.systemPrompt, accepted.expertPrompt, accepted.groupsJson, accepted.historyConfigJson].join('\u0001')
     : ''
 
   const [draft, setDraft] = useState(() => createSettingsDraft(accepted))
   const [saveState, setSaveState] = useState('idle')
-  const [effortState, setEffortState] = useState({ status: 'loading', efforts: [], model: null, error: '', auxiliaryAvailable: undefined, effectiveSource: undefined, configuredSource: undefined })
-  const [effortReloadKey, setEffortReloadKey] = useState(0)
   const [panels, setPanels] = useState({ standard: false, history: false, scenes: false, expert: false, preview: false })
   const [previewView, setPreviewView] = useState('readable')
   const [editingSceneId, setEditingSceneId] = useState(null)
@@ -468,47 +453,6 @@ export function PromptOptimizerSettings({ controller, form }) {
     setDraft(createSettingsDraft(config.value))
     setTouched({})
   }, [acceptedKey])
-
-  // Read-only metadata lookup. It never calls a model or writes settings. A
-  // failed/empty lookup leaves the restriction unavailable; Host independently
-  // falls back to the default policy on every optimization when needed.
-  useEffect(() => {
-    let active = true
-    const abort = typeof globalThis.AbortController === 'function' ? new globalThis.AbortController() : undefined
-    if (typeof controller?.loadReasoningEfforts !== 'function') {
-      setEffortState({ status: 'error', efforts: [], model: null, error: UNAVAILABLE_EFFORTS_MESSAGE })
-      return () => { active = false; abort?.abort() }
-    }
-    setEffortState(previous => ({ status: 'loading', efforts: previous.efforts, model: previous.model, error: '', auxiliaryAvailable: previous.auxiliaryAvailable, effectiveSource: previous.effectiveSource, configuredSource: previous.configuredSource }))
-    Promise.resolve()
-      .then(() => controller.loadReasoningEfforts({ signal: abort?.signal }))
-      .then((result) => {
-        if (!active) return
-        const seen = new Set()
-        const efforts = []
-        for (const effort of Array.isArray(result?.efforts) ? result.efforts : []) {
-          if (effort === null || typeof effort !== 'object' || typeof effort.id !== 'string' || effort.id.trim() === '' || seen.has(effort.id)) continue
-          seen.add(effort.id)
-          efforts.push({
-            id: effort.id,
-            name: typeof effort.name === 'string' && effort.name !== '' ? effort.name : effort.id,
-            ...(typeof effort.description === 'string' && effort.description !== '' ? { description: effort.description } : {}),
-          })
-        }
-        const model = result?.model !== null && typeof result?.model === 'object' ? result.model : null
-        const auxiliaryAvailable = typeof result?.auxiliaryAvailable === 'boolean' ? result.auxiliaryAvailable : undefined
-        const effectiveSource = result?.effectiveSource === 'auxiliary' || result?.effectiveSource === 'primary' ? result.effectiveSource : undefined
-        const configuredSource = typeof result?.modelSource === 'string' && result.modelSource !== '' ? result.modelSource : undefined
-        setEffortState({ status: efforts.length > 0 ? 'ready' : 'unsupported', efforts, model, error: '', auxiliaryAvailable, effectiveSource, configuredSource })
-      })
-      .catch((error) => {
-        if (!active || abort?.signal.aborted) return
-        const message = typeof error?.message === 'string' && error.message.trim() !== '' ? error.message.trim() : UNAVAILABLE_EFFORTS_MESSAGE
-        const code = typeof error?.code === 'string' && error.code !== '' ? error.code : ''
-        setEffortState({ status: 'error', efforts: [], model: null, error: message, code })
-      })
-    return () => { active = false; abort?.abort() }
-  }, [controller, effortReloadKey, acceptedModelSource])
 
   const evaluation = useMemo(() => checkSettingsDraft(accepted, draft), [acceptedKey, draft])
   const normalized = evaluation.normalized
@@ -528,21 +472,6 @@ export function PromptOptimizerSettings({ controller, form }) {
     systemPrompt: ready ? accepted.systemPrompt : '',
     groupsJson: ready ? accepted.groupsJson : '',
   }), [ready, acceptedKey])
-
-  const chosenEffort = normalizeReasoningEffort(draft.reasoningEffort, DEFAULT_REASONING_EFFORT)
-  const availableEfforts = effortState.efforts
-  const chosenEffortSupported = availableEfforts.some(effort => effort.id === chosenEffort)
-  const savedEffortUnsupported = effortState.status === 'ready' && !chosenEffortSupported
-  // One hint explains the effective model: an unsupported DSH version, an
-  // exhausted auxiliary selection, or the resolved model itself. An older Host
-  // that omits the metadata leaves the neutral description in place.
-  const modelSourceHint = effortState.auxiliaryAvailable === false
-    ? '当前 DSH 版本不支持辅助模型，已自动使用主模型。'
-    : effortState.auxiliaryAvailable === true && effortState.effectiveSource === 'primary' && effortState.configuredSource === 'auxiliary'
-      ? '未找到可用的辅助模型，已使用主模型。'
-      : effortState.status === 'ready' && effortState.model !== null
-        ? `当前生效：${effortState.model.name}（${effortState.effectiveSource === 'auxiliary' ? '辅助模型' : '主模型'}）`
-        : '辅助模型取自 DSH 设置中的共享辅助模型；主模型为当前会话的模型。'
 
   const markEdited = useCallback(() => {
     setSaveState(previous => previous === 'saving' ? previous : 'idle')
@@ -565,20 +494,6 @@ export function PromptOptimizerSettings({ controller, form }) {
   const handleSendDelayChange = useCallback((event) => {
     if (locked) return
     setDraft(previous => ({ ...previous, sendDelayMs: event.target.value }))
-    markEdited()
-  }, [locked, markEdited])
-
-  const handleReasoningEffortChange = useCallback((event) => {
-    if (locked) return
-    const next = event.target.value
-    if (!effortState.efforts.some(effort => effort.id === next)) return
-    setDraft(previous => ({ ...previous, reasoningEffort: next }))
-    markEdited()
-  }, [effortState.efforts, locked, markEdited])
-
-  const handleModelSourceChange = useCallback((event) => {
-    if (locked) return
-    setDraft(previous => ({ ...previous, modelSource: normalizeModelSource(event.target.value) }))
     markEdited()
   }, [locked, markEdited])
 
@@ -810,75 +725,8 @@ export function PromptOptimizerSettings({ controller, form }) {
         <div className="dsh-po-section-heading">
           <h3 className="dsh-po-section-title" id="dsh-po-inline-title">输入框优化</h3>
         </div>
+        <p className="dsh-po-hint dsh-po-model-notice" data-dsh-po-model-notice="">{MODEL_SOURCE_NOTICE}</p>
         <div className="dsh-po-primary-grid" data-dsh-po-primary="">
-          <div className="dsh-po-field" data-dsh-po-model-source-settings="">
-            <label className="dsh-po-label" htmlFor="dsh-po-model-source">优化模型</label>
-            <div className="dsh-po-control">
-              <select
-                id="dsh-po-model-source"
-                className="dsh-po-select"
-                value={draft.modelSource}
-                onChange={handleModelSourceChange}
-                disabled={locked}
-                aria-describedby="dsh-po-model-source-hint"
-                data-dsh-po-field="modelSource"
-              >
-                {MODEL_SOURCES.map(source => (
-                  <option key={source.id} value={source.id}>
-                    {source.label}{source.id === DEFAULT_MODEL_SOURCE ? '（默认）' : ''}
-                  </option>
-                ))}
-              </select>
-              <p id="dsh-po-model-source-hint" className="dsh-po-hint" data-dsh-po-model-source-hint="" data-dsh-po-effective-source={effortState.effectiveSource || undefined}>
-                {modelSourceHint}
-              </p>
-            </div>
-          </div>
-          <div className="dsh-po-field" data-dsh-po-reasoning-settings="">
-            <label className="dsh-po-label" htmlFor="dsh-po-reasoning-effort">思考档位</label>
-            <div className="dsh-po-control">
-              <div className="dsh-po-select-row">
-                {effortState.status === 'ready' ? (
-                  <select
-                    id="dsh-po-reasoning-effort"
-                    className="dsh-po-select"
-                    value={chosenEffort}
-                    onChange={handleReasoningEffortChange}
-                    disabled={locked}
-                    aria-invalid={savedEffortUnsupported ? 'true' : 'false'}
-                    aria-describedby={savedEffortUnsupported ? 'dsh-po-reasoning-error' : undefined}
-                    data-dsh-po-field="reasoningEffort"
-                  >
-                    {savedEffortUnsupported ? <option value={chosenEffort} disabled>已保存的档位（当前模型不支持）</option> : null}
-                    {availableEfforts.map(effort => <option key={effort.id} value={effort.id}>{reasoningEffortLabel(effort)}</option>)}
-                  </select>
-                ) : null}
-                <button
-                  type="button"
-                  className="dsh-po-btn is-text is-small dsh-po-refresh"
-                  onClick={() => { setEffortReloadKey(previous => previous + 1) }}
-                  disabled={effortState.status === 'loading'}
-                  data-dsh-po-action="refresh-reasoning-efforts"
-                >{effortState.status === 'loading' ? '读取中…' : '刷新'}</button>
-              </div>
-              {effortState.status !== 'ready' ? (
-                <p
-                  id="dsh-po-reasoning-efforts-status"
-                  className={effortState.status === 'error' ? 'dsh-po-error' : 'dsh-po-hint'}
-                  role={effortState.status === 'error' ? 'alert' : 'status'}
-                  data-dsh-po-reasoning-status={effortState.status}
-                  data-dsh-po-reasoning-code={effortState.code || undefined}
-                >
-                  {effortState.status === 'loading' ? '正在读取思考档位…'
-                    : effortState.status === 'unsupported' ? '当前模型未公布思考档位，优化将沿用默认策略。'
-                      : `${effortState.error}${effortState.code ? `（${effortState.code}）` : ''}`}
-                </p>
-              ) : null}
-              {savedEffortUnsupported ? (
-                <p id="dsh-po-reasoning-error" role="alert" className="dsh-po-error" data-dsh-po-reasoning-error="unsupported">当前模型不支持已保存的档位「{reasoningEffortLabel({ id: chosenEffort })}」，请改选；改选前后续优化会回退到最低可用档位。</p>
-              ) : null}
-            </div>
-          </div>
           <div className="dsh-po-field">
             <label className="dsh-po-label" htmlFor="dsh-po-mouse-left">左键动作</label>
             <select
@@ -1092,7 +940,7 @@ export function PromptOptimizerSettings({ controller, form }) {
         >
           <div className="dsh-po-reset-copy">
             <h4 id="dsh-po-reset-confirm-title">恢复插件的全部默认设置？</h4>
-            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好，把「思考档位」恢复为默认低档（开启低档思考），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
+            <p id="dsh-po-reset-confirm-desc">将把插件的全局配置一次恢复为内置默认：清除旧版自动优化偏好与旧版模型/档位设置（优化模型与思考档位现统一跟随 DSH 设置 → 模型中的共享辅助模型选择），把左键动作恢复为「仅优化」、右键动作恢复为「优化并发送」，把「发送前等待」恢复为 3000 毫秒，并把兼容的默认改写角色切回「智能匹配」；还原改写规则、历史消息参数、改写角色和提示词专家的角色与工作规则。尚未保存的修改也会丢失，此操作无法撤销。</p>
           </div>
           <div className="dsh-po-reset-actions">
             <button type="button" className="dsh-po-btn is-outline" onClick={cancelRestoreDefaults} disabled={resetting} autoFocus data-dsh-po-action="cancel-restore-defaults">取消</button>

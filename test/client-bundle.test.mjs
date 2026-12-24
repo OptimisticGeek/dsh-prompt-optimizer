@@ -49,7 +49,7 @@ test('apply registers toolbar, in-composer busy overlay and Plugins-page setting
   const exported = definition.factory(() => fakeReact())
   const registrations = []
   const effects = []
-  const snapshot = { status: 'ready', writable: true, value: { reasoningEffort: 'low', systemPrompt: '规则', groupsJson: '' }, revision: 1 }
+  const snapshot = { status: 'ready', writable: true, value: { systemPrompt: '规则', groupsJson: '' }, revision: 1 }
   const form = { subscribe: () => () => {}, getSnapshot: () => snapshot, set: async () => true }
   let formKey
   const ctx = {
@@ -199,7 +199,7 @@ test('built bundle exposes built-in roles, the explicit optimize button with hol
   for (const removed of ['"data-dsh-po-action": "auto"', '"data-dsh-po-action": "settings-auto"', 'controller.setAuto(!autoEnabled)', '"aria-checked": autoEnabled', 'aria-label": "自动优化"', 'role: "switch",\n                aria-checked: draft.auto']) {
     assert.equal(source.includes(removed), false, `retired auto-optimization UI/controller artifact remains: ${removed}`)
   }
-  for (const kept of ['"data-dsh-po-action": "optimize-gesture"', 'handleOptimizePointerDown', 'controller.optimizeAndSend(sessionId', 'mode: "send"', '"data-dsh-po-action": "refresh-reasoning-efforts"']) {
+  for (const kept of ['"data-dsh-po-action": "optimize-gesture"', 'handleOptimizePointerDown', 'controller.optimizeAndSend(sessionId', 'mode: "send"']) {
     assert.ok(source.includes(kept), `missing explicit gesture/send wiring: ${kept}`)
   }
   assert.ok(source.includes('handleOptimizePointerMove') && source.includes('handleOptimizePointerUp') && source.includes('handleOptimizePointerCancel'))
@@ -258,8 +258,8 @@ test('redesigned settings ship the plain-language labels, native form structure 
   ])
   const uiSource = await loadUiSource()
   for (const text of [
-    '输入框优化', '思考档位', '刷新', '左键动作', '右键动作', '关闭', '仅优化', '优化并发送', '发送前等待（毫秒）',
-    '刷新', '改写规则', '所有改写角色共用的基础要求', '历史消息', '带入的最近对话与长度上限', '最近轮数', '员工回复默认保留字数', '自动放宽阈值', '老板消息标识', '员工消息标识', '改写角色', '管理内置与自定义改写角色', '提示词预览', '只读查看当前生效的完整改写提示词',
+    '输入框优化', '统一跟随 DSH 设置', '左键动作', '右键动作', '仅优化', '优化并发送', '发送前等待（毫秒）',
+    '改写规则', '所有改写角色共用的基础要求', '历史消息', '带入的最近对话与长度上限', '最近轮数', '员工回复默认保留字数', '自动放宽阈值', '老板消息标识', '员工消息标识', '改写角色', '管理内置与自定义改写角色', '提示词预览', '只读查看当前生效的完整改写提示词',
     '提示词专家', '仅影响「提示词专家」会话模式。', '角色与工作规则', '定义该模式的身份、工作方式和输出习惯', '恢复插件的全部默认设置？', '恢复默认设置失败', '内置默认', '已自定义',
   ]) assert.ok(bundle.includes(text), `missing redesigned settings text: ${text}`)
   assert.ok(settings.includes('data-dsh-po-primary=""') && settings.includes('className="dsh-po-primary-grid"'), 'primary choices share the native responsive form grid')
@@ -295,7 +295,7 @@ test('redesigned settings ship the plain-language labels, native form structure 
   }
   assert.ok(settings.includes("from './settings.jsx'") === false)
   assert.ok((await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8')).includes("from './settings.jsx'"))
-  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'modelSource', 'preSendOptimize', 'reasoningEffort', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
+  for (const field of ['groupLabel', 'groupDescription', 'groupPrompt', 'preSendOptimize', 'optimizeMouseLeftAction', 'optimizeMouseRightAction', 'optimizeSendDelayMs']) {
     assert.ok(bundle.includes(`"data-dsh-po-field": "${field}"`), `missing editable field: ${field}`)
   }
   assert.equal(settings.includes('data-dsh-po-field="selectedGroupId"'), false, 'the legacy default-role selector is no longer a primary settings control')
@@ -304,9 +304,17 @@ test('redesigned settings ship the plain-language labels, native form structure 
   assert.ok(bundle.includes('data-dsh-po-primary') && settings.includes('dsh-po-primary-grid'), 'two primary controls share the native form-grid row')
   for (const removedField of ['groupTriggers', 'triggersText']) assert.equal(bundle.includes(removedField), false, `removed trigger field must not ship: ${removedField}`)
   assert.ok(settings.includes('data-dsh-po-field={field}') && settings.includes('field="systemPrompt"') && settings.includes('field="expertPrompt"'), 'both prompt editors expose their data field hooks')
-  assert.equal(bundle.includes('"data-dsh-po-action": "settings-reasoning-restriction"'), false, 'the effort dropdown is the only control; no independent thinking toggle ships')
+  assert.equal(bundle.includes('"data-dsh-po-action": "settings-reasoning-restriction"'), false, 'no independent thinking toggle ships')
   assert.equal(bundle.includes('reasoningRestrictionEnabled'), false, 'the retired independent toggle flag is absent from the client')
-  for (const action of ['optimize-gesture', 'refresh-reasoning-efforts', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
+  // The plugin's own model/effort pickers are withdrawn: the optimizer follows
+  // DSH's shared auxiliary selection, so no selection UI or efforts fetch ships.
+  for (const removedUi of ['dsh-po-model-source', 'dsh-po-reasoning', 'refresh-reasoning-efforts', 'loadReasoningEfforts', 'requestReasoningEfforts', 'reasoning-efforts', 'MODEL_SOURCES', 'EFFORT_LABELS', 'reasoningEffortLabel', 'dsh-po-select-row', 'dsh-po-refresh']) {
+    assert.equal(bundle.includes(removedUi), false, `retired model/effort selection artifact ships in the client: ${removedUi}`)
+    assert.equal(settings.includes(removedUi), false, `retired model/effort selection artifact remains in settings source: ${removedUi}`)
+  }
+  assert.equal(settings.includes('data-dsh-po-field="modelSource"'), false, 'the retired model source is not an editable control')
+  assert.equal(settings.includes('data-dsh-po-field="reasoningEffort"'), false, 'the retired effort is not an editable control')
+  for (const action of ['optimize-gesture', 'edit-group', 'toggle-group', 'new-group', 'delete-group', 'save-settings', 'restore-defaults']) {
     assert.ok(bundle.includes(`"data-dsh-po-action": "${action}"`), `missing interaction hook: ${action}`)
   }
   for (const action of ['toggle-standard', 'toggle-history', 'toggle-scenes', 'toggle-expert-prompt', 'toggle-preview']) {
