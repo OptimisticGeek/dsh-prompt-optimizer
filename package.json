@@ -19,7 +19,7 @@
     "./presets/prompt-expert/persona": "./presets/prompt-expert/persona.js",
     "./presets/prompt-expert/locale/*.json": "./presets/prompt-expert/locale/*.json",
     "./presets/prompt-expert/icon": "./presets/prompt-expert/icon.svg",
-    "./src/*": "./src/*"
+    "./src/shared/expert-prompt.js": "./src/shared/expert-prompt.js"
   },
   "files": [
     "LICENSE",

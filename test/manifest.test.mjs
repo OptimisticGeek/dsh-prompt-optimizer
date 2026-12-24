@@ -10,6 +10,8 @@ test('plugin registers localized display name 提示词优化 while keeping its 
   const pkg = await json('package.json')
   assert.equal(pkg.name, 'dsh-prompt-optimizer')
   assert.equal(pkg.exports['./locale/*.json'], './locale/*.json')
+  assert.equal(pkg.exports['./src/*'], undefined, 'the src wildcard is tightened to the one shared module the preset persona needs')
+  assert.equal(pkg.exports['./src/shared/expert-prompt.js'], './src/shared/expert-prompt.js')
   assert.ok(pkg.files.includes('locale'))
   assert.equal(registeredModuleName, 'dsh-prompt-optimizer')
   const zh = await json('locale/zh.json')
