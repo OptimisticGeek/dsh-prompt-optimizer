@@ -258,6 +258,14 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (nested !== "") profile.push("", nested);
     return profile.join("\n");
   }
+  const REFINEMENT_RULES = [
+    "## 精炼原则",
+    "",
+    "- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。",
+    "- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。",
+    "- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。",
+    "- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。"
+  ].join("\n");
   function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt2(smartPrompt);
     const allGroups = Array.isArray(groups) ? groups : parsePromptGroups2(groups);
@@ -268,12 +276,17 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     const focused = isSmartGroupId2(selectedId) ? list : picked === void 0 ? [] : [picked];
     let systemSource = effectivePrompt;
     if (!systemSource.includes("{{scenes}}")) {
-      if (focused.length === 0 || defaultSceneBlock === "") return systemSource;
+      if (focused.length === 0 || defaultSceneBlock === "") return `${systemSource}
+
+${REFINEMENT_RULES}`;
       systemSource += "\n\n" + defaultSceneBlock;
     }
     const sceneProfiles = focused.map(smartSceneProfile).join("\n\n");
     const rendered = renderTemplate(SMART_PROMPT_FILENAME, "system", systemSource, { scenes: sceneProfiles });
-    return sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
+    const base = sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
+    return `${base}
+
+${REFINEMENT_RULES}`;
   }
   function buildOptimizationUserPrompt2(inputText, { conversationContext } = {}) {
     const rawInput = String(inputText ?? "");
@@ -298,6 +311,7 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     resolveSelectedGroup: resolveSelectedGroup2,
     buildOptimizationSystemPrompt: buildOptimizationSystemPrompt2,
     buildOptimizationUserPrompt: buildOptimizationUserPrompt2,
+    REFINEMENT_RULES,
     templates: templates2
   });
 }
@@ -689,6 +703,11 @@ function asMessage(error) {
   const message = typeof error?.message === "string" ? error.message.trim() : "";
   return message === "" ? "优化失败，原文未改动。" : message;
 }
+function abortError() {
+  const error = new Error("aborted");
+  error.name = "AbortError";
+  return error;
+}
 var PromptOptimizerController = class {
   constructor({ ctx, form, api = requestOptimization, streamApi, effortsApi = requestReasoningEfforts, effortsRetryDelaysMs = REASONING_EFFORTS_RETRY_DELAYS_MS, sleep }) {
     this.ctx = ctx;
@@ -752,6 +771,11 @@ var PromptOptimizerController = class {
     this.groups = parsePromptGroups(value.groupsJson);
     this.preSendOptimize = value.preSendOptimize === true;
   }
+  /**
+   * Programmatic settings writer shared by controller-level flows. The shipped
+   * UI edits settings through the settings-page draft instead; this method stays
+   * covered by tests for controller-level callers.
+   */
   async writeSetting(field, value, rejectionMessage, failureMessage) {
     const snapshot = this.form?.getSnapshot?.();
     if (snapshot?.status !== "ready" || snapshot?.writable !== true) {
@@ -767,7 +791,32 @@ var PromptOptimizerController = class {
     this.syncConfig();
     return true;
   }
-  /** Persist the composer selection: 'smart' for all scenes or a real group id for one fixed scene. */
+  /**
+   * Toggle the pre-send optimization switch from the composer. The write goes
+   * through the same accepted-config path as the settings page, so the submit
+   * gate, the toolbar and the settings form observe one value in both
+   * directions; a rejected write surfaces as the session error note instead of
+   * silently flipping the switch back.
+   */
+  async setPreSendOptimize(sessionId, enabled) {
+    const next = enabled === true;
+    if (this.disposed || this.preSendOptimize === next) return true;
+    try {
+      await this.writeSetting("preSendOptimize", next, "发送前优化开关保存被拒绝，请检查插件配置权限后重试。", "发送前优化开关保存失败，请检查与 DSH Host 的连接后重试。");
+      return true;
+    } catch (error) {
+      const current = this.getSessionState(sessionId);
+      if (current.status === "idle" || current.status === "error") {
+        this.setState(sessionId, { status: "error", mode: "manual", original: this.readDraft(sessionId) ?? "", message: asMessage(error) });
+      }
+      return false;
+    }
+  }
+  /**
+   * Persist the composer selection: 'smart' for all scenes or a real group id for
+   * one fixed scene. Reserved for programmatic callers; the shipped toolbar picks
+   * roles through the hold-slide gesture, which performs no settings write.
+   */
   async setGroup(groupId) {
     const id = typeof groupId === "string" ? groupId.trim() : "";
     if (id === "") throw new Error("请选择有效的改写角色。");
@@ -810,13 +859,30 @@ var PromptOptimizerController = class {
         const delay = this.effortsRetryDelaysMs[attempt];
         if (delay === void 0) throw error;
         attempt += 1;
-        await this.sleep(delay);
-        if (signal?.aborted === true) {
-          const aborted = new Error("aborted");
-          aborted.name = "AbortError";
-          throw aborted;
-        }
+        await this.sleepWithAbort(delay, signal);
+        if (signal?.aborted === true) throw abortError();
       }
+    }
+  }
+  /**
+   * Wait one bounded-retry interval, but reject with an AbortError the moment
+   * the signal aborts, so cancellation never waits out a full retry interval.
+   */
+  async sleepWithAbort(delay, signal) {
+    if (signal?.aborted === true) throw abortError();
+    if (signal === void 0) {
+      await this.sleep(delay);
+      return;
+    }
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(abortError());
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      await Promise.race([this.sleep(delay), aborted]);
+    } finally {
+      signal.removeEventListener("abort", onAbort);
     }
   }
   getShell(sessionId) {
@@ -1114,20 +1180,26 @@ var PromptOptimizerController = class {
         return;
       }
     }
-    this.ops.delete(sessionId);
     const baseState = { mode, original, optimized, changed, groupId: resolvedGroupId };
     if (mode === "send" && typeof op.resume === "function") {
-      try {
-        op.resume();
-        this.pendingResumes.delete(sessionId);
-        this.setState(sessionId, { ...baseState, status: "sent" });
-        return;
-      } catch {
-        this.pendingResumes.delete(sessionId);
-        this.setState(sessionId, { ...baseState, status: "success" });
+      const delayMs = normalizeSendDelayMs(this.optimizeSendDelayMs);
+      op.expectedDraft = optimized;
+      op.previewActive = true;
+      op.sendBaseState = baseState;
+      op.waitingSend = true;
+      if (delayMs <= 0) {
+        this.completePendingSend(sessionId, op);
         return;
       }
+      const sendAt = Date.now() + delayMs;
+      op.sendAt = sendAt;
+      op.timer = setTimeout(() => {
+        this.completePendingSend(sessionId, op);
+      }, delayMs);
+      this.setState(sessionId, { ...baseState, status: "waiting-send", delayMs, sendAt });
+      return;
     }
+    this.ops.delete(sessionId);
     this.pendingResumes.delete(sessionId);
     this.setState(sessionId, { ...baseState, status: "success" });
   }
@@ -1155,7 +1227,11 @@ var PromptOptimizerController = class {
     this.setState(sessionId, IDLE_STATE);
     return true;
   }
-  /** Retry the failed optimization for the current draft, preserving an explicit send intent. */
+  /**
+   * Retry the failed optimization for the current draft, preserving an explicit
+   * send intent. Reserved for programmatic/test callers: the shipped toolbar no
+   * longer surfaces a retry control (see the client-bundle guards).
+   */
   async retry(sessionId, actions) {
     const state = this.states.get(sessionId);
     if (this.disposed || state?.status !== "error" || this.ops.has(sessionId)) return;
@@ -1532,6 +1608,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
   mouseActionsRef.current = mouseActions;
   const mouseStrategyEnabled = mouseActionsEnabled(mouseActions);
   const sendDelayMs = config.status === "ready" ? normalizeSendDelayMs(config.value?.optimizeSendDelayMs) : DEFAULT_OPTIMIZE_SEND_DELAY_MS;
+  const preSendEnabled = config.status === "ready" && config.value?.preSendOptimize === true;
   const groupsJson = config.status === "ready" ? config.value?.groupsJson : void 0;
   const groups = (0, import_react.useMemo)(() => parsePromptGroups(groupsJson), [groupsJson]);
   const enabledGroups = (0, import_react.useMemo)(() => groups.filter(isGroupEnabled), [groups]);
@@ -1848,7 +1925,24 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     "button",
     {
       type: "button",
-      className: `dsh-po-action dsh-po-optimize${gestureView.overTrigger || gestureView.selectedIndex !== null ? " is-arming" : ""}`,
+      className: `dsh-po-action dsh-po-presend${preSendEnabled ? " is-on" : ""}`,
+      role: "switch",
+      "aria-checked": preSendEnabled ? "true" : "false",
+      disabled: !ready,
+      title: preSendEnabled ? "发送前优化：开启。未优化的草稿在发送前先优化一次，已优化的草稿原样发送。点击关闭。" : "发送前优化：关闭。原生发送原样直发。点击开启。",
+      "aria-label": "发送前优化",
+      "data-dsh-po-action": "pre-send-optimize",
+      onClick: () => {
+        void controller.setPreSendOptimize(sessionId, !preSendEnabled);
+      }
+    },
+    /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-presend-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-presend-thumb" })),
+    /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-presend-label" }, "发送前优化")
+  ), /* @__PURE__ */ (0, import_react.createElement)(
+    "button",
+    {
+      type: "button",
+      className: `dsh-po-action dsh-po-optimize${gestureView.overTrigger || gestureView.selectedIndex !== null ? " is-arming" : ""}${state.status === "loading" ? " is-loading" : ""}`,
       onClick: handleOptimizeClick,
       onPointerDown: handleOptimizePointerDown,
       onPointerMove: handleOptimizePointerMove,
@@ -1869,7 +1963,7 @@ function PromptOptimizeToolbar({ controller, form, sessionId, useInput, inputAct
     },
     canUndo ? /* @__PURE__ */ (0, import_react.createElement)(UndoIcon, null) : /* @__PURE__ */ (0, import_react.createElement)(SparklesIcon, null),
     /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-optimize-label" }, canUndo ? "撤回" : "优化")
-  ), /* @__PURE__ */ (0, import_react.createElement)("span", { id: `dsh-po-optimize-gesture-hint-${sessionId}`, className: "dsh-po-visually-hidden" }, canUndo ? "撤回本次优化，恢复原文。" : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`), gestureView.phase === "revealed" && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? /* @__PURE__ */ (0, import_react.createElement)(
+  ), state?.status === "error" && typeof state.message === "string" && state.message !== "" ? /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-error-note", role: "status", "data-dsh-po-error-note": true }, state.message) : null, /* @__PURE__ */ (0, import_react.createElement)("span", { id: `dsh-po-optimize-gesture-hint-${sessionId}`, className: "dsh-po-visually-hidden" }, canUndo ? "撤回本次优化，恢复原文。" : `${buttonHint}流式结果实时显示在输入框中，可取消；触屏与键盘等效左键。`), gestureView.phase === "revealed" && fanLayoutRef.current !== null && modesAtPressRef.current.length > 0 ? /* @__PURE__ */ (0, import_react.createElement)(
     "div",
     {
       className: "dsh-po-mode-fan",
@@ -1907,6 +2001,8 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   const occupying = shouldOccupyComposer(state);
   const rootRef = (0, import_react.useRef)(null);
   const [elapsed, setElapsed] = (0, import_react.useState)(0);
+  const [, setCountdownTick] = (0, import_react.useState)(0);
+  const waitingSend = state?.status === "waiting-send";
   (0, import_react.useEffect)(() => {
     if (!occupying || typeof window === "undefined" || typeof document === "undefined") return void 0;
     const root = rootRef.current;
@@ -1936,6 +2032,15 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
       window.clearInterval(timer);
     };
   }, [occupying, sessionId]);
+  (0, import_react.useEffect)(() => {
+    if (!waitingSend || typeof window === "undefined") return void 0;
+    const timer = window.setInterval(() => {
+      setCountdownTick((value) => value + 1);
+    }, 250);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [waitingSend]);
   if (!occupying) return null;
   const previewing = state?.streaming === true;
   const autoSend = state?.mode === "send";
@@ -1951,6 +2056,9 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
   };
   if (state?.status === "waiting-send") {
     const remainingSeconds = Math.max(0, Math.ceil(((state.sendAt ?? Date.now()) - Date.now()) / 1e3));
+    const waitTotalMs = typeof state.delayMs === "number" && state.delayMs > 0 ? state.delayMs : 0;
+    const waitRemainingMs = Math.max(0, (state.sendAt ?? Date.now()) - Date.now());
+    const waitProgressPercent = waitTotalMs > 0 ? Math.round(Math.max(0, Math.min(1, waitRemainingMs / waitTotalMs)) * 100) : 0;
     return /* @__PURE__ */ (0, import_react.createElement)(
       "div",
       {
@@ -1975,6 +2083,7 @@ function PromptOptimizeBusyOverlay({ controller, sessionId }) {
       },
       /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-spinner", "aria-hidden": "true" }),
       /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-busy-copy", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-title" }, remainingSeconds, " 秒后自动发送"), /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-meta" }, "请确认优化稿", /* @__PURE__ */ (0, import_react.createElement)("span", { className: "dsh-po-busy-dot" }, "·"), "取消后保留优化稿")),
+      /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-wait-track", "aria-hidden": "true" }, /* @__PURE__ */ (0, import_react.createElement)("div", { className: "dsh-po-wait-fill", style: { width: `${waitProgressPercent}%` } })),
       /* @__PURE__ */ (0, import_react.createElement)(
         "button",
         {
@@ -3543,6 +3652,21 @@ var SETTINGS_CSS = `
 var COMPOSER_CSS = `
 /* Sole composer toolbar action: one optimize button plus its upward slide fan. */
 .dsh-po-toolbar{position:relative;display:inline-flex;align-items:center;gap:2px;flex:none;min-width:0}
+.dsh-po-error-note{max-width:260px;font-size:12px;line-height:20px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
+.dsh-po-presend{gap:6px;padding:0 8px;color:var(--dsw-alias-label-secondary,#6b7280)}
+.dsh-po-presend.is-on{color:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-presend:disabled{opacity:.5;cursor:not-allowed}
+.dsh-po-presend-track{position:relative;display:inline-block;flex:none;width:24px;height:14px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.35));transition:background .15s ease}
+.dsh-po-presend.is-on .dsh-po-presend-track{background:var(--dsw-alias-state-business-primary,#4d6bfe)}
+.dsh-po-presend-thumb{position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--dsw-alias-label-primary-foreground,#fff);transition:transform .15s ease}
+.dsh-po-presend.is-on .dsh-po-presend-thumb{transform:translateX(10px)}
+.dsh-po-presend-label{font-size:12px;line-height:20px;white-space:nowrap}
+.dsh-po-busy{animation:dsh-po-bar-in .18s ease-out}
+.dsh-po-wait-track{position:absolute;left:12px;right:12px;bottom:3px;height:2px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-label-tertiary,#8b8f98) 26%,transparent);overflow:hidden}
+.dsh-po-wait-fill{height:100%;border-radius:999px;background:var(--dsw-alias-state-business-primary,#4d6bfe);transition:width .25s linear}
+.dsh-po-action.dsh-po-optimize.is-loading{animation:dsh-po-pulse 1.2s ease-in-out infinite}
+@keyframes dsh-po-bar-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes dsh-po-pulse{0%,100%{opacity:1}50%{opacity:.72}}
 .dsh-po-action{appearance:none;-webkit-appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#6b7280);font:inherit;font-size:12px;line-height:20px;font-weight:500;height:28px;padding:0 10px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer;transition:background .15s ease,color .15s ease,opacity .15s ease,box-shadow .15s ease}
 .dsh-po-action:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#4d6bfe);outline-offset:2px}
 .dsh-po-action:disabled{opacity:.45;cursor:not-allowed}
@@ -3587,6 +3711,9 @@ var COMPOSER_CSS = `
 @media (prefers-reduced-motion:reduce){
 .dsh-po-busy-spinner{animation-duration:2.4s}
 .dsh-po-busy-cancel{transition:none}
+.dsh-po-busy{animation:none}
+.dsh-po-action.dsh-po-optimize.is-loading{animation:none}
+.dsh-po-wait-fill{transition:none}
 }
 `;
 var CSS = COMPOSER_CSS + SETTINGS_CSS;

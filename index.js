@@ -1099,6 +1099,14 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     if (nested !== "") profile.push("", nested);
     return profile.join("\n");
   }
+  const REFINEMENT_RULES = [
+    "## 精炼原则",
+    "",
+    "- 删除不影响含义的废话、重复与冗余修饰，只保留任务被正确理解与执行所必需的信息。",
+    "- 不删除约束、变量、验收标准与结构标题；不把用户的术语改写成另一套术语。",
+    "- 不为短而短：每处删减都应让含义更清晰，而不是字符数更少。",
+    "- 输出仍是改写后的完整提示词本身，不复述精炼过程、不加解释或对照。"
+  ].join("\n");
   function buildOptimizationSystemPrompt2({ smartPrompt, groups, groupId } = {}) {
     const effectivePrompt = resolveSmartPrompt2(smartPrompt);
     const allGroups = Array.isArray(groups) ? groups : parsePromptGroups2(groups);
@@ -1109,12 +1117,17 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     const focused = isSmartGroupId2(selectedId) ? list : picked === void 0 ? [] : [picked];
     let systemSource = effectivePrompt;
     if (!systemSource.includes("{{scenes}}")) {
-      if (focused.length === 0 || defaultSceneBlock === "") return systemSource;
+      if (focused.length === 0 || defaultSceneBlock === "") return `${systemSource}
+
+${REFINEMENT_RULES}`;
       systemSource += "\n\n" + defaultSceneBlock;
     }
     const sceneProfiles = focused.map(smartSceneProfile).join("\n\n");
     const rendered = renderTemplate(SMART_PROMPT_FILENAME, "system", systemSource, { scenes: sceneProfiles });
-    return sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
+    const base = sceneProfiles === "" ? rendered.replace(/\n{3,}/gu, "\n\n").trim() : rendered;
+    return `${base}
+
+${REFINEMENT_RULES}`;
   }
   function buildOptimizationUserPrompt2(inputText, { conversationContext } = {}) {
     const rawInput = String(inputText ?? "");
@@ -1139,6 +1152,7 @@ function createPromptKit({ smartDefault, sceneFiles } = {}) {
     resolveSelectedGroup: resolveSelectedGroup2,
     buildOptimizationSystemPrompt: buildOptimizationSystemPrompt2,
     buildOptimizationUserPrompt: buildOptimizationUserPrompt2,
+    REFINEMENT_RULES,
     templates: templates2
   });
 }
@@ -1508,7 +1522,7 @@ function migrateLegacyGroupsJson(raw) {
 }
 
 // src/host/optimization-log.js
-import { appendFileSync, existsSync as existsSync2, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync as existsSync2, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import path2 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var LOG_LEVELS = Object.freeze(["debug", "info", "warn", "error"]);
@@ -1531,9 +1545,32 @@ function logFilenameFor(date2) {
 function logFilePathFor(date2 = /* @__PURE__ */ new Date()) {
   return path2.join(resolveLogDirectory(), logFilenameFor(date2));
 }
+var LOG_RETENTION_DAYS = 30;
+var RETENTION_MS = LOG_RETENTION_DAYS * 24 * 60 * 60 * 1e3;
+function pruneOldLogFiles(now = /* @__PURE__ */ new Date()) {
+  const directory = resolveLogDirectory();
+  const removed = [];
+  try {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile() || !/^\d{4}-\d{2}-\d{2}\.log$/.test(entry.name)) continue;
+      const fileDate = Date.parse(`${entry.name.slice(0, 10)}T00:00:00`);
+      if (Number.isNaN(fileDate)) continue;
+      if (now.getTime() - fileDate > RETENTION_MS) {
+        try {
+          unlinkSync(path2.join(directory, entry.name));
+          removed.push(entry.name);
+        } catch {
+        }
+      }
+    }
+  } catch {
+  }
+  return removed;
+}
 function appendOptimizationLog(record) {
   const file = logFilePathFor(new Date(record.timestamp ?? Date.now()));
   mkdirSync(path2.dirname(file), { recursive: true });
+  pruneOldLogFiles();
   appendFileSync(file, JSON.stringify(record) + "\n", "utf8");
   return file;
 }
@@ -1951,7 +1988,7 @@ async function handleOptimizeRequest(ctx, config, request) {
     else clientSignal.addEventListener("abort", abortOnClientCancel, { once: true });
   }
   try {
-    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) });
+    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: controller.signal });
     if (route === void 0) throw publicError("NO_MODEL");
     const llm = ctx?.llm ?? ctx?.get?.("llm");
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
@@ -2077,7 +2114,7 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
       const run = async () => {
         try {
           if (closed || runtime.signal.aborted) return;
-          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) });
+          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: runtime.signal });
           if (route === void 0) throw publicError("NO_MODEL");
           const llm = ctx?.llm ?? ctx?.get?.("llm");
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId);
@@ -2156,7 +2193,16 @@ async function handleOptimizeStreamRequest(ctx, config, request) {
 }
 function apply(ctx, config) {
   if (typeof ctx.provide === "function") {
-    ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) });
+    ctx.provide(EXPERT_PROMPT_SERVICE, {
+      current: () => {
+        try {
+          return currentExpertPrompt(config);
+        } catch (error) {
+          ctx.logger?.warn?.(`${PLUGIN_ID}: expert prompt unavailable (${error?.code ?? "UNKNOWN"}), using the built-in default`);
+          return DEFAULT_EXPERT_PROMPT;
+        }
+      }
+    });
   }
   ctx.inject(["settings"], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
