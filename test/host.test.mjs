@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Config, apply, currentExpertPrompt, currentOptimizationProfile, currentSystemPrompt, handleOptimizeRequest, handleOptimizeStreamRequest } from '../index.js'
 import {
   OPTIMIZATION_REASONING_EFFORT, OPTIMIZER_OUTPUT_TOKEN_CEILING, OPTIMIZER_OUTPUT_TOKENS_PER_INPUT_CHAR,
   OPTIMIZER_TIMEOUT_MS_PER_EXTRA_OUTPUT_TOKEN, desiredOutputTokens, optimizationTimeoutMsFor, outputTokenBudgetFor,
-  publicError, publicMessageForCode, runOptimization, selectReasoningEffort,
+  publicError, publicMessageForCode, runOptimization,
 } from '../src/host/optimizer.js'
-import { LOG_DIRECTORY_ENV, logFilePathFor, resolveLogDirectory } from '../src/host/optimization-log.js'
+import { LOG_DIRECTORY_ENV, LOG_RETENTION_DAYS, appendOptimizationLog, logFilePathFor, pruneOldLogFiles, resolveLogDirectory } from '../src/host/optimization-log.js'
 
 process.env[LOG_DIRECTORY_ENV] = mkdtempSync(path.join(tmpdir(), 'dsh-po-logs-'))
 import {
@@ -163,6 +163,61 @@ test('runOptimization stops when the signal is already aborted or the stream thr
   await assert.rejects(() => runOptimization({ llm: throwing, route: { provider: 'p', model: 'm' }, systemPrompt: '规则', text: '原文' }), (error) => error.code === 'OPTIMIZE_FAILED')
 })
 
+test('the buffered optimize handler never probes auxiliary candidates once the client signal is aborted', async () => {
+  let catalogCalls = 0
+  const llm = {
+    async isModelInCatalog() { catalogCalls += 1; return true },
+    stream() { return chunkStream(textTurn('优化结果')) },
+  }
+  const ctx = {
+    llm, logger: { warn() {} },
+    get(name) {
+      if (name === 'llm') return llm
+      if (name === 'auxiliaryModel') return { config: { model: { get: () => 'automatic' }, candidates: [{ provider: 'aux-p', model: 'aux-m' }] } }
+      if (name === 'agents') return { get() { return { model: { current: () => ({ provider: 'session-provider', model: 'session-model' }) } } } }
+      return undefined
+    },
+  }
+  const controller = new AbortController()
+  controller.abort()
+  const request = new Request('http://127.0.0.1/api/dsh-prompt-optimizer/optimize', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', text: '原文' }), signal: controller.signal,
+  })
+  const response = await handleOptimizeRequest(ctx, { modelSource: 'auxiliary' }, request)
+  const payload = await response.json()
+  assert.equal(response.status, 499)
+  assert.equal(payload.error.code, 'CLIENT_ABORTED')
+  assert.equal(catalogCalls, 0, 'an aborted request never probes auxiliary candidates')
+})
+
+test('the stream handler stops auxiliary candidate probing once the client cancels mid-resolution', async () => {
+  let catalogCalls = 0
+  const controller = new AbortController()
+  const llm = {
+    // The first candidate probe cancels the request; with the signal threaded
+    // through route resolution, the candidate loop must stop right there.
+    async isModelInCatalog() { catalogCalls += 1; if (catalogCalls === 1) controller.abort(); return false },
+    stream() { return chunkStream(textTurn('优化结果')) },
+  }
+  const ctx = {
+    llm, logger: { warn() {} },
+    get(name) {
+      if (name === 'llm') return llm
+      if (name === 'auxiliaryModel') return { config: { model: { get: () => 'automatic' }, candidates: [{ provider: 'aux-p', model: 'aux-m' }, { provider: 'aux-q', model: 'aux-n' }] } }
+      if (name === 'agents') return { get() { return { model: { current: () => ({ provider: 'session-provider', model: 'session-model' }) } } } }
+      return undefined
+    },
+  }
+  const request = new Request('http://127.0.0.1/api/dsh-prompt-optimizer/optimize/stream', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: 's1', text: '原文' }), signal: controller.signal,
+  })
+  const response = await handleOptimizeStreamRequest(ctx, { modelSource: 'auxiliary' }, request)
+  await response.text()
+  assert.equal(catalogCalls, 1, 'candidate probing stops at the cancelled signal instead of walking every candidate')
+})
+
 test('optimization selects low reasoning when supported and omits it for models without metadata', async () => {
   assert.equal(OPTIMIZATION_REASONING_EFFORT, 'low')
   const seen = []
@@ -171,17 +226,21 @@ test('optimization selects low reasoning when supported and omits it for models 
     stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) },
   }
   const route = { provider: 'p', model: 'm' }
-  assert.equal(await selectReasoningEffort({ llm, route }), 'low')
   await runOptimization({ llm, route, systemPrompt: '规则', text: '原文' })
   assert.equal(seen.length, 1)
   assert.equal(seen[0].reasoningEffort, 'low')
-  const lowOnly = { async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } } } }
-  assert.equal(await selectReasoningEffort({ llm: lowOnly, route }), 'low')
-  const noLow = { async resolveModelInfo() { return { reasoning: { defaultEffort: 'medium', efforts: [{ id: 'off' }, { id: 'medium' }, { id: 'high' }] } } } }
-  assert.equal(await selectReasoningEffort({ llm: noLow, route }), 'medium', 'falls back to default effort when low is unavailable')
-  assert.equal(await selectReasoningEffort({ llm: { stream() {} }, route }), undefined)
-  const failing = { async resolveModelInfo() { throw new Error('no metadata') }, stream() {} }
-  assert.equal(await selectReasoningEffort({ llm: failing, route }), undefined)
+  const lowOnly = { async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } } }, stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) } }
+  await runOptimization({ llm: lowOnly, route, systemPrompt: '规则', text: '原文' })
+  assert.equal(seen.at(-1).reasoningEffort, 'low')
+  const noLow = { async resolveModelInfo() { return { reasoning: { defaultEffort: 'medium', efforts: [{ id: 'off' }, { id: 'medium' }, { id: 'high' }] } } }, stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) } }
+  await runOptimization({ llm: noLow, route, systemPrompt: '规则', text: '原文' })
+  assert.equal(seen.at(-1).reasoningEffort, 'medium', 'falls back to the first thinking-enabled tier when low is unavailable')
+  const noMetadata = { stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) } }
+  await runOptimization({ llm: noMetadata, route, systemPrompt: '规则', text: '原文' })
+  assert.equal(seen.at(-1).reasoningEffort, undefined, 'models without reasoning metadata omit the option')
+  const failing = { async resolveModelInfo() { throw new Error('no metadata') }, stream(options) { seen.push(options); return chunkStream(textTurn('优化结果')) } }
+  await runOptimization({ llm: failing, route, systemPrompt: '规则', text: '原文' })
+  assert.equal(seen.at(-1).reasoningEffort, undefined, 'metadata failure degrades to the conservative default')
 })
 
 test('the output allowance grows with draft length, stays capped, and respects the adapter-configured model limit', () => {
@@ -685,8 +744,30 @@ test('optimization logs every run with timestamp, duration, mode, before and aft
     assert.ok(record.durationMs >= 0)
     assert.ok(['send', 'manual'].includes(record.mode), 'legacy auto requests are logged as explicit send; retired implicit mode never returns')
   }
-  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after, contextChars: records[0].contextChars }, { level: 'info', mode: 'send', success: true, before: '优化并发送原文', after: '优化并发送后的结果', contextChars: 0 })
+  assert.deepEqual({ level: records[0].level, mode: records[0].mode, success: records[0].success, before: records[0].before, after: records[0].after, contextChars: records[0].contextChars, modelSource: records[0].modelSource, model: records[0].model }, { level: 'info', mode: 'send', success: true, before: '优化并发送原文', after: '优化并发送后的结果', contextChars: 0, modelSource: 'primary', model: 'session-provider/session-model' })
   assert.deepEqual({ mode: records[1].mode, before: records[1].before, after: records[1].after }, { mode: 'send', before: '旧版调用原文', after: '旧协议映射的结果' })
-  assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, contextChars: records[2].contextChars }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果', contextChars: 0 })
+  assert.deepEqual({ level: records[2].level, mode: records[2].mode, success: records[2].success, before: records[2].before, after: records[2].after, contextChars: records[2].contextChars, modelSource: records[2].modelSource, model: records[2].model }, { level: 'info', mode: 'manual', success: true, before: '手动优化原文', after: '手动优化后的结果', contextChars: 0, modelSource: 'primary', model: 'session-provider/session-model' })
   assert.deepEqual({ level: records[3].level, mode: records[3].mode, success: records[3].success, before: records[3].before, after: records[3].after, errorCode: records[3].errorCode }, { level: 'error', mode: 'manual', success: false, before: '失败原文', after: null, errorCode: 'OPTIMIZE_FAILED' })
+})
+
+test('optimization logs prune date files beyond the retention window and keep recent or foreign files', () => {
+  assert.equal(LOG_RETENTION_DAYS, 30)
+  const directory = resolveLogDirectory()
+  const oldFile = logFilePathFor(new Date(Date.now() - 40 * 24 * 60 * 60 * 1000))
+  const cutoffFile = logFilePathFor(new Date(Date.now() - LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000))
+  const recentFile = logFilePathFor(new Date(Date.now() - 29 * 24 * 60 * 60 * 1000))
+  const strayFile = path.join(directory, 'notes.txt')
+  writeFileSync(oldFile, 'old\n')
+  writeFileSync(cutoffFile, 'cutoff\n')
+  writeFileSync(recentFile, 'recent\n')
+  writeFileSync(strayFile, 'stray\n')
+  appendOptimizationLog({ timestamp: new Date().toISOString(), level: 'info', mode: 'manual', durationMs: 1, success: true })
+  assert.equal(existsSync(oldFile), false, 'files past the retention window are pruned on append')
+  assert.equal(existsSync(cutoffFile), false, 'a file dated exactly at the cutoff is pruned (filename midnight makes its age >= the window)')
+  assert.equal(existsSync(recentFile), true, 'files inside the window are kept')
+  assert.equal(existsSync(strayFile), true, 'non-log files are never touched')
+  assert.deepEqual(pruneOldLogFiles(), [], 'a second prune finds nothing left beyond the window')
+  rmSync(logFilePathFor(new Date()), { force: true })
+  rmSync(recentFile, { force: true })
+  rmSync(strayFile, { force: true })
 })

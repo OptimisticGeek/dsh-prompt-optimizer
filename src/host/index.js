@@ -214,7 +214,7 @@ export async function handleOptimizeRequest(ctx, config, request) {
     else clientSignal.addEventListener('abort', abortOnClientCancel, { once: true })
   }
   try {
-    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) })
+    const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: controller.signal })
     if (route === undefined) throw publicError('NO_MODEL')
     const llm = ctx?.llm ?? ctx?.get?.('llm')
     const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -341,7 +341,7 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
       const run = async () => {
         try {
           if (closed || runtime.signal.aborted) return
-          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config) })
+          const { route, source: modelSourceUsed } = await resolveEffectiveModelRoute({ ctx, sessionId, modelSource: currentModelSource(config), signal: runtime.signal })
           if (route === undefined) throw publicError('NO_MODEL')
           const llm = ctx?.llm ?? ctx?.get?.('llm')
           const { group, systemPrompt, smartPrompt } = currentOptimizationProfile(config, body?.groupId)
@@ -406,7 +406,18 @@ export async function handleOptimizeStreamRequest(ctx, config, request) {
 export function apply(ctx, config) {
   // The preset-scoped dynamic persona injects this service and reads it at each assembly.
   if (typeof ctx.provide === 'function') {
-    ctx.provide(EXPERT_PROMPT_SERVICE, { current: () => currentExpertPrompt(config) })
+    ctx.provide(EXPERT_PROMPT_SERVICE, {
+      current: () => {
+        try {
+          return currentExpertPrompt(config)
+        } catch (error) {
+          // An out-of-band oversized expertPrompt must never break every assembly
+          // of the preset's system prompt; fall back to the built-in persona and warn.
+          ctx.logger?.warn?.(`${PLUGIN_ID}: expert prompt unavailable (${error?.code ?? 'UNKNOWN'}), using the built-in default`)
+          return DEFAULT_EXPERT_PROMPT
+        }
+      },
+    })
   }
   // The bundle renders its own Plugins-page form instead of schema-generated fields.
   ctx.inject(['settings'], (child) => {

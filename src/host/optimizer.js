@@ -137,20 +137,6 @@ async function resolveOptimizationModelInfo({ llm, route, signal } = {}) {
   return info
 }
 
-/** Pick a reasoning effort from already-resolved model metadata. */
-export function pickReasoningEffort(info) {
-  const reasoning = info?.reasoning
-  const efforts = Array.isArray(reasoning?.efforts)
-    ? reasoning.efforts.map(effort => effort?.id).filter(id => typeof id === 'string' && id !== '')
-    : []
-  if (efforts.length === 0) return undefined
-  for (const preferred of [OPTIMIZATION_REASONING_EFFORT, reasoning?.defaultEffort]) {
-    if (typeof preferred === 'string' && efforts.includes(preferred)) return preferred
-  }
-  const nonOff = efforts.filter(effort => effort !== 'off')
-  return nonOff.length > 0 ? nonOff[nonOff.length - 1] : efforts[efforts.length - 1]
-}
-
 /**
  * Honor the selected effort only when the currently resolved model actually
  * advertises it. `off` is a real choice. When the selected effort has
@@ -170,15 +156,6 @@ export function pickOptimizationReasoningEffort(info, preferredEffort) {
   if (wanted !== '' && efforts.includes(wanted)) return wanted
   const enabled = efforts.filter(effort => effort !== 'off')
   return enabled.length > 0 ? enabled[0] : efforts[0]
-}
-
-/**
- * Select an adapter-supported effort through the public model-info API.
- * Prompt optimization explicitly uses low reasoning when available to keep the
- * single rewrite call fast. Models without reasoning metadata omit the option entirely.
- */
-export async function selectReasoningEffort({ llm, route, signal } = {}) {
-  return pickReasoningEffort(await resolveOptimizationModelInfo({ llm, route, signal }))
 }
 
 /** Streaming collector for one call. It reads only visible text. */
